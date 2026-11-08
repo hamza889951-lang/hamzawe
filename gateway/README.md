@@ -29,6 +29,8 @@ Cloudflare Worker Secrets:
 - META_WEBHOOK_VERIFY_TOKEN
 - HAMZAWE_WEBHOOK_URL
 - HAMZAWE_GATEWAY_SECRET
+- META_EXPECTED_WABA_ID
+- META_EXPECTED_PHONE_NUMBER_ID
 
 Do not commit secret values.
 
@@ -38,11 +40,12 @@ The gateway:
 
 1. Verifies Meta GET webhook challenges.
 2. Verifies Meta POST authenticity with X-Hub-Signature-256.
-3. Normalizes WhatsApp Cloud message events into a provider-neutral HAMZAWE event.
+3. Verifies each event's WABA ID and phone_number_id against this Worker instance before normalization or forwarding.
 4. Keeps Meta wamid as messageId.
 5. Does not forward STATUS events to Apps Script business processing.
-6. Forwards message events to HAMZAWE through an HMAC-SHA256 signed envelope.
-7. Leaves Router and business logic entirely inside Apps Script.
+6. Includes verified WABA and phone-number identity in the signed envelope.
+7. Forwards message events to HAMZAWE through an HMAC-SHA256 signed envelope.
+8. Leaves Router and business logic entirely inside Apps Script.
 
 HAMZAWE independently verifies the gateway HMAC and rejects stale or invalid envelopes.
 

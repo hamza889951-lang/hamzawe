@@ -8,7 +8,9 @@ const assert = require('assert');
     META_APP_SECRET: 'meta-app-secret',
     META_WEBHOOK_VERIFY_TOKEN: 'verify-123',
     HAMZAWE_WEBHOOK_URL: 'https://example.test/apps-script',
-    HAMZAWE_GATEWAY_SECRET: 'gateway-secret'
+    HAMZAWE_GATEWAY_SECRET: 'gateway-secret',
+    META_EXPECTED_WABA_ID: 'waba-test-1',
+    META_EXPECTED_PHONE_NUMBER_ID: 'phone-test-1'
   };
 
   const originalFetch = globalThis.fetch;
@@ -43,8 +45,10 @@ const assert = require('assert');
     const body = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-test-1',
@@ -99,8 +103,10 @@ const assert = require('assert');
     const buttonBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-button-1',
@@ -145,8 +151,10 @@ const assert = require('assert');
     const interactiveBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-interactive-1',
@@ -194,8 +202,10 @@ const assert = require('assert');
     const listBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-list-1',
@@ -241,6 +251,48 @@ const assert = require('assert');
     assert.strictEqual(forwarded[3].event.buttonPayload, 'DOCTOR_TEMPORARY_AVAILABILITY');
     assert.strictEqual(forwarded[3].event.text, 'إغلاق / فتح مؤقت');
 
+
+    // An event routed to another WABA/phone must be rejected before forwarding.
+    const wrongIdentityBody = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [{
+        id: 'another-waba',
+        changes: [{
+          value: {
+            metadata: { phone_number_id: 'another-phone' },
+            messages: [{
+              from: '9647001234567',
+              id: 'wamid.wrong-instance',
+              timestamp: '1779000005',
+              type: 'text',
+              text: { body: 'must not be forwarded' }
+            }]
+          }
+        }]
+      }]
+    });
+    const wrongIdentitySignature = 'sha256=' + await workerModule.hmacHex(
+      env.META_APP_SECRET,
+      new TextEncoder().encode(wrongIdentityBody)
+    );
+    const beforeWrongIdentity = forwarded.length;
+    const wrongIdentityPost = await worker.fetch(
+      new Request('https://gateway.example/webhook', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': wrongIdentitySignature
+        },
+        body: wrongIdentityBody
+      }),
+      env
+    );
+    assert.strictEqual(wrongIdentityPost.status, 403);
+    assert.deepStrictEqual(await wrongIdentityPost.json(), {
+      error: 'META_WEBHOOK_INSTANCE_IDENTITY_MISMATCH'
+    });
+    assert.strictEqual(forwarded.length, beforeWrongIdentity);
+
     const badPost = await worker.fetch(
       new Request('https://gateway.example/webhook', {
         method: 'POST',
@@ -260,8 +312,10 @@ const assert = require('assert');
     const statusBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             statuses: [{
               id: 'wamid.status-1',
               status: 'delivered',

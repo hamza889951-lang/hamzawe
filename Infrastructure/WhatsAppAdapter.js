@@ -9,7 +9,9 @@ const WhatsAppAdapter = {
     GRAPH_API_VERSION: 'META_GRAPH_API_VERSION',
     PHONE_NUMBER_ID: 'META_PHONE_NUMBER_ID',
     ACCESS_TOKEN: 'META_ACCESS_TOKEN',
-    GATEWAY_SECRET: 'WHATSAPP_GATEWAY_SECRET'
+    GATEWAY_SECRET: 'WHATSAPP_GATEWAY_SECRET',
+    EXPECTED_WABA_ID: 'META_EXPECTED_WABA_ID',
+    EXPECTED_PHONE_NUMBER_ID: 'META_EXPECTED_PHONE_NUMBER_ID'
   },
 
   MESSAGE_TYPES: { TEXT: 'TEXT', BUTTON: 'BUTTON', INTERACTIVE_BUTTON: 'INTERACTIVE_BUTTON', INTERACTIVE_LIST: 'INTERACTIVE_LIST' },
@@ -58,7 +60,13 @@ const WhatsAppAdapter = {
       if (!verify.ok) return null;
 
       const event = envelope.event;
-      if (!event || event.eventType !== 'MESSAGE') {
+      const props = PropertiesService.getScriptProperties();
+      const expectedWabaId = props.getProperty(this.PROPERTY_KEYS.EXPECTED_WABA_ID);
+      const expectedPhoneNumberId = props.getProperty(this.PROPERTY_KEYS.EXPECTED_PHONE_NUMBER_ID);
+      if (!expectedWabaId || !expectedPhoneNumberId ||
+          !event || String(event.wabaId || '') !== expectedWabaId ||
+          String(event.phoneNumberId || '') !== expectedPhoneNumberId) return null;
+      if (event.eventType !== 'MESSAGE') {
         return event && event.eventType === 'STATUS'
           ? { eventType: 'STATUS', status: event.status || null }
           : null;
@@ -341,11 +349,11 @@ const WhatsAppAdapter = {
     const version = props.getProperty(this.PROPERTY_KEYS.GRAPH_API_VERSION);
     const phoneNumberId = props.getProperty(this.PROPERTY_KEYS.PHONE_NUMBER_ID);
     const accessToken = props.getProperty(this.PROPERTY_KEYS.ACCESS_TOKEN);
-
-    if (!version || !phoneNumberId || !accessToken) {
+    const expectedPhoneNumberId = props.getProperty(this.PROPERTY_KEYS.EXPECTED_PHONE_NUMBER_ID);
+    if (!version || !phoneNumberId || !accessToken || !expectedPhoneNumberId) {
       return Result.fail('WHATSAPP_CONFIG_MISSING', 'Meta WhatsApp Cloud API configuration is incomplete');
     }
-
+    if (phoneNumberId !== expectedPhoneNumberId) return Result.fail('WHATSAPP_INSTANCE_IDENTITY_MISMATCH', 'Configured sender number does not match this Apps Script instance');
     const url = 'https://graph.facebook.com/' + version + '/' + phoneNumberId + '/messages';
 
     try {
