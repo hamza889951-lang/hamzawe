@@ -43,6 +43,8 @@ const inbound = adapter.parseIncomingPayload({
       gatewayTimestampMs: Date.now(),
       event: {
         eventType: 'MESSAGE',
+        wabaId: 'test-value',
+        phoneNumberId: 'test-value',
         channel: 'WHATSAPP',
         provider: 'META_CLOUD',
         phone: '9647001234567',
@@ -79,6 +81,8 @@ doctorIntentCases.forEach(function(pair, index) {
         gatewayTimestampMs: Date.now(),
         event: {
           eventType: 'MESSAGE',
+          wabaId: 'test-value',
+          phoneNumberId: 'test-value',
           channel: 'WHATSAPP',
           provider: 'META_CLOUD',
           phone: '9647001234567',
