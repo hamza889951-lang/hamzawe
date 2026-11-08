@@ -25,12 +25,18 @@ Add these as Cloudflare Worker Secrets, not plaintext variables:
 - META_WEBHOOK_VERIFY_TOKEN
 - HAMZAWE_WEBHOOK_URL
 - HAMZAWE_GATEWAY_SECRET
+- META_EXPECTED_WABA_ID
+- META_EXPECTED_PHONE_NUMBER_ID
 
 Cloudflare exposes these through the Worker's env object.
 
 Do not commit the values to GitHub.
 
-## 3. HAMZAWE_WEBHOOK_URL
+## 3. Instance identity (required)
+
+Set `META_EXPECTED_WABA_ID` and `META_EXPECTED_PHONE_NUMBER_ID` as Cloudflare Worker Secrets to the exact WABA ID and phone-number ID owned by this Worker. Set the same values as Apps Script Script Properties. The Worker rejects missing or mismatched Meta webhook identities; Apps Script independently verifies the signed identity and refuses outbound sends if its configured sender ID differs from the expected ID. Never reuse ClinicB identity values in the main instance or vice versa.
+
+## 4. HAMZAWE_WEBHOOK_URL
 
 Use the currently deployed Apps Script Web App URL ending in /exec.
 
@@ -40,7 +46,7 @@ https://script.google.com/macros/s/XXXXXXXXXXXXXXXX/exec
 
 Do not use a /dev URL.
 
-## 4. Pre-Meta checks
+## 5. Pre-Meta checks
 
 After deployment, open:
 
@@ -58,7 +64,7 @@ Expected response:
 
 HAMZAWE_TEST
 
-## 5. Meta configuration
+## 6. Meta configuration
 
 In the Meta App:
 
@@ -73,7 +79,7 @@ Then use Verify and Save.
 
 Subscribe the WhatsApp Business Account to the app and enable the messages field.
 
-## 6. Apps Script properties
+## 7. Apps Script properties
 
 Keep these in Apps Script Script Properties:
 
@@ -84,7 +90,7 @@ Keep these in Apps Script Script Properties:
 
 WHATSAPP_GATEWAY_SECRET must equal the Cloudflare secret HAMZAWE_GATEWAY_SECRET.
 
-## 7. Canary order
+## 8. Canary order
 
 1. Verify Cloudflare /healthz.
 2. Verify Meta GET challenge.
@@ -97,7 +103,7 @@ WHATSAPP_GATEWAY_SECRET must equal the Cloudflare secret HAMZAWE_GATEWAY_SECRET.
 9. Only then replace the temporary Meta token with the production System User token.
 10. Only then move from the Meta test number to the real clinic number.
 
-## 8. Security boundary
+## 9. Security boundary
 
 The intended flow is:
 
@@ -114,7 +120,7 @@ Meta
 
 Meta must never call Apps Script directly.
 
-## 9. Failure interpretation
+## 10. Failure interpretation
 
 - /healthz 503: one or more Worker secrets are missing.
 - Meta Verify fails: verify Callback URL, Verify Token, and Worker deployment.
