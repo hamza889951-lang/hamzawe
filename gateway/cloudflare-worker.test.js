@@ -103,8 +103,10 @@ const assert = require('assert');
     const buttonBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-button-1',
@@ -149,8 +151,10 @@ const assert = require('assert');
     const interactiveBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-interactive-1',
@@ -198,8 +202,10 @@ const assert = require('assert');
     const listBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
+            metadata: { phone_number_id: 'phone-test-1' },
             messages: [{
               from: '9647001234567',
               id: 'wamid.worker-list-1',
@@ -306,6 +312,7 @@ const assert = require('assert');
     const statusBody = JSON.stringify({
       object: 'whatsapp_business_account',
       entry: [{
+        id: 'waba-test-1',
         changes: [{
           value: {
             metadata: { phone_number_id: 'phone-test-1' },
