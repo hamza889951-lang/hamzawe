@@ -25,7 +25,9 @@ function requiredConfig(env) {
     'META_APP_SECRET',
     'META_WEBHOOK_VERIFY_TOKEN',
     'HAMZAWE_WEBHOOK_URL',
-    'HAMZAWE_GATEWAY_SECRET'
+    'HAMZAWE_GATEWAY_SECRET',
+    'META_EXPECTED_WABA_ID',
+    'META_EXPECTED_PHONE_NUMBER_ID'
   ]) {
     if (!env || !env[key]) missing.push(key);
   }
@@ -194,26 +196,35 @@ function mapMetaMessage(message) {
   };
 }
 
-function collectNormalizedEvents(payload) {
+function collectNormalizedEvents(payload, expectedIdentity) {
   const result = { messages: [], statuses: [] };
   const entries = Array.isArray(payload && payload.entry)
     ? payload.entry
     : [];
 
   for (const entry of entries) {
+    const wabaId = entry && entry.id != null ? String(entry.id) : '';
     const changes = Array.isArray(entry && entry.changes)
       ? entry.changes
       : [];
 
     for (const change of changes) {
       const value = change && change.value ? change.value : {};
-
+      const phoneNumberId = value.metadata && value.metadata.phone_number_id != null
+        ? String(value.metadata.phone_number_id)
+        : '';
+      if (!expectedIdentity || !expectedIdentity.wabaId || !expectedIdentity.phoneNumberId ||
+          wabaId !== expectedIdentity.wabaId || phoneNumberId !== expectedIdentity.phoneNumberId) {
+        const error = new Error('META_WEBHOOK_INSTANCE_IDENTITY_MISMATCH');
+        error.code = 'META_WEBHOOK_INSTANCE_IDENTITY_MISMATCH';
+        throw error;
+      }
       const messages = Array.isArray(value.messages)
         ? value.messages
         : [];
 
       for (const message of messages) {
-        result.messages.push(mapMetaMessage(message));
+        result.messages.push(Object.assign(mapMetaMessage(message), { wabaId: wabaId, phoneNumberId: phoneNumberId }));
       }
 
       const statuses = Array.isArray(value.statuses)
@@ -229,6 +240,8 @@ function collectNormalizedEvents(payload) {
           channel: 'WHATSAPP',
           provider: 'META_CLOUD',
           eventType: 'STATUS',
+          wabaId: wabaId,
+          phoneNumberId: phoneNumberId,
           messageId: status && status.id ? String(status.id) : null,
           phone: status && status.recipient_id ? String(status.recipient_id) : null,
           timestampMs: Number.isFinite(timestampSeconds)
@@ -323,7 +336,7 @@ async function handleWebhook(request, env) {
     return jsonResponse(400, { error: 'INVALID_JSON' });
   }
 
-  const events = collectNormalizedEvents(payload);
+  const events = collectNormalizedEvents(payload, { wabaId: env.META_EXPECTED_WABA_ID, phoneNumberId: env.META_EXPECTED_PHONE_NUMBER_ID });
 
   for (const event of events.messages) {
     if (!event.messageId || !event.phone) continue;
@@ -393,6 +406,10 @@ export default {
     try {
       return await handleWebhook(request, env);
     } catch (error) {
+      if (error && error.code === 'META_WEBHOOK_INSTANCE_IDENTITY_MISMATCH') {
+        console.warn(JSON.stringify({ event: error.code }));
+        return jsonResponse(403, { error: error.code });
+      }
       console.error(error);
       return jsonResponse(502, {
         error: 'GATEWAY_FAILURE',
