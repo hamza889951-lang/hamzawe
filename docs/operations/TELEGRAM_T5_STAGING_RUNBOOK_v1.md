@@ -15,7 +15,7 @@ Do not treat green local tests as production readiness. T6 (go-live) requires th
 
 ## 2. Staging set-up
 
-1. Apply patches T1 to T5 on a staging branch and push it to the staging Apps Script project (`clasp push`).
+1. Pin the exact reviewed PR head SHA. Prepare a separate staging working directory from that SHA and verify its `.clasp.json` points to the new staging Script ID (never reuse the production `.clasp.json`). Push only from that staging directory to the staging Apps Script project (`clasp push`). Do not merge or deploy the PR to production as part of this step.
 2. Staging Sheet: copy of the clinic Sheet plus a sheet named exactly `ChannelBindings` with the header row
    `bindingId | phone | channel | external_id | status | bound_at | revoked_at`
    (all cells formatted as plain text). Seed Availability with at least 6 FREE slots for tomorrow.
@@ -23,14 +23,14 @@ Do not treat green local tests as production readiness. T6 (go-live) requires th
    `TELEGRAM_GATEWAY_SECRET`, `TELEGRAM_EXPECTED_BOT_ID`, `TELEGRAM_CLINIC_SLUG` (= `staging`), `TELEGRAM_HUB_URL` (the `/hub_send` URL of the Hub), `TELEGRAM_HUB_SEND_SECRET`.
    Leave `TELEGRAM_ENABLED` **unset** for now.
 4. Deploy the Apps Script project as a Web App and note its `/exec` URL.
-5. Deploy a staging Telegram Worker (`gateway/TELEGRAM_DEPLOYMENT.md`) with `TELEGRAM_CLINIC_SLUG=staging`, `HAMZAWE_WEBHOOK_URL` = the staging `/exec` URL and `TELEGRAM_DRY_RUN=true`.
+5. Deploy only the named Wrangler staging environment from `gateway/TELEGRAM_DEPLOYMENT.md`: `npx wrangler deploy -c wrangler.telegram.jsonc --env staging`. Confirm the resulting Worker is named `hamzawe-telegram-gateway-staging`, with independently provisioned secrets, `TELEGRAM_CLINIC_SLUG=staging`, `HAMZAWE_WEBHOOK_URL` = the staging `/exec` URL and `TELEGRAM_DRY_RUN=true`. Never use the base Wrangler config or deploy command for this staging step.
 6. Hub `~` command: add `"staging": { worker_url: "https://<staging-worker>/hub", to_clinic_secret: <B>, from_clinic_secret: <C> }`.
 
 ## 3. Activation order
 
 1. Dry run: send a text to the bot with deep link `t.me/Sdocclinbot?start=staging`. Expected: bot silent, Hub `hub_last_ok` updated, Worker `/healthz` shows `"dryRun":true`.
-2. Remove `TELEGRAM_DRY_RUN` on the Worker. Set `TELEGRAM_ENABLED=true` in the staging Script Properties.
-3. Send `/start`. Expected: the contact prompt with a share button.
+2. While the Worker is still in dry-run, set `TELEGRAM_ENABLED=true` in the isolated staging Script Properties. Verify the staging Apps Script deployment and Sheet/Calendar IDs once more.
+3. Only then remove `TELEGRAM_DRY_RUN` from the staging Worker. Send `/start`. Expected: the contact prompt with a share button. This order prevents a live Worker from forwarding into an Apps Script deployment whose Telegram path is still disabled.
 
 If anything is unclear, set `TELEGRAM_ENABLED=false` first and investigate; that stops every Telegram code path instantly.
 
