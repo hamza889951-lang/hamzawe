@@ -740,7 +740,7 @@ const NEW_FILES = [
   'Application/ChannelIdentityService.js'
 ];
 
-test('T2-D1 — layering: Application knows no platform; Repository knows only GoogleSheets/Lock; Adapter is inbound only', function() {
+test('T2-D1 — layering: Application knows no platform; Repository knows only GoogleSheets/Lock; Adapter never reaches Telegram itself (T4: only the Hub)', function() {
   const app = code('Application/ChannelIdentityService.js');
   [/PropertiesService/, /UrlFetchApp/, /SpreadsheetApp/, /LockService/, /CalendarApp/, /WhatsAppAdapter/, /TelegramAdapter/, /api\.telegram\.org/i].forEach(function(rx) {
     assert.strictEqual(rx.test(app), false, 'Application must not reference ' + rx);
@@ -751,9 +751,11 @@ test('T2-D1 — layering: Application knows no platform; Repository knows only G
   });
   assert.ok(/GoogleSheets\./.test(repo) && /Lock\.runExclusive/.test(repo));
   const adapter = code('Infrastructure/TelegramAdapter.js');
-  [/UrlFetchApp/, /api\.telegram\.org/i, /SpreadsheetApp/, /WhatsAppAdapter/, /DOCTOR_/, /GoogleSheets/].forEach(function(rx) {
+  [/api\.telegram\.org/i, /SpreadsheetApp/, /WhatsAppAdapter/, /DOCTOR_/, /GoogleSheets/].forEach(function(rx) {
     assert.strictEqual(rx.test(adapter), false, 'Adapter must not reference ' + rx);
   });
+  // T4 added outbound: UrlFetchApp may appear, but only for the Hub send.
+  assert.strictEqual((adapter.match(/UrlFetchApp/g) || []).length, 1, 'a single Hub fetch call site');
 });
 
 test('T2-D2 — CAS-009: no new file reads the current time directly', function() {
@@ -763,7 +765,7 @@ test('T2-D2 — CAS-009: no new file reads the current time directly', function(
   });
 });
 
-test('T2-D3 — T2 is unwired: Webhook and Router do not reference any new component', function() {
+test('T2-D3 — Webhook and Router reference none of the identity components directly (T4 wires them only through TelegramWebhook)', function() {
   ['Webhook.js', 'Core/Router.js'].forEach(function(rel) {
     const src = code(rel);
     assert.strictEqual(/TelegramAdapter|ChannelIdentityService|ChannelBindingRepository/.test(src), false, rel);
