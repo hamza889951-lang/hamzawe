@@ -751,7 +751,8 @@ test('T5-F6 — a router-side failure on one event does not poison the next one'
   env.sheetUpdateFail = false;
   CHANNEL_DRIVERS.tg.name(env, TG_CTX, NAME_1);
   CHANNEL_DRIVERS.tg.confirm(env, TG_CTX);
-  assert.strictEqual(confirmedRows(env).length, 1);+  assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
+  assert.strictEqual(confirmedRows(env).length, 1);
+  assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
 });
 
 // ─────────────────────────────────────────────────────────────
