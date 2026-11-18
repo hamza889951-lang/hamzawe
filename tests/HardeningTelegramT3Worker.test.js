@@ -529,7 +529,11 @@ test('T3-S1 — isolation: the Telegram Worker does not import or mention the Wh
 test('T3-S2 — wrangler.telegram.jsonc: distinct Worker, entry exists, required secrets equal the Worker\'s own list', function() {
   const telegram = JSON.parse(fs.readFileSync(path.join(ROOT, 'wrangler.telegram.jsonc'), 'utf8'));
   const whatsapp = JSON.parse(fs.readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8'));
-  assert.notStrictEqual(telegram.name, whatsapp.name);+  assert.strictEqual(telegram.name, 'hamzawe-telegram-gateway');
+  assert.notStrictEqual(telegram.name, whatsapp.name);
+  assert.strictEqual(telegram.name, 'hamzawe-telegram-gateway');
+  assert.strictEqual(telegram.env.staging.name, 'hamzawe-telegram-gateway-staging');
+  assert.notStrictEqual(telegram.env.staging.name, whatsapp.name);
+  assert.strictEqual(telegram.env.staging.vars.TELEGRAM_DRY_RUN, 'true');
   assert.ok(fs.existsSync(path.join(ROOT, telegram.main)));
   assert.deepStrictEqual(telegram.secrets.required.slice().sort(), worker.REQUIRED_KEYS.slice().sort());
   const shared = telegram.secrets.required.filter(function(k) { return whatsapp.secrets.required.indexOf(k) !== -1; });
