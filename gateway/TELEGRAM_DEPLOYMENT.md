@@ -29,18 +29,35 @@ Other Worker secrets:
 - `TELEGRAM_EXPECTED_BOT_ID` — the numeric bot id (the Hub bot is `48877659`).
 - `TELEGRAM_CLINIC_SLUG` — this clinic's slug in the Hub (for example `clinic1`). A request for any other clinic is refused with 403.
 
-## 3. Deploy
+## 3. Deploy the non-staging Telegram Worker
 
-Create a second Worker from the same GitHub repository (Workers & Pages -> Create application -> Import a repository):
+The base configuration deploys the non-staging Telegram Worker:
 
-- Repository: `hamza889951-lang/hamzawe`, branch `main`.
-- Root directory: the repository root.
-- Deploy command: `npx wrangler deploy -c wrangler.telegram.jsonc` (the default `npx wrangler deploy` would pick `wrangler.jsonc`, which is the WhatsApp Worker).
-- Worker name: `hamzawe-telegram-gateway` (set by the config).
+- Worker name: `hamzawe-telegram-gateway`.
+- Deploy command: `npx wrangler deploy -c wrangler.telegram.jsonc`.
+- Add the five required values from section 2 as Worker Secrets.
 
-Add the five secrets from section 2 as Worker Secrets.
+Do not use this command for staging. The default `npx wrangler deploy` selects `wrangler.jsonc`, which is the WhatsApp Worker.
 
-## 4. Verify
+## 4. Deploy the isolated staging Worker
+
+The same config defines a named `staging` environment with:
+
+- Worker name: `hamzawe-telegram-gateway-staging`.
+- `TELEGRAM_DRY_RUN = "true"` by default.
+- Its own Cloudflare Worker resource and independently provisioned secrets.
+
+Deploy staging explicitly:
+
+```bash
+npx wrangler deploy -c wrangler.telegram.jsonc --env staging
+```
+
+Provision the five required secrets separately on the staging Worker. Do not copy production secret values. Use staging-only Hub secrets, a staging Apps Script URL, a staging bot identity if available, and `TELEGRAM_CLINIC_SLUG=staging`.
+
+Before deployment, confirm the selected Git branch and commit SHA are the reviewed PR head. A staging deployment must never use the production Worker name or production credentials.
+
+## 5. Verify
 
 Open `https://<worker>/healthz`. Expected body: `{"ok":true,"dryRun":false}`. A `503` means a required secret is missing (the body never says which).
 
@@ -55,7 +72,7 @@ Before the Apps Script side is wired (batch T4), check the Hub <-> Worker leg al
 
 **Do not leave the Hub route configured with dry run off before T4 is deployed.** Until then the Apps Script web app has no Telegram handler, so a forwarded event would be treated as an unparsable WhatsApp payload.
 
-## 6. Failure codes the Worker returns to the Hub
+## 7. Failure codes the Worker returns to the Hub
 
 | Status | Error | Meaning |
 |---|---|---|
@@ -70,6 +87,6 @@ Before the Apps Script side is wired (batch T4), check the Hub <-> Worker leg al
 
 The Hub treats anything other than 200 as a failure and tells the user the service is unreachable.
 
-## 7. Logs
+## 8. Logs
 
 The Worker logs only a failure class (`TELEGRAM_GATEWAY_FAILURE` with a code and status) and a configuration-missing count. It never logs message text, phone numbers, chat ids or secrets.
