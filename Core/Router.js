@@ -63,8 +63,9 @@ const Router = {
   /**
    * نقطة الدخول الوحيدة لتوجيه أي رسالة واردة.
    *
-   * @param {Object} context - { phone: string, message: string }
-   *        (قابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
+   * @param {Object} context - { phone: string, message: string,
+   *        channel?: string }  (channel اختيارية: غيابها = القناة التقليدية؛
+   *        قابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
    * @returns {Result} data: من الخدمة الفرعية المستهدفة —patient paths
    *   تعيد { reply, conversationState }، وDoctorControlEntry يعيد
    *   { entryStatus, controlContext }.
@@ -93,6 +94,20 @@ const Router = {
     var phone = PhoneUtils.normalize(rawPhone);
 
     // ─────────────────────────────
+    // 1b. القناة (Telegram gateway contract — T1، C2)
+    //     غياب `channel` = القناة التقليدية (توافق خلفي حرفي).
+    //     تحكم الطبيب يبقى على القناة التقليدية فقط: أي `channel` معلنة
+    //     وغيرها (أو غير نصية) تتجاوز بوابة الطبيب وتُعامل كمريض حتى لو
+    //     طابق الرقم هوية الطبيب. Fail-closed.
+    // ─────────────────────────────
+    var declaredChannel = context.channel;
+    var doctorControlChannel =
+      declaredChannel === undefined ||
+      declaredChannel === null ||
+      declaredChannel === '' ||
+      declaredChannel === 'WHATSAPP';
+
+    // ─────────────────────────────
     // 2. M4-A Doctor Identity & Authorization gate
     //    Fail-closed: authorized doctor فقط يصل إلى DoctorControlEntry.
     //    أي fail/unavailable/unauthorized ينساب إلى patient routing
@@ -101,7 +116,8 @@ const Router = {
     //    تشغيل bundles قديمة / جزئية) لا يرمي ReferenceError، وإنما
     //    fail-closed إلى patient flow.
     // ─────────────────────────────
-    if (typeof DoctorAuthorizationService !== 'undefined' &&
+    if (doctorControlChannel &&
+        typeof DoctorAuthorizationService !== 'undefined' &&
         typeof DoctorControlEntry !== 'undefined') {
       var doctorAuth = DoctorAuthorizationService.authorizeDoctor(phone);
       if (doctorAuth.ok && doctorAuth.data && doctorAuth.data.authorized === true) {
