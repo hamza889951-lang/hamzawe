@@ -396,7 +396,8 @@ test('T2-A11 — event shape rules: channel, type, private chat only, id formats
   assert.strictEqual(parse(env, baseEvent({ messageType: 'IMAGE' })), null);
   assert.strictEqual(parse(env, baseEvent({ fromId: CHAT_B })), null, 'chat must equal sender (private chats only)');
   assert.strictEqual(parse(env, baseEvent({ externalId: '-1001234567890', fromId: '-1001234567890' })), null, 'groups rejected');
-  assert.strictEqual(parse(env, baseEvent({ externalId: 'abc', fromId: 'abc' })), null);+  assert.strictEqual(parse(env, baseEvent({ externalId: '', fromId: '' })), null);
+  assert.strictEqual(parse(env, baseEvent({ externalId: 'abc', fromId: 'abc' })), null);
+  assert.strictEqual(parse(env, baseEvent({ externalId: '', fromId: '' })), null);
   ['wamid.ABC', 'tg_', 'tg_x_y', 'TG_1_2', 'tg_1_2_3', '', 'tg_' + '1'.repeat(90)].forEach(function(id) {
     assert.strictEqual(parse(env, baseEvent({ messageId: id })), null, 'messageId=' + id.slice(0, 30));
   });
