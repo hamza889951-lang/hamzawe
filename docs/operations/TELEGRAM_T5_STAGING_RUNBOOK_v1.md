@@ -16,7 +16,7 @@ Do not treat green local tests as production readiness. T6 (go-live) requires th
 ## 2. Staging set-up
 
 1. Pin the exact reviewed PR head SHA. Prepare a separate staging working directory from that SHA and verify its `.clasp.json` points to the new staging Script ID (never reuse the production `.clasp.json`). Push only from that staging directory to the staging Apps Script project (`clasp push`). Do not merge or deploy the PR to production as part of this step.
-2. Staging Sheet: copy of the clinic Sheet plus a sheet named exactly `ChannelBindings` with the header row
+2. Staging Sheet: create an isolated schema-only copy of the clinic Sheet (tabs, headers, formulas and required settings only); do not copy real patient, appointment, phone or conversation rows. Seed it only with synthetic test data. Add a sheet named exactly `ChannelBindings` with the header row
    `bindingId | phone | channel | external_id | status | bound_at | revoked_at`
    (all cells formatted as plain text). Seed Availability with at least 6 FREE slots for tomorrow.
 3. Apps Script Script Properties (staging project only):
