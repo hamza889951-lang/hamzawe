@@ -424,7 +424,8 @@ test('T4-D4 — an unverified envelope is IGNORED and its body (chat id, text, p
 test('T4-J1 — first message from an unbound chat: ONE contact prompt, no Router, no state anywhere', function() {
   const env = createEnv();
   const bindingsBefore = env.sheet.snapshot('ChannelBindings');
-  const conversationsBefore = env.sheet.snapshot('Conversations');+  const event = textMsg(CHAT_A, 'مرحبا');
+  const conversationsBefore = env.sheet.snapshot('Conversations');
+  const event = textMsg(CHAT_A, 'مرحبا');
   assert.strictEqual(tgPost(env, event).value, 'OK');
   assert.strictEqual(env.hub.sent.length, 1);
   const sent = env.hub.sent[0];
