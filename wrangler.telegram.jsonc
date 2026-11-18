@@ -11,5 +11,13 @@
       "TELEGRAM_EXPECTED_BOT_ID",
       "TELEGRAM_CLINIC_SLUG"
     ]
+  },
+  "env": {
+    "staging": {
+      "name": "hamzawe-telegram-gateway-staging",
+      "vars": {
+        "TELEGRAM_DRY_RUN": "true"
+      }
+    }
   }
 }
