@@ -1,0 +1,123 @@
+/**
+ * ═══════════════════════════════════════
+ * CONTRACT — TelegramWebhook (T4)
+ * ═══════════════════════════════════════
+ * Telegram gateway contract — نقطة دخول قناة Telegram.
+ *
+ * يُستدعى من doPost فقط عندما يحمل الطلب ?channel=telegram (Worker العيادة).
+ * التدفق: تفعيل ← تحقق ← claim ← هوية ← Router ← رد.
+ *
+ * يضمن:
+ * - Fail-closed: القناة معطّلة (TELEGRAM_ENABLED != 'true') ← لا تحليل ولا claim
+ *   ولا Router ولا إرسال.
+ * - لا يمر أي حدث تيليغرام بمحوّل واتساب، ولا يُسجَّل جسم أي طلب خام في اللوج
+ *   (فقد يحمل هاتفًا ونص مريض). صفوف اللوج تحمل رمز الخطأ فقط.
+ * - claim بمفتاح معرّف الرسالة (msg_tg_...) قبل أي أثر، فلا تُعالَج رسالة مرتين.
+ * - عنوان غير مربوط لا يصل إلى Router ولا ينشئ Conversation (ChannelIdentityService).
+ * - Router يستقبل (phone, message, channel='TELEGRAM')، فبوابة الطبيب لا تعمل
+ *   على هذه القناة (T1/C2)، والمحادثة واحدة لكل هاتف.
+ * - لا يستدعي recordInboundMessage أبدًا: last_inbound_at_ms يخص نافذة
+ *   واتساب (24 ساعة) ولا نافذة في تيليغرام (T1/C3).
+ * - رد واحد على الأكثر لكل حدث وارد، مفتاحه requestId مشتق من معرّف الرسالة.
+ * - فشل الإرسال يُسجَّل ولا يغيّر حالة الحجز؛ ونجاح استلام الحدث لا يعني نجاح الرد.
+ * - doPost الحالي يعيد OK حتى عند فشل Router؛ هذا السلوك موروث ومتطابق هنا.
+ *
+ * لا يضمن / لا يفعل:
+ * - لا يعرف PropertiesService ولا UrlFetchApp ولا Sheets ولا واتساب.
+ * - لا يملك أي قاعدة حجز: كل شيء عبر Router.
+ */
+const TelegramWebhook = {
+
+  handle: function(e) {
+    var self = this;
+    var ok = function() { return ContentService.createTextOutput('OK'); };
+
+    try {
+      if (!TelegramAdapter.isEnabled()) {
+        self._log('TELEGRAM_CHANNEL_DISABLED', '', true, 'END', null);
+        return ok();
+      }
+
+      var parsed = TelegramAdapter.parseIncomingPayload(e);
+      if (!parsed) {
+        // The raw body is deliberately NOT logged (phone numbers, patient text).
+        self._log('TELEGRAM_PARSE_FAILED', '', false, 'END', 'INVALID_OR_UNVERIFIED_ENVELOPE');
+        return ContentService.createTextOutput('IGNORED');
+      }
+
+      var claim = ProcessedMessagesService.claim(parsed.messageId, '', parsed.message);
+      if (!claim.ok) {
+        self._log('TELEGRAM_CLAIM_FAILED', '', false, 'IDEMPOTENCY',
+          claim.error ? JSON.stringify(claim.error) : 'CLAIM_FAILED');
+        return ok();
+      }
+      if (claim.data && claim.data.status === 'DUPLICATE') return ok();
+
+      var identity = ChannelIdentityService.resolve(parsed);
+      if (!identity.ok) {
+        self._log('TELEGRAM_IDENTITY_FAILED', '', false, 'IDENTITY',
+          JSON.stringify({ code: identity.error ? identity.error.code : null }));
+        return ok();
+      }
+
+      var channelContext = {
+        channel: 'TELEGRAM',
+        externalId: parsed.externalId,
+        requestKey: parsed.messageId
+      };
+
+      if (!identity.data.route) {
+        self._reply('', identity.data.reply, identity.data.deliveryOptions, channelContext);
+        return ok();
+      }
+
+      var phone = identity.data.phone;
+      var result = Router.dispatch({
+        phone: phone,
+        message: parsed.message,
+        messageId: parsed.messageId,
+        timestampMs: parsed.timestampMs,
+        channel: 'TELEGRAM'
+      });
+
+      if (!result.ok) {
+        self._log('TELEGRAM_ROUTER_FAILED', phone, false, 'END', JSON.stringify(result.error));
+        return ok();
+      }
+
+      if (result.data && result.data.reply) {
+        self._reply(phone, result.data.reply, result.data.deliveryOptions || null, channelContext);
+      }
+      return ok();
+    } catch (err) {
+      try {
+        self._log('TELEGRAM_WEBHOOK_CRASH', '', false, 'END', err && err.message ? err.message : 'Unknown error');
+      } catch (logErr) {}
+      return ContentService.createTextOutput('ERROR_LOGGED');
+    }
+  },
+
+  _reply: function(phone, reply, deliveryOptions, channelContext) {
+    var sent = MessagingPolicyService.sendReply(phone, reply, deliveryOptions, channelContext);
+    if (!sent.ok) {
+      this._log('TELEGRAM_SEND_FAILED', phone, false, 'END',
+        JSON.stringify({ code: sent.error ? sent.error.code : null }));
+    }
+  },
+
+  // A logging failure must never change the HTTP answer or abort the flow.
+  _log: function(command, phone, success, stage, error) {
+    try {
+      LogRepository.write({
+        timestamp: Clock.now(),
+        command: command,
+        phone: phone,
+        slotId: '',
+        stage: stage,
+        success: success,
+        durationMs: null,
+        error: error
+      });
+    } catch (logErr) {}
+  }
+};
