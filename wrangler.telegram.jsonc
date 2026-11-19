@@ -3,20 +3,20 @@
   "name": "hamzawe-telegram-gateway",
   "main": "gateway/telegram-worker.mjs",
   "compatibility_date": "2026-09-19",
-  "secrets": {
-    "required": [
-      "HUB_TO_CLINIC_SECRET",
-      "TELEGRAM_GATEWAY_SECRET",
-      "HAMZAWE_WEBHOOK_URL",
-      "TELEGRAM_EXPECTED_BOT_ID",
-      "TELEGRAM_CLINIC_SLUG"
-    ]
-  },
   "env": {
     "staging": {
       "name": "hamzawe-telegram-gateway-staging",
       "vars": {
         "TELEGRAM_DRY_RUN": "true"
+      },
+      "secrets": {
+        "required": [
+          "HUB_TO_CLINIC_SECRET",
+          "TELEGRAM_GATEWAY_SECRET",
+          "HAMZAWE_WEBHOOK_URL",
+          "TELEGRAM_EXPECTED_BOT_ID",
+          "TELEGRAM_CLINIC_SLUG"
+        ]
       }
     }
   }
