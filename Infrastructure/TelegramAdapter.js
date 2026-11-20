@@ -300,24 +300,34 @@ const TelegramAdapter = {
           muteHttpExceptions: true
         });
       } catch (e) {
-        lastFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'Hub request failed' };
+        // Safe diagnostic only: never persist exception.message (it may contain URL or request data).
+        var exceptionName = e && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.name)
+          ? e.name
+          : 'UnknownError';
+        lastFailure = {
+          code: 'TELEGRAM_HUB_UNREACHABLE',
+          message: 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_' + (attempt + 1)
+        };
         continue;
       }
 
       var status = response.getResponseCode();
       if (status >= 500) {
-        lastFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'Hub HTTP ' + status };
+        lastFailure = {
+          code: 'TELEGRAM_HUB_UNREACHABLE',
+          message: 'HTTP_STATUS_' + status + '_ATTEMPT_' + (attempt + 1)
+        };
         continue;
       }
       if (status !== 200) {
-        return Result.fail('TELEGRAM_HUB_UNREACHABLE', 'Hub HTTP ' + status);
+        return Result.fail('TELEGRAM_HUB_UNREACHABLE', 'HTTP_STATUS_' + status);
       }
 
       var parsed;
       try {
         parsed = JSON.parse(response.getContentText());
       } catch (e) {
-        return Result.fail('TELEGRAM_HUB_BAD_RESPONSE', 'Hub response is not JSON');
+        return Result.fail('TELEGRAM_HUB_BAD_RESPONSE', 'HTTP_200_RESPONSE_NOT_JSON');
       }
 
       // The platform wraps the command's answer: { ok, result: { ok, ... } }.
@@ -329,11 +339,12 @@ const TelegramAdapter = {
         });
       }
 
-      var hubError = answer && typeof answer.error === 'string' ? answer.error : 'unknown';
+      var rawHubError = answer && typeof answer.error === 'string' ? answer.error : 'unknown';
+      // Keep only a short machine-readable code; never log the response body.
+      var hubError = /^[a-z][a-z0-9_]{0,39}$/.test(rawHubError) ? rawHubError : 'unclassified';
       return Result.fail(
         hubError === 'bot_blocked' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_HUB_REJECTED',
-        'Hub did not send the message',
-        { hubError: hubError }
+        'HUB_REJECTED_' + hubError
       );
     }
 
