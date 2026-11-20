@@ -26,7 +26,8 @@
           "TELEGRAM_EXPECTED_BOT_ID",
           "TELEGRAM_CLINIC_SLUG"
         ]
-      }
+      },
+      "previews": {}
     }
   }
 }
