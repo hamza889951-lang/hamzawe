@@ -57,11 +57,21 @@ Provision the five required secrets separately on the staging Worker. Do not cop
 
 Before deployment, confirm the selected Git branch and commit SHA are the reviewed PR head. A staging deployment must never use the production Worker name or production credentials.
 
-## 5. Verify
+## 5. Cloudflare Git-connected staging project
+
+For the dedicated Cloudflare project `hamzawe-telegram-gateway-staging`, track branch `feat/telegram-channel-integration`, keep the repository root as `/`, and use this deploy command:
+
+```bash
+npx wrangler deploy --config wrangler.telegram.jsonc --env staging
+```
+
+Do not configure this project to track `main`, and do not use the default `wrangler.jsonc` (that file belongs to the WhatsApp Worker). Keep Preview Builds disabled for this isolated staging deployment; the intended deployment is the named `staging` environment above.
+
+## 6. Verify
 
 Open `https://<worker>/healthz`. Expected body: `{"ok":true,"dryRun":false}`. A `503` means a required secret is missing (the body never says which).
 
-## 5. Staging without Apps Script (dry run)
+## 7. Staging without Apps Script (dry run)
 
 Before the Apps Script side is wired (batch T4), check the Hub <-> Worker leg alone:
 
@@ -72,7 +82,7 @@ Before the Apps Script side is wired (batch T4), check the Hub <-> Worker leg al
 
 **Do not leave the Hub route configured with dry run off before T4 is deployed.** Until then the Apps Script web app has no Telegram handler, so a forwarded event would be treated as an unparsable WhatsApp payload.
 
-## 7. Failure codes the Worker returns to the Hub
+## 8. Failure codes the Worker returns to the Hub
 
 | Status | Error | Meaning |
 |---|---|---|
@@ -87,6 +97,6 @@ Before the Apps Script side is wired (batch T4), check the Hub <-> Worker leg al
 
 The Hub treats anything other than 200 as a failure and tells the user the service is unreachable.
 
-## 8. Logs
+## 9. Logs
 
 The Worker logs only a failure class (`TELEGRAM_GATEWAY_FAILURE` with a code and status) and a configuration-missing count. It never logs message text, phone numbers, chat ids or secrets.
