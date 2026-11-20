@@ -100,8 +100,14 @@ const TelegramWebhook = {
   _reply: function(phone, reply, deliveryOptions, channelContext) {
     var sent = MessagingPolicyService.sendReply(phone, reply, deliveryOptions, channelContext);
     if (!sent.ok) {
+      // The adapter message is a strict, sanitized diagnostic token (status/phase only).
+      // Do not log response bodies, exception messages, URLs, headers, or request payloads.
+      var diagnostic = sent.error && typeof sent.error.message === 'string' &&
+        /^(?:FETCH_EXCEPTION_[A-Za-z][A-Za-z0-9_]{0,39}_ATTEMPT_[12]|HTTP_STATUS_[1-5][0-9]{2}(?:_ATTEMPT_[12])?|HTTP_200_RESPONSE_NOT_JSON|HUB_REJECTED_[a-z][a-z0-9_]{0,39})$/.test(sent.error.message)
+        ? sent.error.message
+        : 'NO_SAFE_DIAGNOSTIC';
       this._log('TELEGRAM_SEND_FAILED', phone, false, 'END',
-        JSON.stringify({ code: sent.error ? sent.error.code : null }));
+        JSON.stringify({ code: sent.error ? sent.error.code : null, diagnostic: diagnostic }));
     }
   },
 
