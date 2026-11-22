@@ -1,0 +1,39 @@
+name: Validate Cloudflare Workers
+
+on:
+  pull_request:
+    paths:
+      - 'gateway/telegram-worker.mjs'
+      - 'wrangler.telegram.jsonc'
+      - 'gateway/cloudflare-worker.mjs'
+      - 'wrangler.jsonc'
+      - '.github/workflows/validate-cloudflare-workers.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'gateway/telegram-worker.mjs'
+      - 'wrangler.telegram.jsonc'
+      - 'gateway/cloudflare-worker.mjs'
+      - 'wrangler.jsonc'
+      - '.github/workflows/validate-cloudflare-workers.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Worker configurations (no deployment)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Worker syntax
+        run: |
+          node --check gateway/telegram-worker.mjs
+          node --check gateway/cloudflare-worker.mjs
+      - name: Validate Telegram staging configuration
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.telegram.jsonc --env staging
+      - name: Validate WhatsApp production configuration
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc
