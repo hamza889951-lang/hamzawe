@@ -522,7 +522,10 @@ test('T4-J7 — a Router failure or a Hub failure is logged, never thrown, and t
   assert.strictEqual(tgPost(env, textMsg(CHAT_A, 'x')).value, 'OK');
   const row = env.logs.filter(function(l) { return l.command === 'TELEGRAM_SEND_FAILED'; })[0];
   assert.ok(row, 'send failure must be logged');
-  assert.deepStrictEqual(JSON.parse(row.error), { code: 'TELEGRAM_HUB_UNREACHABLE' });
+  const sendError = JSON.parse(row.error);
+  assert.strictEqual(sendError.code, 'TELEGRAM_HUB_UNREACHABLE');
+  assert.match(sendError.diagnostic, /^HTTP_STATUS_5[0-9]{2}_ATTEMPT_[12]$/);
+  assert.strictEqual(Object.keys(sendError).sort().join(','), 'code,diagnostic', 'only sanitized transport metadata is logged');
 });
 
 test('T4-J8 — a crash inside the flow is contained: ERROR_LOGGED and a crash row without details of the patient', function() {
@@ -630,7 +633,8 @@ test('T4-O2 — answers: success, duplicate, blocked bot, rejections, bad answer
   env.hub.mode = 'send_failed';
   const rejected = a.sendMessage(CHAT_A, 'x', null, 'rq3');
   assert.strictEqual(rejected.error.code, 'TELEGRAM_HUB_REJECTED');
-  assert.strictEqual(JSON.parse(JSON.stringify(rejected.error.details)).hubError, 'send_failed');
+  assert.strictEqual(rejected.error.message, 'HUB_REJECTED_send_failed', 'the Hub error is reduced to a bounded machine-readable code');
+  assert.strictEqual(rejected.error.details, undefined, 'the raw Hub response is not attached as details');
 
   env.hub.mode = 'ok';
   assert.strictEqual(a.sendMessage('999', 'x', null, 'rq4').error.code, 'TELEGRAM_HUB_REJECTED', 'chat not owned by the clinic');
