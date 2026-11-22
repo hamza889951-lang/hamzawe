@@ -1,70 +1,77 @@
-# GitHub Main-Branch Deployment Routing
+# Cloudflare Worker Builds — Single Git Source
 
-## Source of truth
+## Decision
 
-After the Telegram integration PRs are merged, `main` is the canonical source branch for the repository. Feature branches are historical working branches, not deployment sources.
+- GitHub `main` is the canonical source branch.
+- Cloudflare Workers Builds remains the deployment controller. It already manages its own build authentication; do not create GitHub deployment tokens, GitHub secrets, repository variables, or GitHub Environments for this.
+- GitHub Actions only validates the two Worker bundles. It never deploys.
+- Each Worker keeps its own Wrangler config and existing runtime secrets. No runtime secret is copied, renamed, or added by this setup.
 
-This document governs only the two Cloudflare Workers explicitly named below. It does not configure Apps Script, the Telegram Hub, ClinicB, or any other Cloudflare service.
+## Actual repository layout
 
-## Explicit deployment routes
+Both Wrangler configs live at the repository root:
 
-| Source files changed on `main` | Destination | Workflow |
-|---|---|---|
-| `gateway/telegram-worker.mjs`, `wrangler.telegram.jsonc` | `hamzawe-telegram-gateway-staging` | `deploy-telegram-staging.yml` |
-| `gateway/cloudflare-worker.mjs`, `wrangler.jsonc` | `hamzawe-whatsapp-gateway` | `deploy-whatsapp-production.yml` (manual only) |
+- Telegram source: `gateway/telegram-worker.mjs`
+- Telegram config: `wrangler.telegram.jsonc`
+- WhatsApp source: `gateway/cloudflare-worker.mjs`
+- WhatsApp config: `wrangler.jsonc`
 
-Both workflows use an explicit Wrangler config. They never use the default config to deploy Telegram, and they never use the Telegram config to deploy WhatsApp.
+The Telegram config declares the staging environment name `hamzawe-telegram-gateway-staging`. The WhatsApp config declares `hamzawe-whatsapp-gateway`.
 
-- Telegram staging validates on PRs and deploys from `main` only after `DEPLOY_TELEGRAM_STAGING=true`.
-- WhatsApp production validates on PRs but deploys only through a manual `workflow_dispatch` from `main`, with the confirmation input set to true and `DEPLOY_WHATSAPP_PRODUCTION=true`.
-- No PR event deploys either Worker.
-- Each destination uses its own Cloudflare API token and account ID.
-- The workflows do not upload, print, or change Worker runtime secrets.
+## Cloudflare Dashboard settings
 
-## GitHub repository configuration required
+Keep the existing Git repository connection for each Worker. Do not disconnect/reconnect it and do not create another token. In each Worker's **Settings → Builds** (or **Settings → Build**, depending on Dashboard layout), use the following settings.
 
-Add these repository secrets:
+### Telegram staging Worker
 
-- `CF_API_TOKEN_TELEGRAM_STAGING`
-- `CF_ACCOUNT_ID_TELEGRAM_STAGING`
-- `CF_API_TOKEN_WHATSAPP_PRODUCTION`
-- `CF_ACCOUNT_ID_WHATSAPP_PRODUCTION`
+Worker: `hamzawe-telegram-gateway-staging`
 
-The API tokens should have only the Cloudflare permissions needed to deploy Workers in their respective accounts. Keep the Telegram and WhatsApp credentials separate.
+| Setting | Value |
+|---|---|
+| Git repository | `hamza889951-lang/hamzawe` |
+| Production branch | `main` |
+| Root directory | `/` |
+| Build command | Empty |
+| Deploy command | `npx wrangler deploy --config wrangler.telegram.jsonc --env staging` |
+| Preview builds | Disabled |
+| Build watch paths / path includes | `gateway/telegram-worker.mjs`, `wrangler.telegram.jsonc` |
 
-Add these repository variables, initially leave them unset or false:
+### WhatsApp production Worker
 
-- `DEPLOY_TELEGRAM_STAGING`
-- `DEPLOY_WHATSAPP_PRODUCTION`
+Worker: `hamzawe-whatsapp-gateway`
 
-Only set a variable to `true` after the matching Cloudflare Git integration has been disabled and the corresponding GitHub secrets have been verified.
+| Setting | Value |
+|---|---|
+| Git repository | `hamza889951-lang/hamzawe` |
+| Production branch | `main` |
+| Root directory | `/` |
+| Build command | Empty |
+| Deploy command | `npx wrangler deploy --config wrangler.jsonc` |
+| Preview builds | Disabled |
+| Build watch paths / path includes | `gateway/cloudflare-worker.mjs`, `wrangler.jsonc` |
 
-Create GitHub Environments:
+These path filters mean each Worker builds only when its own entry point or Wrangler config changes. If a future change introduces a shared imported module, add that shared path to the relevant Worker watch list before merging that change.
 
-- `telegram-staging`
-- `whatsapp-production`
+**Production behavior:** once the WhatsApp Worker is configured this way, a merge to `main` that changes either WhatsApp path above will deploy that version to WhatsApp production. Do not apply that Dashboard change until the owner is comfortable with main-merge being the production release gate. If the current WhatsApp release process must remain manual, leave its existing Cloudflare Build settings unchanged for now; the repository changes in this PR do not deploy it.
 
-Configure required reviewers for `whatsapp-production` before enabling its variable. Keep production deployment manual.
+## What GitHub Actions does
 
-## Cloudflare migration gate — must be completed in Dashboard
+`.github/workflows/validate-cloudflare-workers.yml` runs syntax checks and Wrangler dry-runs on relevant PRs and on `main`. It has no deploy job and requires no Cloudflare credentials. A successful dry-run validates configuration/buildability; it does not prove a live deployment or end-to-end message delivery.
 
-GitHub Actions cannot turn off a Cloudflare Workers Builds Git integration through repository code. Before enabling either route:
+## What remains separate
 
-1. Open Cloudflare Dashboard → Workers & Pages → `hamzawe-telegram-gateway-staging` → Settings → Builds.
-2. Disable/disconnect its automatic Git deployment so GitHub Actions is the sole deployment controller for that Worker.
-3. Repeat only for `hamzawe-whatsapp-gateway`.
-4. Do not alter `clinicb`, `hamzawe`, or any other service until its purpose and destination are independently confirmed.
-5. Verify the deployed Worker names and the Cloudflare build history after migration.
+- Telegram Hub configuration and Hub credentials remain where they are currently managed.
+- Telegram Worker secrets remain on the Telegram Worker.
+- WhatsApp Meta credentials and gateway secrets remain on the WhatsApp Worker.
+- Apps Script sync/deployment remains separate and is not performed by Cloudflare.
+- Do not change the unrelated `hamzawe` or `clinicb` Cloudflare Workers as part of this routing.
 
-Do not enable the GitHub deployment variables while the corresponding Cloudflare Git integration is still active; otherwise two controllers may deploy the same Worker.
+## Verification after Dashboard settings are saved
 
-## Separate systems — intentionally not deployed here
+For each Worker, confirm in Cloudflare build history that:
+1. the source branch is `main`;
+2. the deploy command references the correct Wrangler config;
+3. only the expected path changes trigger the build;
+4. the deployed Worker name is the intended destination.
 
-- Apps Script source files are not pushed by these workflows. A reviewed `clasp` sync/deployment remains a separate operation after confirming the exact Script ID and target project.
-- The Telegram Hub configuration and secrets remain external.
-- Worker runtime secrets remain configured in each Cloudflare Worker. GitHub deployment credentials are not substitutes for runtime secrets.
-- This routing does not activate `TELEGRAM_ENABLED` or change any production application setting.
-
-## Verification after enabling
-
-For each deployment, record the GitHub workflow run, source commit SHA, Wrangler config/environment, Cloudflare Worker name, and Cloudflare deployment version. A successful GitHub job proves the Wrangler deployment command succeeded; it does not prove end-to-end booking, Apps Script synchronization, or Hub delivery.
+A GitHub validation success is not evidence that Cloudflare deployed a Worker.
