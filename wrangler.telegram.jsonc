@@ -16,7 +16,7 @@
     "staging": {
       "name": "hamzawe-telegram-gateway-staging",
       "vars": {
-        "TELEGRAM_DRY_RUN": "true"
+        "TELEGRAM_DRY_RUN": "false"
       },
       "secrets": {
         "required": [
