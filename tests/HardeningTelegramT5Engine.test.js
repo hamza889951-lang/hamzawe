@@ -402,7 +402,18 @@ test('T5-P2 — what the Telegram patient SEES: one reply per step, in the right
   runScript('tg', tg, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm'], ['option', '1']]);
   assert.strictEqual(tg.hub.sent.length, 5);
   tg.hub.sent.forEach(function(s) { assert.strictEqual(s.chatId, CHAT_1); });
-  assert.deepStrictEqual(tg.hub.sent.map(function(s) { return s.text; }), tg.transcript.map(function(t) { return t.reply; }));
+  const oneTapNote = 'ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.';
+  const visibleTexts = tg.hub.sent.map(function(s) {
+    return s.text.replace(/\\n\\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط\\.$/, '');
+  });
+  assert.deepStrictEqual(visibleTexts, tg.transcript.map(function(t) { return t.reply; }));
+  tg.hub.sent.forEach(function(s) {
+    const hasKeyboard = !!(s.markup && (
+      (Array.isArray(s.markup.inline_keyboard) && s.markup.inline_keyboard.length > 0) ||
+      (Array.isArray(s.markup.keyboard) && s.markup.keyboard.length > 0)
+    ));
+    assert.strictEqual(s.text.endsWith(oneTapNote), hasKeyboard, 'one-tap hint appears exactly on keyboard messages');
+  });
   const keyboardIds = tg.hub.sent.map(function(s) {
     return s.markup && s.markup.inline_keyboard ? s.markup.inline_keyboard.map(function(r) { return r[0].callback_data.replace('/hz ', ''); }) : [];
   });
