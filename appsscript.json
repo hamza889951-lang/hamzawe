@@ -14,7 +14,8 @@
   },
 
   "urlFetchWhitelist": [
-    "https://graph.facebook.com/"
+    "https://graph.facebook.com/",
+    "https://api.telebotcreator.com/"
   ],
 
   "webapp": {

@@ -119,6 +119,17 @@ function changedFiles(base) {
   return r.stdout.split(/\r?\n/).filter(Boolean);
 }
 
+function addedFiles(base) {
+  // A modified established boundary (for example Core/Router.js) is not a
+  // second engine. This guard is specifically about adding a new boundary file.
+  let r = git(['diff', '--diff-filter=A', '--name-only', base + '...HEAD']);
+  if (r.status !== 0) {
+    r = git(['diff', '--diff-filter=A', '--name-only', base, 'HEAD']);
+  }
+  assert.strictEqual(r.status, 0, r.stderr || 'git added-files diff failed');
+  return r.stdout.split(/\r?\n/).filter(Boolean);
+}
+
 function assertBaselineAncestry(base) {
   const local = git(['merge-base', '--is-ancestor', base, 'HEAD']);
   if (local.status === 0) return;
@@ -197,7 +208,7 @@ test('G-02 — No second engine/boundary is introduced by a reviewed PR', functi
     console.log('  -> N/A: PR-only scope assertion; architectural scans remain active below.');
     return;
   }
-  const files = changedFiles('origin/main');
+  const files = addedFiles('origin/main');
   const forbiddenNew = allNewBoundaryFiles(files);
   assert.deepStrictEqual(forbiddenNew, [], 'new core/engine boundary introduced: ' + JSON.stringify(forbiddenNew));
 });
@@ -326,7 +337,7 @@ test('G-57 — Full regression is green with no undocumented baseline exception'
 
 test('G-58 — Repository-level forbidden dependency/write scans pass', function(){ assertNoDirectInfrastructureCode('Application'); assertNoDirectInfrastructureCode('Domain'); collectFiles(path.join(ROOT,'Application'),'Application').filter(function(f){return /\.js$/.test(f);}).forEach(function(rel){assert.strictEqual(/ScriptApp\.newTrigger/.test(stripComments(readFile(rel))),false,rel+' creates a trigger');}); });
 
-test('G-59 — Reviewed PR scope introduces no second engine/boundary', function(){ if(process.env.GITHUB_EVENT_NAME!=='pull_request'){ console.log('  -> N/A: PR-only scope assertion; current-tree architecture scans remain active.'); return; } const files=changedFiles('origin/main'); assert.deepStrictEqual(allNewBoundaryFiles(files),[]); });
+test('G-59 — Reviewed PR scope introduces no second engine/boundary', function(){ if(process.env.GITHUB_EVENT_NAME!=='pull_request'){ console.log('  -> N/A: PR-only scope assertion; current-tree architecture scans remain active.'); return; } const files=addedFiles('origin/main'); assert.deepStrictEqual(allNewBoundaryFiles(files),[]); });
 
 test('G-60 — Git history and exact reviewed head are internally consistent', function(){const head=git(['rev-parse','HEAD']); const show=git(['show','-s','--format=%H%n%P','HEAD']); assert.strictEqual(head.status,0); assert.strictEqual(show.status,0); const lines=show.stdout.trim().split(/\r?\n/); assert.strictEqual(lines[0],head.stdout.trim()); assert.ok(lines[1]&&/^[0-9a-f]{40}/.test(lines[1])); assertBaselineAncestry(BASELINE);});
 

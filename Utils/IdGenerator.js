@@ -25,5 +25,13 @@ const IdGenerator = {
    */
   generateDisruptionProposalId() {
     return 'DSP_' + ULID.generate();
+  },
+  /**
+   * Telegram gateway contract (T2) — durable identity of one
+   * (phone <-> channel address) binding row. Carries no meaning and is
+   * never reused.
+   */
+  generateChannelBindingId() {
+    return 'CBND_' + ULID.generate();
   }
 };

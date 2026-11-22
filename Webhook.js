@@ -2,6 +2,15 @@
  * Webhook.gs — Meta Cloud / B2 trusted ingress.
  */
 function doPost(e) {
+  // Telegram ingress (Telegram gateway contract, batch T4 / A13).
+  // The Telegram Worker posts to this same Web App with ?channel=telegram.
+  // Those envelopes never reach the WhatsApp parser: they are signed with a
+  // different secret, and a failed WhatsApp parse would log the raw body.
+  // Every other request takes the unchanged WhatsApp path below.
+  if (e && e.parameter && e.parameter.channel === 'telegram') {
+    return TelegramWebhook.handle(e);
+  }
+
   try {
     const parsed = WhatsAppAdapter.parseIncomingPayload(e);
 
@@ -29,6 +38,28 @@ function doPost(e) {
         success: true,
         durationMs: null,
         error: null
+      });
+      return ContentService.createTextOutput('OK');
+    }
+
+    // Channel plumbing (Telegram gateway contract, batch T1).
+    // The WhatsApp adapter stamps channel 'WHATSAPP' on every event, and a
+    // missing channel means the same thing. Any other channel is not served
+    // by this webhook yet (its adapter, identity binding and outbound routing
+    // arrive in later batches), so it is refused before idempotency, Router
+    // and reply: fail-closed, no state touched, and no WhatsApp reply is ever
+    // sent to a foreign-channel identity. The log row carries no phone.
+    var eventChannel = parsed.channel || 'WHATSAPP';
+    if (eventChannel !== 'WHATSAPP') {
+      LogRepository.write({
+        timestamp: Clock.now(),
+        command: 'WEBHOOK_CHANNEL_UNSUPPORTED',
+        phone: '',
+        slotId: '',
+        stage: 'END',
+        success: true,
+        durationMs: null,
+        error: JSON.stringify({ channel: String(eventChannel).slice(0, 40) })
       });
       return ContentService.createTextOutput('OK');
     }
@@ -78,12 +109,16 @@ function doPost(e) {
       return ContentService.createTextOutput('OK');
     }
 
-    const result = Router.dispatch({
+    const routerContext = {
       phone: parsed.phone,
       message: parsed.message,
       messageId: parsed.messageId,
       timestampMs: parsed.timestampMs
-    });
+    };
+    // Optional: only present when the adapter declared a channel, so the
+    // context shape is unchanged for parsers that do not set it.
+    if (parsed.channel) routerContext.channel = parsed.channel;
+    const result = Router.dispatch(routerContext);
 
     if (typeof ConversationRepository !== 'undefined' &&
         typeof ConversationRepository.recordInboundMessage === 'function') {
