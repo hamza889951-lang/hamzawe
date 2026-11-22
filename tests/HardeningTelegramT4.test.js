@@ -634,7 +634,7 @@ test('T4-O2 — answers: success, duplicate, blocked bot, rejections, bad answer
   const rejected = a.sendMessage(CHAT_A, 'x', null, 'rq3');
   assert.strictEqual(rejected.error.code, 'TELEGRAM_HUB_REJECTED');
   assert.strictEqual(rejected.error.message, 'HUB_REJECTED_send_failed', 'the Hub error is reduced to a bounded machine-readable code');
-  assert.strictEqual(rejected.error.details, undefined, 'the raw Hub response is not attached as details');
+  assert.strictEqual(rejected.error.details, null, 'the raw Hub response is not attached as details');
 
   env.hub.mode = 'ok';
   assert.strictEqual(a.sendMessage('999', 'x', null, 'rq4').error.code, 'TELEGRAM_HUB_REJECTED', 'chat not owned by the clinic');
