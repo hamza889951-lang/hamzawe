@@ -700,6 +700,7 @@ test('T4-O5 — long text is cut at 4096; Arabic, emoji and quotes keep a valid 
   assert.strictEqual(JSON.parse(call.body).text, text);
   adapterOf(env).sendMessage(CHAT_A, 'ا'.repeat(5000), null, 'rq2');
   assert.strictEqual(JSON.parse(env.hub.calls[1].body).text.length, 4096);
+  assert.strictEqual(JSON.parse(env.hub.calls[1].body).text.indexOf('ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.'), -1, 'plain-text messages do not get the hint');
 });
 
 test('T4-O6 — buildReplyMarkup: contact request, interactive buttons, payloads, caps, and everything else', function() {
@@ -757,6 +758,7 @@ test('T4-O7 — every keyboard the clinic can produce is accepted by the Hub rul
     assert.ok(markup, 'shape ' + i);
     assert.strictEqual(env.hub.markupOk(markup), true, 'Hub must accept shape ' + i);
     assert.strictEqual(a.sendMessage(CHAT_A, 'x', markup, 'shape' + i).ok, true);
+    assert.ok(env.hub.sent[i].text.endsWith('\\n\\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط.'), 'button messages carry the one-tap hint');
   });
   Object.keys(a.PATIENT_BUTTON_MAP).forEach(function(id) {
     assert.ok((a.CALLBACK_PREFIX + id).length <= 64);
@@ -811,7 +813,7 @@ test('T4-M3 — a reminder to a bound patient goes Telegram-first with inline bu
   assert.strictEqual(r.ok, true);
   assert.strictEqual(env.hub.sent.length, 1);
   assert.strictEqual(env.hub.sent[0].chatId, CHAT_A);
-  assert.strictEqual(env.hub.sent[0].text, 'تذكير: موعدك قريب');
+  assert.strictEqual(env.hub.sent[0].text, 'تذكير: موعدك قريب\\n\\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط.');
   assert.strictEqual(env.hub.sent[0].markup.inline_keyboard.length, 2);
   assert.strictEqual(env.spies.waSendText.length + env.spies.waSendTemplate.length, 0);
   assert.strictEqual(env.spies.findByPhone, 0, 'the WhatsApp 24-hour window is never consulted');
