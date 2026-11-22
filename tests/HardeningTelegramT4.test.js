@@ -450,7 +450,7 @@ test('T4-J2 — an owned contact binds the phone and the Router answers as the f
   assert.deepStrictEqual(env.spies.booking, [{ phone: PHONE, message: '' }]);
   assert.strictEqual(env.hub.sent.length, 1);
   const sent = env.hub.sent[0];
-  assert.strictEqual(sent.text, 'أهلًا بك في العيادة');
+  assert.strictEqual(sent.text, 'أهلًا بك في العيادة\n\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط.');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(sent.markup)), {
     inline_keyboard: [[{ text: 'حجز موعد', callback_data: '/hz HAMZAWE_START_BOOKING' }]]
   });
