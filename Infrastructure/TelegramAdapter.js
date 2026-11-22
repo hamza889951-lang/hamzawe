@@ -280,7 +280,7 @@ const TelegramAdapter = {
     var oneTapNote = 'ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.';
     var outgoingText = text;
     if (hasButtons && outgoingText.indexOf(oneTapNote) === -1) {
-      outgoingText = outgoingText.slice(0, Math.max(0, this.MAX_REPLY_LENGTH - oneTapNote.length - 2)) + '\\n\\n' + oneTapNote;
+      outgoingText = outgoingText.slice(0, Math.max(0, this.MAX_REPLY_LENGTH - oneTapNote.length - 2)) + '\n\n' + oneTapNote;
     }
 
     var payload = {
