@@ -271,6 +271,18 @@ const TelegramAdapter = {
       return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Hub send configuration is incomplete');
     }
 
+    // Add a short usage hint only when this message actually carries a keyboard.
+    // Keep it inside the existing message so buttons and their text stay atomic.
+    var hasButtons = !!(replyMarkup && (
+      (Array.isArray(replyMarkup.inline_keyboard) && replyMarkup.inline_keyboard.length > 0) ||
+      (Array.isArray(replyMarkup.keyboard) && replyMarkup.keyboard.length > 0)
+    ));
+    var oneTapNote = 'ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.';
+    var outgoingText = text;
+    if (hasButtons && outgoingText.indexOf(oneTapNote) === -1) {
+      outgoingText = outgoingText.slice(0, Math.max(0, this.MAX_REPLY_LENGTH - oneTapNote.length - 2)) + '\n\n' + oneTapNote;
+    }
+
     var payload = {
       hubVersion: this.HUB_VERSION,
       timestampMs: Clock.now().getTime(),
@@ -278,7 +290,7 @@ const TelegramAdapter = {
       requestId: requestId,
       op: 'sendMessage',
       chatId: String(chatId),
-      text: text.slice(0, this.MAX_REPLY_LENGTH)
+      text: outgoingText.slice(0, this.MAX_REPLY_LENGTH)
     };
     if (replyMarkup) payload.replyMarkup = replyMarkup;
 
