@@ -404,7 +404,7 @@ test('T5-P2 — what the Telegram patient SEES: one reply per step, in the right
   tg.hub.sent.forEach(function(s) { assert.strictEqual(s.chatId, CHAT_1); });
   const oneTapNote = 'ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.';
   const visibleTexts = tg.hub.sent.map(function(s) {
-    return s.text.replace(/\\n\\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط\\.$/, '');
+    return s.text.replace(/\n\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط\.$/, '');
   });
   assert.deepStrictEqual(visibleTexts, tg.transcript.map(function(t) { return t.reply; }));
   tg.hub.sent.forEach(function(s) {
