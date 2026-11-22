@@ -533,7 +533,7 @@ test('T3-S2 — wrangler.telegram.jsonc: distinct Worker, entry exists, required
   assert.strictEqual(telegram.name, 'hamzawe-telegram-gateway');
   assert.strictEqual(telegram.env.staging.name, 'hamzawe-telegram-gateway-staging');
   assert.notStrictEqual(telegram.env.staging.name, whatsapp.name);
-  assert.strictEqual(telegram.env.staging.vars.TELEGRAM_DRY_RUN, 'true');
+  assert.strictEqual(telegram.env.staging.vars.TELEGRAM_DRY_RUN, 'false', 'staging is intentionally live only after the separately configured Apps Script staging handler is ready');
   assert.ok(fs.existsSync(path.join(ROOT, telegram.main)));
   assert.deepStrictEqual(telegram.secrets.required.slice().sort(), worker.REQUIRED_KEYS.slice().sort());
   const shared = telegram.secrets.required.filter(function(k) { return whatsapp.secrets.required.indexOf(k) !== -1; });
