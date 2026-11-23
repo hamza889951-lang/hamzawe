@@ -15,7 +15,7 @@
  * into the isolated staging Script Properties. No new secret is generated.
  */
 const TelegramDirectIngress = {
-  MAX_BODY_BYTES: 64 * 1024,
+  MAX_BODY_CHARS: 64 * 1024,
   MAX_AGE_MS: 5 * 60 * 1000,
   HUB_VERSION: 'v1',
   CALLBACK_PREFIX: '/hz ',
@@ -36,7 +36,7 @@ const TelegramDirectIngress = {
 
       var raw = e && e.postData && typeof e.postData.contents === 'string'
         ? e.postData.contents : '';
-      if (!raw || raw.length > this.MAX_BODY_BYTES) {
+      if (!raw || raw.length > this.MAX_BODY_CHARS) {
         return this._json({ ok: false, error: 'INVALID_BODY' });
       }
 
