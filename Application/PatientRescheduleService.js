@@ -84,15 +84,21 @@ const PatientRescheduleService = {
       return this._menuReply(existing.data.session, channel);
     }
 
-    const original = SlotRepository.findByPhoneAndStatus(phone, sourceStatus);
-    if (!original) {
+    const sourceRows = SlotRepository.queryResult(function(row) {
+      return row.phone === phone && row.status === sourceStatus;
+    });
+    if (!sourceRows.ok) return sourceRows;
+    if (sourceRows.data.length !== 1) {
       return Result.ok({
-        reply: 'لم أتمكن من العثور على موعدك الحالي لتغييره.',
+        reply: sourceRows.data.length
+          ? 'يوجد أكثر من حجز مطابق لحسابك. يرجى التواصل مع العيادة قبل تغيير الموعد.'
+          : 'لم أتمكن من العثور على موعدك الحالي لتغييره.',
         conversationState: sourceStatus === Config.VOCABULARY.STATUS.RESERVED
           ? Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
           : Config.VOCABULARY.CONVERSATION_STATE.BOOKED
       });
     }
+    const original = sourceRows.data[0];
 
     const now = Clock.now();
     const expires = DateUtils.addMinutes(now, this.SESSION_TIMEOUT_MINUTES);
@@ -174,17 +180,17 @@ const PatientRescheduleService = {
   },
 
   _dateRange: function(mode, selectedDate) {
-    if (mode === 'CUSTOM_DATE') return { date: selectedDate };
-    if (mode === 'NEAREST') return {};
-    const week = DateUtils.clinicWeekRange(
+    if (mode === 'CUSTOM_DATE') return Result.ok({ date: selectedDate });
+    if (mode === 'NEAREST') return Result.ok({});
+    return DateUtils.clinicWeekRange(
       Clock.now(), mode === 'NEXT_WEEK' ? 1 : 0
     );
-    if (!week.ok) return week;
-    return week.data;
   },
 
   _search: function(phone, session, mode, selectedDate, page, options) {
-    const range = this._dateRange(mode, selectedDate);
+    const rangeResult = this._dateRange(mode, selectedDate);
+    if (!rangeResult.ok) return rangeResult;
+    const range = rangeResult.data;
     const limit = options && options.channel === 'TELEGRAM'
       ? this.PAGE_SIZE_TELEGRAM : this.PAGE_SIZE_WHATSAPP;
     const result = SlotSelection.findBookableCandidates(Object.assign({}, range, {
@@ -454,7 +460,9 @@ const PatientRescheduleService = {
       { id: 'RESCHEDULE_CUSTOM_DATE', title: 'تاريخ مخصص' },
       { id: 'RESCHEDULE_CANCEL', title: 'إلغاء' }
     ];
-    return this._deliveryOptions(rows, options);
+    // Telegram's current adapter contract permits three inline buttons.
+    // A custom date remains available as YYYY-MM-DD text input.
+    return this._deliveryOptions(options && options.channel === 'TELEGRAM' ? rows.slice(0, 3) : rows, options);
   },
 
   _candidateReply: function(session, page, options) {
