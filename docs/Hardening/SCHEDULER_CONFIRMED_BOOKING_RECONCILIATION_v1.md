@@ -15,6 +15,7 @@ inbound message and without changing historical Availability records.
   `CONFIRMED` matching inside Sheets with TextFinder.
 - Examines one maximum 500-row Availability window per Scheduler run.
 - Transfers at most 20 matching rows into Apps Script per run.
+- Performs at most 5 distinct-patient revalidation lookups per run.
 - Uses a persisted row cursor
   `CONFIRMED_APPOINTMENT_RECONCILIATION_CURSOR_ROW`; completed windows are
   resumed on subsequent Scheduler runs.
