@@ -66,10 +66,7 @@ const PatientRescheduleService = {
       return this._invalidReply(session, options);
     }
     if (session.reschedule_phase === 'RESCHEDULE_PROCESSING') {
-      return Result.ok({
-        reply: 'يجري التحقق من تغيير موعدك. يرجى الانتظار وعدم إرسال طلب آخر.',
-        conversationState: 'RESCHEDULE_PROCESSING'
-      });
+      return this._resumeProcessing(phone, session);
     }
     return Result.fail('RESCHEDULE_PHASE_INVALID', 'Unsupported rescheduling phase');
   },
@@ -131,6 +128,8 @@ const PatientRescheduleService = {
   _parseIntent: function(message) {
     const raw = String(message === undefined || message === null ? '' : message).trim();
     if (this.INTENTS.indexOf(raw) !== -1) return { intent: raw };
+    if (/^(?:إلغاء|الغاء|cancel)$/i.test(raw)) return { intent: 'RESCHEDULE_CANCEL' };
+    if (/^(?:رجوع|عودة|back)$/i.test(raw)) return { intent: 'RESCHEDULE_BACK' };
     const match = /^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):([A-Za-z0-9_-]{1,100})$/.exec(raw);
     if (match) return { intent: match[1], value: match[2] };
     const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? DateUtils.normalizeDate(raw) : null;
@@ -144,9 +143,10 @@ const PatientRescheduleService = {
     if (parsed.intent === 'RESCHEDULE_THIS_WEEK') mode = 'THIS_WEEK';
     if (parsed.intent === 'RESCHEDULE_NEXT_WEEK') mode = 'NEXT_WEEK';
     if (parsed.intent === 'RESCHEDULE_CUSTOM_DATE') {
+      if (parsed.value) return this._search(phone, session, 'CUSTOM_DATE', parsed.value, 0, options);
       const saved = ConversationRepository.updatePatientRescheduleSession(
         phone, 'RESCHEDULE_DATE_SELECTION',
-        { reschedule_search_mode: 'CUSTOM_DATE', reschedule_selected_date: parsed.value || '' }
+        { reschedule_search_mode: 'CUSTOM_DATE', reschedule_selected_date: '' }
       );
       if (!saved.ok) return saved;
       return Result.ok({
@@ -176,16 +176,11 @@ const PatientRescheduleService = {
   _dateRange: function(mode, selectedDate) {
     if (mode === 'CUSTOM_DATE') return { date: selectedDate };
     if (mode === 'NEAREST') return {};
-    const today = DateUtils.formatClinicDate(Clock.now());
-    const d = DateUtils.normalizeDate(today);
-    const parts = d.split('-');
-    const base = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
-    const weekday = base.getUTCDay();
-    const mondayOffset = (weekday + 6) % 7;
-    const monday = DateUtils.addMinutes(Clock.now(), (mode === 'NEXT_WEEK' ? (7 - mondayOffset) : -mondayOffset) * 1440);
-    const start = DateUtils.formatClinicDate(monday);
-    const end = DateUtils.formatClinicDate(DateUtils.addMinutes(monday, 7 * 1440));
-    return { startDate: start, endDateExclusive: end };
+    const week = DateUtils.clinicWeekRange(
+      Clock.now(), mode === 'NEXT_WEEK' ? 1 : 0
+    );
+    if (!week.ok) return week;
+    return week.data;
   },
 
   _search: function(phone, session, mode, selectedDate, page, options) {
@@ -289,27 +284,7 @@ const PatientRescheduleService = {
     );
     if (!processing.ok) return processing;
 
-    const holdUntil = DateUtils.addMinutes(Clock.now(), Config.SYSTEM_POLICY.RESERVATION_TIMEOUT_MINUTES);
-    const reserve = CommandExecutor.execute(
-      Config.VOCABULARY.COMMANDS.RESERVE_SLOT,
-      { phone: phone, slotId: target.slot_id },
-      function() {
-        return SlotRepository.atomicUpdate(target.slot_id, function(fresh) {
-          if (fresh.status !== Config.VOCABULARY.STATUS.FREE ||
-              !SlotRepository.isOperationallyAvailable(fresh.is_available)) {
-            return Result.fail('RESCHEDULE_TARGET_STALE', 'Selected slot is no longer bookable');
-          }
-          return Result.ok({
-            status: Config.VOCABULARY.STATUS.RESERVED,
-            phone: phone,
-            patient_name: source.patient_name,
-            reserved_until: holdUntil,
-            reserved_until_unix: holdUntil.getTime()
-          });
-        });
-      }
-    );
-    if (!reserve.ok) return reserve;
+    const reserve = this._reserveSelectedCandidate(phone, source, target.slot_id);
 
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED) {
       const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
@@ -343,6 +318,85 @@ const PatientRescheduleService = {
       reply: changed.data.reply,
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
     });
+  },
+
+  _resumeProcessing: function(phone, session) {
+    const targetResult = SlotRepository.findByIdResult(session.reschedule_selected_slot_id);
+    if (!targetResult.ok) return targetResult;
+    const sourceResult = SlotRepository.findByIdResult(session.reschedule_source_slot_id);
+    if (!sourceResult.ok) return sourceResult;
+    const target = targetResult.data;
+    const source = sourceResult.data;
+    if (!target || !source || source.phone !== phone ||
+        source.status !== session.reschedule_source_status) {
+      return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+        'The original or selected slot no longer matches the persisted operation');
+    }
+
+    if (session.reschedule_source_status === Config.VOCABULARY.STATUS.CONFIRMED) {
+      // B6 owns any partially completed confirmed-appointment change and its
+      // recovery checkpoints. Re-enter only through that existing boundary.
+      return ChangeService.changeConfirmedAppointment(phone, {
+        targetSlotId: session.reschedule_selected_slot_id
+      });
+    }
+
+    if (target.phone !== phone) {
+      return Result.fail('RESCHEDULE_TARGET_OWNERSHIP_MISMATCH',
+        'The selected replacement slot is no longer owned by this patient');
+    }
+    if (target.status === Config.VOCABULARY.STATUS.FREE) {
+      const reserved = this._reserveSelectedCandidate(phone, source, target.slot_id);
+      if (!reserved.ok) return reserved;
+    } else if (target.status !== Config.VOCABULARY.STATUS.RESERVED &&
+               target.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
+      return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+        'The selected replacement slot is not in a resumable state');
+    }
+
+    const freshTarget = SlotRepository.findByIdResult(target.slot_id);
+    if (!freshTarget.ok) return freshTarget;
+    if (freshTarget.data.status === Config.VOCABULARY.STATUS.RESERVED) {
+      const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
+      if (!confirmed.ok) return confirmed;
+    } else if (!freshTarget.data.calendar_event_id) {
+      return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+        'Replacement slot is confirmed but its calendar event is not proven');
+    }
+
+    const released = PatientDisruptionService._releaseOriginalReservation(phone, source.slot_id);
+    if (!released.ok) return released;
+    const cleared = ConversationRepository.clearPatientRescheduleSession(
+      phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+    );
+    if (!cleared.ok) return cleared;
+    return Result.ok({
+      reply: 'تم تغيير موعدك وتأكيد الموعد الجديد بنجاح.',
+      conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+    });
+  },
+
+  _reserveSelectedCandidate: function(phone, source, slotId) {
+    const until = DateUtils.addMinutes(Clock.now(), Config.SYSTEM_POLICY.RESERVATION_TIMEOUT_MINUTES);
+    return CommandExecutor.execute(
+      Config.VOCABULARY.COMMANDS.RESERVE_SLOT,
+      { phone: phone, slotId: slotId },
+      function() {
+        return SlotRepository.atomicUpdate(slotId, function(fresh) {
+          if (fresh.status !== Config.VOCABULARY.STATUS.FREE ||
+              !SlotRepository.isOperationallyAvailable(fresh.is_available)) {
+            return Result.fail('RESCHEDULE_TARGET_STALE', 'Selected slot is no longer bookable');
+          }
+          return Result.ok({
+            status: Config.VOCABULARY.STATUS.RESERVED,
+            phone: phone,
+            patient_name: source.patient_name,
+            reserved_until: until,
+            reserved_until_unix: until.getTime()
+          });
+        });
+      }
+    );
   },
 
   _cancel: function(phone, session) {
