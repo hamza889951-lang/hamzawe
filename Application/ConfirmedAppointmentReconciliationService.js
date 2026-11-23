@@ -1,13 +1,13 @@
 /**
- * Bounded, resumable cleanup of historical CONFIRMED appointments.
+ * Bounded, resumable reconciliation of stale BOOKED conversations.
  *
- * Each Scheduler run searches one 500-row Availability window inside Sheets,
- * transfers at most 20 matching rows, and spends at most 1.5s in this stage.
- * The persisted row cursor advances only after a candidate is safely handled.
- * No full Availability scan is performed by this service.
+ * Scan the Conversations.state column inside Sheets (not the Availability
+ * history). This also catches patients whose old CONFIRMED rows were already
+ * archived out of Availability. For each BOOKED patient, the repository
+ * revalidates all remaining Availability rows under ScriptLock.
  */
 const ConfirmedAppointmentReconciliationService = {
-  CURSOR_PROPERTY: 'CONFIRMED_APPOINTMENT_RECONCILIATION_CURSOR_ROW',
+  CURSOR_PROPERTY: 'BOOKED_CONVERSATION_RECONCILIATION_CURSOR_ROW',
   WINDOW_ROWS: 500,
   MAX_CANDIDATES: 20,
   MAX_PATIENTS_PER_RUN: 5,
@@ -28,34 +28,36 @@ const ConfirmedAppointmentReconciliationService = {
     } catch (propertiesError) {
       return Result.fail('CONFIRMED_RECONCILIATION_CURSOR_READ_FAILED', 'Unable to read bounded scan cursor', propertiesError.message);
     }
+
     var parsedCursor = Number(cursorValue);
     var cursor = isFinite(parsedCursor) && parsedCursor >= 2 ? Math.floor(parsedCursor) : 2;
     var scan;
     try {
       scan = GoogleSheets.findRowsByColumnValueWindow(
-        Config.VOCABULARY.SHEETS.AVAILABILITY,
-        'status',
-        Config.VOCABULARY.STATUS.CONFIRMED,
+        Config.VOCABULARY.SHEETS.CONVERSATIONS,
+        'state',
+        Config.VOCABULARY.CONVERSATION_STATE.BOOKED,
         cursor,
         this.WINDOW_ROWS,
         this.MAX_CANDIDATES
       );
     } catch (e) {
-      return Result.fail('CONFIRMED_RECONCILIATION_SCAN_FAILED', e.message || 'Bounded Availability scan failed', e.stack);
+      return Result.fail('CONFIRMED_RECONCILIATION_SCAN_FAILED', e.message || 'Bounded Conversations scan failed', e.stack);
     }
 
     if (cursor > scan.lastRow) cursor = 2;
-    // If the cursor became invalid because rows were deleted, restart from the
-    // first data row rather than silently skipping the sheet.
     if (cursor === 2 && Number(cursorValue) > scan.lastRow) {
       try {
         scan = GoogleSheets.findRowsByColumnValueWindow(
-          Config.VOCABULARY.SHEETS.AVAILABILITY, 'status',
-          Config.VOCABULARY.STATUS.CONFIRMED, 2,
-          this.WINDOW_ROWS, this.MAX_CANDIDATES
+          Config.VOCABULARY.SHEETS.CONVERSATIONS,
+          'state',
+          Config.VOCABULARY.CONVERSATION_STATE.BOOKED,
+          2,
+          this.WINDOW_ROWS,
+          this.MAX_CANDIDATES
         );
       } catch (restartError) {
-        return Result.fail('CONFIRMED_RECONCILIATION_SCAN_FAILED', restartError.message || 'Bounded Availability rescan failed');
+        return Result.fail('CONFIRMED_RECONCILIATION_SCAN_FAILED', restartError.message || 'Bounded Conversations rescan failed');
       }
     }
 
@@ -63,6 +65,7 @@ const ConfirmedAppointmentReconciliationService = {
       scanned: scan.rows.length,
       expiredCandidates: 0,
       resetCount: 0,
+      clearedWithoutActiveRow: 0,
       skippedActiveBooking: 0,
       skippedInvalidDate: 0,
       skippedNotBooked: 0,
@@ -85,24 +88,6 @@ const ConfirmedAppointmentReconciliationService = {
         break;
       }
 
-      // Fresh candidate evidence: only CONFIRMED rows with a valid past date
-      // can nominate a patient for reconciliation.
-      if (candidate.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
-        nextCursor = candidate._rowNumber + 1;
-        continue;
-      }
-      var appointmentDate = DateUtils.normalizeDate(candidate.date);
-      if (!appointmentDate) {
-        stats.skippedInvalidDate++;
-        nextCursor = candidate._rowNumber + 1;
-        continue;
-      }
-      if (appointmentDate >= today) {
-        nextCursor = candidate._rowNumber + 1;
-        continue;
-      }
-      stats.expiredCandidates++;
-
       var phone = candidate.phone ? String(candidate.phone) : '';
       if (!phone || seenPhones[phone]) {
         nextCursor = candidate._rowNumber + 1;
@@ -115,7 +100,7 @@ const ConfirmedAppointmentReconciliationService = {
       }
       seenPhones[phone] = true;
 
-      var result = ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(phone, today);
+      var result = ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(phone, today);
       if (!result || !result.ok) {
         if (result && result.error && result.error.code === 'CONFIRMED_RECONCILIATION_TOO_MANY_ROWS') {
           stats.deferred++;
@@ -134,14 +119,22 @@ const ConfirmedAppointmentReconciliationService = {
         stats.durationMs = Clock.now().getTime() - startedAt;
         return Result.fail(
           'CONFIRMED_RECONCILIATION_PATIENT_FAILED',
-          'Unable to safely reconcile an expired confirmed appointment',
+          'Unable to safely reconcile a BOOKED conversation',
           { phone: phone, cause: result && result.error ? result.error : null, stats: stats, cursorPosition: nextCursor }
         );
       }
 
-      if (result.data && result.data.reset) stats.resetCount++;
-      else if (result.data && result.data.reason === 'ACTIVE_CONFIRMED_APPOINTMENT') stats.skippedActiveBooking++;
-      else stats.skippedNotBooked++;
+      if (result.data && result.data.reset) {
+        stats.resetCount++;
+        if (result.data.historicalConfirmedCount > 0) stats.expiredCandidates++;
+        else stats.clearedWithoutActiveRow++;
+      } else if (result.data && result.data.reason === 'ACTIVE_CONFIRMED_APPOINTMENT') {
+        stats.skippedActiveBooking++;
+      } else if (result.data && result.data.reason === 'UNKNOWN_DATE_CONFIRMED_APPOINTMENT') {
+        stats.skippedInvalidDate++;
+      } else {
+        stats.skippedNotBooked++;
+      }
       nextCursor = candidate._rowNumber + 1;
     }
 
