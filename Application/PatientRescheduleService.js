@@ -31,6 +31,12 @@ const PatientRescheduleService = {
     }
 
     const session = sessionResult.data.session;
+    // PROCESSING is a durable in-flight operation, not an expirable browse
+    // session. Never clear it on timeout: RESERVED cleanup or B6 may still
+    // need the persisted original/target identities to finish safely.
+    if (session.reschedule_phase === 'RESCHEDULE_PROCESSING') {
+      return this._resumeProcessing(phone, session);
+    }
     const now = Clock.now();
     if (!this._isValidSession(session, now)) {
       const fallback = session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED
@@ -44,9 +50,6 @@ const PatientRescheduleService = {
       });
     }
 
-    if (session.reschedule_phase === 'RESCHEDULE_PROCESSING') {
-      return this._resumeProcessing(phone, session);
-    }
     const parsed = this._parseIntent(message);
     if (!parsed) return this._invalidReply(session, options);
     if (parsed.intent === 'RESCHEDULE_CANCEL') return this._cancel(phone, session);
