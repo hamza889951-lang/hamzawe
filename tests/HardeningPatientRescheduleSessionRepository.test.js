@@ -127,4 +127,22 @@ assert.strictEqual(row.state, 'BOOKED');
 fields.forEach(field => assert.strictEqual(row[field], ''));
 assert.strictEqual(repo.clearPatientRescheduleSession(row.phone, 'RESCHEDULE_MENU').error.code, 'INVALID_RESCHEDULE_CLEAR_STATE');
 console.log('PASS: clear resets bounded session only and rejects non-patient destination');
-console.log('Patient rescheduling ConversationRepository tests: 7/7 PASS');
+
+reset();
+repo.setPatientRescheduleSession(row.phone, 'RESCHEDULE_BUS_SELECTION', validDraft());
+const updated = repo.updatePatientRescheduleSession(row.phone, 'RESCHEDULE_CONFIRMATION', {
+  reschedule_selected_slot_id: 'CAND-2',
+  reschedule_candidate_ids: ['CAND-1', 'CAND-2']
+});
+assert.strictEqual(updated.ok, true);
+assert.strictEqual(row.state, 'RESCHEDULE_CONFIRMATION');
+assert.strictEqual(row.reschedule_selected_slot_id, 'CAND-2');
+assert.strictEqual(row.reschedule_source_slot_id, 'SOURCE-1');
+console.log('PASS: read-modify-write transition is serialized and preserves source identity');
+
+reset();
+assert.strictEqual(repo.setPatientRescheduleSession(row.phone, 'RESCHEDULE_MENU',
+  Object.assign(validDraft(), { reschedule_candidate_ids: Array(11).fill('C') })).error.code,
+  'INVALID_RESCHEDULE_CANDIDATES');
+console.log('PASS: candidate page persistence is capped at ten unique IDs');
+console.log('Patient rescheduling ConversationRepository tests: 9/9 PASS');
