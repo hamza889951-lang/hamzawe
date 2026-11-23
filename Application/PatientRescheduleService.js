@@ -89,6 +89,13 @@ const PatientRescheduleService = {
     });
     if (!sourceRows.ok) return sourceRows;
     if (sourceRows.data.length !== 1) {
+      if (sourceRows.data.length === 0 &&
+          sourceStatus === Config.VOCABULARY.STATUS.RESERVED) {
+        // Preserve the existing no-active-reservation response. This is not
+        // a second change lifecycle: the legacy boundary returns before any
+        // mutation when no RESERVED source exists.
+        return ChangeService.changeReservation(phone);
+      }
       return Result.ok({
         reply: sourceRows.data.length
           ? 'يوجد أكثر من حجز مطابق لحسابك. يرجى التواصل مع العيادة قبل تغيير الموعد.'
