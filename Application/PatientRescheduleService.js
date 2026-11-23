@@ -149,7 +149,7 @@ const PatientRescheduleService = {
     if (parsed.intent === 'RESCHEDULE_THIS_WEEK') mode = 'THIS_WEEK';
     if (parsed.intent === 'RESCHEDULE_NEXT_WEEK') mode = 'NEXT_WEEK';
     if (parsed.intent === 'RESCHEDULE_CUSTOM_DATE') {
-      if (parsed.value) return this._search(phone, session, 'CUSTOM_DATE', parsed.value, 0, options);
+      if (parsed.value) return this._handleDateSelection(phone, session, parsed, options);
       const saved = ConversationRepository.updatePatientRescheduleSession(
         phone, 'RESCHEDULE_DATE_SELECTION',
         { reschedule_search_mode: 'CUSTOM_DATE', reschedule_selected_date: '' }
@@ -188,6 +188,8 @@ const PatientRescheduleService = {
   },
 
   _search: function(phone, session, mode, selectedDate, page, options) {
+    const sourceCheck = this._validateSource(phone, session);
+    if (!sourceCheck.ok) return sourceCheck;
     const rangeResult = this._dateRange(mode, selectedDate);
     if (!rangeResult.ok) return rangeResult;
     const range = rangeResult.data;
@@ -226,6 +228,18 @@ const PatientRescheduleService = {
     return this._candidateReply(saved.data.session, result.data, options);
   },
 
+  _validateSource: function(phone, session) {
+    const read = SlotRepository.findByIdResult(session.reschedule_source_slot_id);
+    if (!read.ok) return read;
+    const source = read.data;
+    if (!source || source.phone !== phone ||
+        source.status !== session.reschedule_source_status) {
+      return Result.fail('RESCHEDULE_SOURCE_STALE',
+        'Original appointment no longer matches the persisted rescheduling session');
+    }
+    return Result.ok({ source: source });
+  },
+
   _handleSlotSelection: function(phone, session, parsed, options) {
     if (parsed.intent === 'RESCHEDULE_NEXT_PAGE' || parsed.intent === 'RESCHEDULE_PREVIOUS_PAGE') {
       const next = Number(session.reschedule_page) +
@@ -244,6 +258,8 @@ const PatientRescheduleService = {
     if (ids.indexOf(slotId) === -1) {
       return Result.fail('RESCHEDULE_STALE_SELECTION', 'Selected slot is not in the current page');
     }
+    const sourceCheck = this._validateSource(phone, session);
+    if (!sourceCheck.ok) return sourceCheck;
     const read = SlotRepository.findByIdResult(slotId);
     if (!read.ok) return read;
     const slot = read.data;
