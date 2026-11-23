@@ -268,7 +268,7 @@ function reset() {
 function claim(phone) { return properties['b6_lifecycle_claim:' + phone]; }
 function latest(phone) { return sandbox.B6LifecycleRepository.latestByPhone(phone).data; }
 function recoveryRows() { return (b6Sheets.B6_RECOVERY_AUDIT || { rows: [] }).rows; }
-function publicChange() { return sandbox.Router.dispatch({ phone: PHONE, message: '2' }); }
+function publicChange() { return sandbox.ChangeService.changeConfirmedAppointment(PHONE); }
 function publicCancel() { return sandbox.Router.dispatch({ phone: PHONE, message: '3' }); }
 function confirmed(phone) { return slots.filter(function(item) { return item.phone === phone && item.status === 'CONFIRMED'; }); }
 function free(slotId) { return slots.find(function(item) { return item.slot_id === slotId; }); }
