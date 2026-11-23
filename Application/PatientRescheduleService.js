@@ -345,18 +345,43 @@ const PatientRescheduleService = {
     if (!sourceResult.ok) return sourceResult;
     const target = targetResult.data;
     const source = sourceResult.data;
-    if (!target || !source || source.phone !== phone ||
-        source.status !== session.reschedule_source_status) {
+    if (!target || !source || source.phone !== phone || target.phone !== phone) {
       return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
         'The original or selected slot no longer matches the persisted operation');
     }
 
+    // Durable terminal proof after a response/session-write interruption:
+    // replacement CONFIRMED with its Calendar event, original FREE. For the
+    // CONFIRMED path, these are the terminal effects proven by B6; no parallel
+    // journal or cleanup path is introduced here.
+    if (target.status === Config.VOCABULARY.STATUS.CONFIRMED &&
+        target.calendar_event_id &&
+        source.status === Config.VOCABULARY.STATUS.FREE) {
+      const clearedTerminal = ConversationRepository.clearPatientRescheduleSession(
+        phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+      );
+      if (!clearedTerminal.ok) return clearedTerminal;
+      return Result.ok({
+        reply: 'تم تغيير موعدك وتأكيد الموعد الجديد بنجاح.',
+        conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+      });
+    }
+
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.CONFIRMED) {
+      if (source.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
+        return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+          'The original confirmed appointment is no longer in the expected B6 state');
+      }
       // B6 owns any partially completed confirmed-appointment change and its
       // recovery checkpoints. Re-enter only through that existing boundary.
       return ChangeService.changeConfirmedAppointment(phone, {
         targetSlotId: session.reschedule_selected_slot_id
       });
+    }
+    if (source.status !== Config.VOCABULARY.STATUS.RESERVED &&
+        source.status !== Config.VOCABULARY.STATUS.FREE) {
+      return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+        'The original reservation is no longer in a resumable state');
     }
 
     if (target.phone !== phone) {
@@ -427,19 +452,21 @@ const PatientRescheduleService = {
   },
 
   _back: function(phone, session, options) {
-    if (session.reschedule_phase === 'RESCHEDULE_BUS_SELECTION') {
+    if (session.reschedule_phase === 'RESCHEDULE_BUS_SELECTION' ||
+        session.reschedule_phase === 'RESCHEDULE_DATE_SELECTION') {
       const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_MENU', {
+        reschedule_search_mode: '', reschedule_selected_date: '',
         reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0
       });
       if (!saved.ok) return saved;
       return this._menuReply(saved.data.session, options && options.channel);
     }
     if (session.reschedule_phase === 'RESCHEDULE_CONFIRMATION') {
-      const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_BUS_SELECTION', {
-        reschedule_selected_slot_id: ''
-      });
-      if (!saved.ok) return saved;
-      return Result.ok({ reply: 'اختر موعداً آخر من القائمة.', conversationState: 'RESCHEDULE_BUS_SELECTION' });
+      return this._search(phone, session, session.reschedule_search_mode,
+        session.reschedule_selected_date, Number(session.reschedule_page) || 0, options);
+    }
+    if (session.reschedule_phase === 'RESCHEDULE_MENU') {
+      return this._menuReply(session, options && options.channel);
     }
     return this._cancel(phone, session);
   },
