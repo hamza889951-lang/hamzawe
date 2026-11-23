@@ -77,6 +77,10 @@ const TelegramDirectIngress = {
       if (!expectedBotId) {
         return this._json({ ok: false, error: 'BOT_ID_NOT_CONFIGURED' });
       }
+      if (String(payload.botId || '') !== String(expectedBotId)) {
+        this._log('TELEGRAM_DIRECT_POC_REJECTED', 'BOT_ID_MISMATCH');
+        return this._json({ ok: false, error: 'BOT_ID_MISMATCH' });
+      }
 
       var normalized = this._normalizeUpdate(payload.update, timestampMs, expectedBotId);
       if (!normalized.ok) {
