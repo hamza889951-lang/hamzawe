@@ -55,6 +55,9 @@ jobs:
           node --check Application/EffectiveScheduleService.js
           node --check AvailabilityHorizonMaintainer.js
           node --check tests/HardeningSchedulePromotion.test.js
+          node --check Application/ConfirmedAppointmentReconciliationService.js
+          node --check Repositories/ConfirmedAppointmentReconciliationRepository.js
+          node --check tests/HardeningConfirmedAppointmentReconciliation.test.js
           node --check tests/HardeningWebhookInteractiveList.test.js
 
       - name: Targeted Calendar verification test
@@ -80,6 +83,12 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningStaleBookedReconciliation.test.js
+
+      - name: Targeted Confirmed Appointment Scheduler reconciliation test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningConfirmedAppointmentReconciliation.test.js
 
       - name: Targeted Retention / Archive contract test
         shell: bash
