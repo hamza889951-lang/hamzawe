@@ -128,7 +128,7 @@ sandbox.ChangeService = {
 
 const stateMachineSource = fs.readFileSync(path.resolve(__dirname, '../StateMachine.js'), 'utf8');
 const validatorsSource = fs.readFileSync(path.resolve(__dirname, '../Domain/Validators.js'), 'utf8');
-vm.runInContext(stateMachineSource + '\\n' + validatorsSource, sandbox);
+vm.runInContext(stateMachineSource + '\n' + validatorsSource, sandbox);
 
 vm.runInContext(source + '\nthis.__service = PatientRescheduleService;', sandbox);
 const service = sandbox.__service;
