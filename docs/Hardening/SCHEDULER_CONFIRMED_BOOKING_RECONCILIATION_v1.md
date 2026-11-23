@@ -15,7 +15,7 @@ Availability row has already been archived and removed from the active sheet.
   exact TextFinder matching. It does not scan Availability to discover patients.
 - Examines one maximum 500-row Conversations window per Scheduler run.
 - Transfers at most 20 matching BOOKED rows into Apps Script per run.
-- Revalidates at most 5 distinct patients per run.
+- Revalidates at most 20 distinct patients per run.
 - For each patient, performs an exact phone lookup inside Availability and
   transfers at most 50 matching rows plus a truncation check.
 - Persists a row cursor in ScriptProperties and resumes on subsequent runs.
