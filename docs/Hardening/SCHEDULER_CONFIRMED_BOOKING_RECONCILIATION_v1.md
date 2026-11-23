@@ -19,8 +19,10 @@ Availability row has already been archived and removed from the active sheet.
 - For each patient, performs an exact phone lookup inside Availability and
   transfers at most 50 matching rows plus a truncation check.
 - Persists a row cursor in ScriptProperties and resumes on subsequent runs.
-- Stops candidate processing after a 1,500 ms internal budget. A candidate
-  that was not safely completed remains the next cursor position.
+- Stops starting new patient lookups after a 1,500 ms internal budget. An
+  already-running Google Sheets call cannot be interrupted; the fixed window,
+  match cap, patient cap, and cursor bound the work. An unstarted candidate
+  remains the next cursor position.
 
 ## Reconciliation rules
 - Under the existing ScriptLock, re-read the patient's Availability rows and
