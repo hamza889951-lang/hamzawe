@@ -10,6 +10,7 @@ const ConfirmedAppointmentReconciliationService = {
   CURSOR_PROPERTY: 'CONFIRMED_APPOINTMENT_RECONCILIATION_CURSOR_ROW',
   WINDOW_ROWS: 500,
   MAX_CANDIDATES: 20,
+  MAX_PATIENTS_PER_RUN: 5,
   TIME_BUDGET_MS: 1500,
 
   run: function() {
@@ -19,8 +20,14 @@ const ConfirmedAppointmentReconciliationService = {
       return Result.fail('CONFIRMED_RECONCILIATION_CLOCK_FAILED', 'Unable to resolve clinic-local date');
     }
 
-    var properties = PropertiesService.getScriptProperties();
-    var cursorValue = properties.getProperty(this.CURSOR_PROPERTY);
+    var properties;
+    var cursorValue;
+    try {
+      properties = PropertiesService.getScriptProperties();
+      cursorValue = properties.getProperty(this.CURSOR_PROPERTY);
+    } catch (propertiesError) {
+      return Result.fail('CONFIRMED_RECONCILIATION_CURSOR_READ_FAILED', 'Unable to read bounded scan cursor', propertiesError.message);
+    }
     var cursor = Math.max(2, Number(cursorValue) || 2);
     var scan;
     try {
@@ -98,6 +105,11 @@ const ConfirmedAppointmentReconciliationService = {
       if (!phone || seenPhones[phone]) {
         nextCursor = candidate._rowNumber + 1;
         continue;
+      }
+      if (Object.keys(seenPhones).length >= this.MAX_PATIENTS_PER_RUN) {
+        nextCursor = candidate._rowNumber;
+        processedAll = false;
+        break;
       }
       seenPhones[phone] = true;
 
