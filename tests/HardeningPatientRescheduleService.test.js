@@ -79,7 +79,7 @@ sandbox.SlotSelection = {
   findBookableCandidates: options => {
     searched += 1;
     return sandbox.Result.ok({
-      items: [Object.assign({}, targetSlot, { slot_id: 'TARGET_1' })],
+      items: [Object.assign({}, targetSlot)],
       offset: options.offset, limit: options.limit, total: 1, hasMore: false
     });
   }
