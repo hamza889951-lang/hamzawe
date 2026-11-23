@@ -41,7 +41,7 @@ inbound message and without changing historical Availability records.
 ## Operational observability
 The Maintenance result exposes scanned candidates, expired candidates,
 reset count, active-booking skips, invalid-date skips, non-BOOKED skips,
-deferred lock attempts, duration, and the next cursor position.
+oversized-history skips, deferred lock attempts, duration, and the next cursor position.
 
 ## Deployment boundary
 This contract changes Apps Script source only. It does not synchronize or
