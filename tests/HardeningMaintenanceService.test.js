@@ -15,7 +15,8 @@ function createHarness() {
     cleanupResult: { ok: true, data: { status: 'SKIPPED_STATE' } },
     updateBatchResult: { ok: true, data: { updated: 0 } },
     updateBatchCalls: 0,
-    logs: []
+    logs: [],
+    reconciliationResult: { ok: true, data: { scanned: 0, expiredCandidates: 0, resetCount: 0, clearedWithoutActiveRow: 0, skippedActiveBooking: 0, skippedInvalidDate: 0, skippedNotBooked: 0, skippedOversizedHistory: 0, deferred: 0, durationMs: 0, cursorPosition: 2 } }
   };
   const sandbox = vm.createContext({ console: console });
   sandbox.Result = {
@@ -34,6 +35,7 @@ function createHarness() {
   sandbox.GoogleSheets = {
     updateBatch: function() { state.updateBatchCalls++; return state.updateBatchResult; }
   };
+  sandbox.ConfirmedAppointmentReconciliationService = { run: function() { return state.reconciliationResult; } };
   sandbox.LogRepository = { write: function(entry) { state.logs.push(entry); } };
   const source = fs.readFileSync(path.join(__dirname, '..', 'Application/MaintenanceService.js'), 'utf8');
   vm.runInContext(source + '\nthis.MaintenanceService = MaintenanceService;', sandbox, { filename: 'Application/MaintenanceService.js' });
@@ -72,7 +74,7 @@ test('Maintenance keeps normal empty-query behavior', function() {
   const h = createHarness();
   const result = h.sandbox.MaintenanceService.run();
   assert.strictEqual(result.ok, true);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 0, expired: 0 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 0, expired: 0, confirmedReconciliation: h.state.reconciliationResult.data });
   assert.strictEqual(h.state.updateBatchCalls, 0);
 });
 

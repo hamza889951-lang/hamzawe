@@ -7,8 +7,8 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const PHONE = '9647001111111';
-
 const sandbox = vm.createContext({ console: console });
+sandbox.Clock = { now: function() { return new Date('2026-11-23T09:00:00.000Z'); } };
 
 function load(relativePath, globalName) {
   const source = fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
@@ -19,6 +19,7 @@ function load(relativePath, globalName) {
 
 load('Result.js', 'Result');
 load('Config.js', 'Config');
+load('Utils/DateUtils.js', 'DateUtils');
 
 let slots = [];
 let conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED;
@@ -96,10 +97,11 @@ function reset() {
   resetWriteFailure = false;
 }
 
-function addConfirmed(slotId) {
+function addConfirmed(slotId, date) {
   slots.push({
     slot_id: slotId,
     phone: PHONE,
+    date: date || '2026/11/24',
     status: sandbox.Config.VOCABULARY.STATUS.CONFIRMED
   });
 }
@@ -115,7 +117,7 @@ function addTerminal(status) {
 const tests = [];
 function test(name, fn) { tests.push({ name: name, fn: fn }); }
 
-test('SBR-1 — one CONFIRMED appointment keeps BOOKED routing active', function() {
+test('SBR-1 — one current/future CONFIRMED appointment keeps BOOKED routing active', function() {
   reset();
   addConfirmed('ACTIVE');
   const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
@@ -160,7 +162,7 @@ test('SBR-4 — zero CONFIRMED with an EXPIRED row clears stale BOOKED', functio
   assert.strictEqual(conversationState, sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN);
 });
 
-test('SBR-5 — multiple CONFIRMED appointments fail closed without conversation mutation', function() {
+test('SBR-5 — multiple current/future CONFIRMED appointments fail closed without conversation mutation', function() {
   reset();
   addConfirmed('ACTIVE_A');
   addConfirmed('ACTIVE_B');
@@ -202,6 +204,40 @@ test('SBR-8 — failed Conversation reset does not claim staleCleared success', 
   assert.strictEqual(result.error.code, 'BOOKED_RECONCILIATION_RESET_FAILED');
   assert.strictEqual(resetCount, 1);
   assert.strictEqual(conversationState, sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED);
+});
+
+test('SBR-9 — past CONFIRMED appointment clears BOOKED and does not dispatch Change/Cancel/Booking', function() {
+  reset();
+  addConfirmed('PAST_CONFIRMED', '2026/11/22');
+  const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.conversationState, sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN);
+  assert.strictEqual(conversationState, sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN);
+  assert.strictEqual(resetCount, 1);
+  assert.strictEqual(changeCalls, 0);
+  assert.strictEqual(cancelCalls, 0);
+  assert.strictEqual(bookingCalls, 0);
+  assert.strictEqual(slots[0].status, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
+});
+
+test('SBR-10 — CONFIRMED appointment dated today remains active for the whole clinic day', function() {
+  reset();
+  addConfirmed('TODAY_CONFIRMED', '2026/11/23');
+  const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.reply, 'CHANGE_DISPATCHED');
+  assert.strictEqual(resetCount, 0);
+  assert.strictEqual(changeCalls, 1);
+});
+
+test('SBR-11 — invalid/missing date on CONFIRMED row is retained fail-safe', function() {
+  reset();
+  addConfirmed('UNKNOWN_DATE_CONFIRMED', '');
+  const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.reply, 'CHANGE_DISPATCHED');
+  assert.strictEqual(resetCount, 0);
+  assert.strictEqual(changeCalls, 1);
 });
 
 tests.forEach(function(item) {
