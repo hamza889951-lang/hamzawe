@@ -13,9 +13,9 @@ The POC endpoint is deliberately isolated. It authenticates and normalizes a Hub
 
 POST to the staging Apps Script Web App URL with query parameter ?channel=telegram-direct-poc.
 
-The HTTP body is an outer JSON object with signedPayload (the exact serialized Hub v1 payload string) and signature (lowercase HMAC-SHA256 hex). The HMAC covers the exact UTF-8 bytes of signedPayload. The decoded signed payload has the existing Hub v1 shape: hubVersion, timestampMs, clinic, update.
+The HTTP body is an outer JSON object with signedPayload (the exact serialized Hub v1 payload string) and signature (lowercase HMAC-SHA256 hex). The HMAC covers the exact UTF-8 bytes of signedPayload. The decoded signed payload has the existing Hub v1 shape: hubVersion, timestampMs, clinic, botId, update.
 
-The direct endpoint verifies the signature before parsing the signed payload, enforces a five-minute freshness window, matches the clinic slug and expected bot ID from staging Script Properties, and applies the same message/contact/callback normalization rules as the current Worker.
+The direct endpoint verifies the signature before parsing the signed payload, enforces a five-minute freshness window, matches the clinic slug and requires the signed botId to equal the expected bot ID from staging Script Properties, and applies the same message/contact/callback normalization rules as the current Worker.
 
 The acknowledgement is JSON with ok=true, accepted=true, poc=true, and a non-sensitive messageType. Invalid requests return ok=false and a machine-readable error. Apps Script ContentService does not provide a normal arbitrary HTTP status-code interface; therefore callers must inspect the JSON body and must not treat HTTP 200 alone as acceptance.
 
