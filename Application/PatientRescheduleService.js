@@ -44,11 +44,11 @@ const PatientRescheduleService = {
       });
     }
 
-    const parsed = this._parseIntent(message);
-    if (!parsed) return this._invalidReply(session, options);
     if (session.reschedule_phase === 'RESCHEDULE_PROCESSING') {
       return this._resumeProcessing(phone, session);
     }
+    const parsed = this._parseIntent(message);
+    if (!parsed) return this._invalidReply(session, options);
     if (parsed.intent === 'RESCHEDULE_CANCEL') return this._cancel(phone, session);
     if (parsed.intent === 'RESCHEDULE_BACK') return this._back(phone, session, options);
     if (parsed.intent === 'RESCHEDULE_CONFIRM') return this._confirm(phone, session);
