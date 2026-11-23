@@ -198,6 +198,59 @@ testCase('service wraps the persisted cursor only after the final sheet row', ()
   assert.equal(h.state.cursor, '2');
 });
 
+
+testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows', () => {
+  const sandbox = baseSandbox();
+  const headers = ['phone', 'status', 'date'];
+  const data = [
+    ['p1', 'FREE', '2026/11/20'],
+    ['p2', 'CONFIRMED', '2026/11/21'],
+    ['p3', 'CONFIRMED', '2026/11/22'],
+    ['p4', 'FREE', '2026/11/24'],
+    ['p5', 'CONFIRMED', '2026/11/25']
+  ];
+  const reads = [];
+  const sheet = {
+    getLastRow: () => data.length + 1,
+    getLastColumn: () => headers.length,
+    getRange: (row, col, numRows, numCols) => ({
+      getValues: () => {
+        reads.push({ row, col, numRows, numCols });
+        if (row === 1) return [headers.slice(col - 1, col - 1 + numCols)];
+        return data.slice(row - 2, row - 2 + numRows).map(item => item.slice(col - 1, col - 1 + numCols));
+      },
+      createTextFinder: needle => {
+        let offset = 0;
+        const options = { entire: false, matchCase: false, formula: true, regex: true };
+        const finder = {
+          matchEntireCell: value => { options.entire = value; return finder; },
+          matchCase: value => { options.matchCase = value; return finder; },
+          matchFormulaText: value => { options.formula = value; return finder; },
+          useRegularExpression: value => { options.regex = value; return finder; },
+          findNext: () => {
+            while (offset < numRows) {
+              const current = row + offset++;
+              if (String(data[current - 2][col - 1]) === String(needle)) return { getRow: () => current };
+            }
+            return null;
+          }
+        };
+        return finder;
+      }
+    })
+  };
+  sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null }) };
+  sandbox.SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet }) };
+  load(sandbox, 'Infrastructure/GoogleSheets.js', 'GoogleSheets');
+  const result = sandbox.GoogleSheets.findRowsByColumnValueWindow('Availability', 'status', 'CONFIRMED', 2, 5, 1);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0]._rowNumber, 3);
+  assert.equal(result.truncated, true);
+  assert.equal(reads.filter(read => read.row > 1).length, 1, 'only one matching row is transferred');
+  assert.ok(reads.some(read => read.row === 2 && read.numRows === 5 && read.col === 2),
+    'TextFinder searches only the requested status-column window');
+});
+
 for (const item of tests) {
   item.fn();
   console.log('PASS', item.name);
