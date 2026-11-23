@@ -136,7 +136,7 @@ assert.strictEqual(JSON.stringify(session.reschedule_candidate_ids), '["2026-11-
 const chosenDate = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_DATE:2026-11-25', { channel: 'WHATSAPP' });
 assert.strictEqual(chosenDate.ok, true);
 assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_BUS_SELECTION');
-assert.deepStrictEqual(session.reschedule_candidate_ids, ['TARGET_1']);
+assert.strictEqual(JSON.stringify(session.reschedule_candidate_ids), '["TARGET_1"]');
 
 const stale = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:STALE', { channel: 'WHATSAPP' });
 assert.strictEqual(stale.ok, false);
