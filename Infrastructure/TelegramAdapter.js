@@ -166,7 +166,7 @@ const TelegramAdapter = {
         buttonPayload = String(event.buttonPayload || '');
         if (Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) {
           canonicalMessage = this.PATIENT_BUTTON_MAP[buttonPayload];
-        } else if (/^RESCHEDULE_SELECT_SLOT:[A-Za-z0-9_-]{1,100}$/.test(buttonPayload)) {
+        } else if (/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(buttonPayload)) {
           canonicalMessage = buttonPayload;
         } else {
           return null;
@@ -262,7 +262,7 @@ const TelegramAdapter = {
       var id = entries[i].id;
       if (typeof id !== 'string' ||
           (!Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, id) &&
-           !/^RESCHEDULE_SELECT_SLOT:[A-Za-z0-9_-]{1,100}$/.test(id))) {
+           !/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(id))) {
         continue;
       }
       var title = typeof entries[i].title === 'string' && entries[i].title.trim()
