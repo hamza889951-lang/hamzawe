@@ -90,11 +90,11 @@ function serviceHarness(rows, options = {}) {
     };
   } };
   sandbox.ConfirmedAppointmentReconciliationRepository = {
-    reconcileExpiredConfirmedPatient: (phone, today) => {
+    reconcileBookedConversation: (phone, today) => {
       state.reconciled.push({ phone, today });
       return sandbox.Result.ok(options.repoReset === false
         ? { reset: false, reason: 'ACTIVE_CONFIRMED_APPOINTMENT' }
-        : { reset: true });
+        : { reset: true, historicalConfirmedCount: 1, reason: 'ONLY_HISTORICAL_CONFIRMED' });
     }
   };
   load(sandbox, 'Application/ConfirmedAppointmentReconciliationService.js', 'ConfirmedAppointmentReconciliationService');
@@ -104,17 +104,29 @@ function serviceHarness(rows, options = {}) {
 const tests = [];
 function testCase(name, fn) { tests.push({ name, fn }); }
 
-testCase('repository resets only BOOKED after all CONFIRMED rows are historical', () => {
+testCase('repository resets BOOKED when all remaining CONFIRMED rows are historical', () => {
   const h = repositoryHarness({ appointments: [
     { status: 'CONFIRMED', date: '2026/11/22' },
     { status: 'COMPLETED', date: '2026/11/24' }
   ] });
-  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
   assert.equal(result.ok, true);
   assert.equal(result.data.reset, true);
+  assert.equal(result.data.historicalConfirmedCount, 1);
   assert.equal(h.state.conversation.state, 'MENU_MAIN');
   assert.equal(h.state.writes, 1);
   assert.equal(h.state.lockCalls, 1);
+});
+
+testCase('repository resets BOOKED when old appointment has already been archived from Availability', () => {
+  const h = repositoryHarness({ appointments: [] });
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
+  assert.equal(result.ok, true);
+  assert.equal(result.data.reset, true);
+  assert.equal(result.data.reason, 'NO_ACTIVE_CONFIRMED_ROWS');
+  assert.equal(result.data.historicalConfirmedCount, 0);
+  assert.equal(h.state.conversation.state, 'MENU_MAIN');
+  assert.equal(h.state.writes, 1);
 });
 
 testCase('repository preserves BOOKED when another same-day/future CONFIRMED appointment exists', () => {
@@ -122,7 +134,7 @@ testCase('repository preserves BOOKED when another same-day/future CONFIRMED app
     { status: 'CONFIRMED', date: '2026/11/22' },
     { status: 'CONFIRMED', date: '2026/11/24' }
   ] });
-  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
   assert.equal(result.ok, true);
   assert.equal(result.data.reason, 'ACTIVE_CONFIRMED_APPOINTMENT');
   assert.equal(h.state.writes, 0);
@@ -130,7 +142,7 @@ testCase('repository preserves BOOKED when another same-day/future CONFIRMED app
 
 testCase('repository keeps a same-day CONFIRMED appointment active until clinic day ends', () => {
   const h = repositoryHarness({ appointments: [{ status: 'CONFIRMED', date: '2026/11/23' }] });
-  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
   assert.equal(result.ok, true);
   assert.equal(result.data.reason, 'ACTIVE_CONFIRMED_APPOINTMENT');
   assert.equal(h.state.writes, 0);
@@ -138,15 +150,15 @@ testCase('repository keeps a same-day CONFIRMED appointment active until clinic 
 
 testCase('repository preserves BOOKED for missing or invalid date evidence', () => {
   const h = repositoryHarness({ appointments: [{ status: 'CONFIRMED', date: 'bad-date' }] });
-  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
   assert.equal(result.ok, true);
-  assert.equal(result.data.reason, 'ACTIVE_CONFIRMED_APPOINTMENT');
+  assert.equal(result.data.reason, 'UNKNOWN_DATE_CONFIRMED_APPOINTMENT');
   assert.equal(h.state.writes, 0);
 });
 
 testCase('repository never resets a conversation that is no longer BOOKED', () => {
   const h = repositoryHarness({ appointments: [{ status: 'CONFIRMED', date: '2026/11/22' }], conversation: { phone: PHONE, state: 'WAITING_NAME' } });
-  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
   assert.equal(result.ok, true);
   assert.equal(result.data.reason, 'CONVERSATION_NOT_BOOKED');
   assert.equal(h.state.writes, 0);
@@ -154,20 +166,18 @@ testCase('repository never resets a conversation that is no longer BOOKED', () =
 
 testCase('repository fails closed when matching Availability history exceeds its cap', () => {
   const h = repositoryHarness({ appointments: [], truncated: true });
-  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation(PHONE, TODAY);
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'CONFIRMED_RECONCILIATION_TOO_MANY_ROWS');
   assert.equal(h.state.writes, 0);
 });
 
-testCase('service searches one bounded window with a fixed row and match cap', () => {
-  const h = serviceHarness([
-    { _rowNumber: 2, phone: PHONE, status: 'CONFIRMED', date: '2026/11/22' }
-  ]);
+testCase('service scans a bounded BOOKED-conversation window, not all Availability rows', () => {
+  const h = serviceHarness([{ _rowNumber: 2, phone: PHONE, state: 'BOOKED' }]);
   const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
   assert.equal(result.ok, true);
   assert.deepEqual(h.state.scanArgs, {
-    sheet: 'Availability', column: 'status', value: 'CONFIRMED',
+    sheet: 'Conversations', column: 'state', value: 'BOOKED',
     start: 2, window: 500, limit: 20
   });
   assert.equal(h.state.reconciled.length, 1);
@@ -175,24 +185,22 @@ testCase('service searches one bounded window with a fixed row and match cap', (
   assert.equal(h.state.cursor, '502');
 });
 
-testCase('service skips same-day, future, invalid-date and duplicate-phone candidates', () => {
+testCase('service revalidates each phone once and records active-booking skips', () => {
   const h = serviceHarness([
-    { _rowNumber: 2, phone: PHONE, status: 'CONFIRMED', date: '2026/11/22' },
-    { _rowNumber: 3, phone: PHONE, status: 'CONFIRMED', date: '2026/11/23' },
-    { _rowNumber: 4, phone: PHONE, status: 'CONFIRMED', date: '2026/11/24' },
-    { _rowNumber: 5, phone: '9647002222222', status: 'CONFIRMED', date: 'invalid' }
-  ]);
+    { _rowNumber: 2, phone: PHONE, state: 'BOOKED' },
+    { _rowNumber: 3, phone: PHONE, state: 'BOOKED' },
+    { _rowNumber: 4, phone: '9647002222222', state: 'BOOKED' }
+  ], { repoReset: false });
   const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
   assert.equal(result.ok, true);
-  assert.equal(h.state.reconciled.length, 1, 'same phone is reconciled at most once per run');
-  assert.equal(result.data.skippedInvalidDate, 1);
-  assert.equal(result.data.expiredCandidates, 1);
+  assert.equal(h.state.reconciled.length, 2);
+  assert.equal(result.data.skippedActiveBooking, 2);
 });
 
 testCase('service resumes after the last matched row when the match cap truncates the window', () => {
   const h = serviceHarness([
-    { _rowNumber: 2, phone: '9647001111111', status: 'CONFIRMED', date: '2026/11/22' },
-    { _rowNumber: 7, phone: '9647002222222', status: 'CONFIRMED', date: '2026/11/22' }
+    { _rowNumber: 2, phone: '9647001111111', state: 'BOOKED' },
+    { _rowNumber: 7, phone: '9647002222222', state: 'BOOKED' }
   ], { truncated: true });
   const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
   assert.equal(result.ok, true);
@@ -206,17 +214,16 @@ testCase('service wraps the persisted cursor only after the final sheet row', ()
   assert.equal(h.state.cursor, '2');
 });
 
-
 testCase('service defers an oversized patient history and continues to later candidates', () => {
   const h = serviceHarness([
-    { _rowNumber: 2, phone: '9647001111111', status: 'CONFIRMED', date: '2026/11/22' },
-    { _rowNumber: 3, phone: '9647002222222', status: 'CONFIRMED', date: '2026/11/22' }
+    { _rowNumber: 2, phone: '9647001111111', state: 'BOOKED' },
+    { _rowNumber: 3, phone: '9647002222222', state: 'BOOKED' }
   ], { truncated: true });
-  h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient = (phone, today) => {
+  h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileBookedConversation = (phone, today) => {
     h.state.reconciled.push({ phone, today });
     return phone === '9647001111111'
       ? h.sandbox.Result.fail('CONFIRMED_RECONCILIATION_TOO_MANY_ROWS', 'capped')
-      : h.sandbox.Result.ok({ reset: true });
+      : h.sandbox.Result.ok({ reset: true, historicalConfirmedCount: 0, reason: 'NO_ACTIVE_CONFIRMED_ROWS' });
   };
   const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
   assert.equal(result.ok, true);
@@ -228,13 +235,13 @@ testCase('service defers an oversized patient history and continues to later can
 
 testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows', () => {
   const sandbox = baseSandbox();
-  const headers = ['phone', 'status', 'date'];
+  const headers = ['phone', 'state', 'updated_at'];
   const data = [
-    ['p1', 'FREE', '2026/11/20'],
-    ['p2', 'CONFIRMED', '2026/11/21'],
-    ['p3', 'CONFIRMED', '2026/11/22'],
-    ['p4', 'FREE', '2026/11/24'],
-    ['p5', 'CONFIRMED', '2026/11/25']
+    ['p1', 'MENU_MAIN', '2026/11/20'],
+    ['p2', 'BOOKED', '2026/11/21'],
+    ['p3', 'BOOKED', '2026/11/22'],
+    ['p4', 'MENU_MAIN', '2026/11/24'],
+    ['p5', 'BOOKED', '2026/11/25']
   ];
   const reads = [];
   const ranges = [];
@@ -273,19 +280,19 @@ testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows
   sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null }) };
   sandbox.SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet }) };
   load(sandbox, 'Infrastructure/GoogleSheets.js', 'GoogleSheets');
-  const result = sandbox.GoogleSheets.findRowsByColumnValueWindow('Availability', 'status', 'CONFIRMED', 2, 5, 1);
+  const result = sandbox.GoogleSheets.findRowsByColumnValueWindow('Conversations', 'state', 'BOOKED', 2, 5, 1);
   assert.equal(result.rows.length, 1);
   assert.equal(result.rows[0]._rowNumber, 3);
   assert.equal(result.truncated, true);
   assert.equal(reads.filter(read => read.row > 1).length, 1, 'only one matching row is transferred');
   assert.ok(ranges.some(range => range.row === 2 && range.numRows === 5 && range.col === 2),
-    'TextFinder searches only the requested status-column window');
+    'TextFinder searches only the requested state-column window');
 });
 
 testCase('service caps full patient revalidation lookups and resumes at the next candidate', () => {
   const rows = [];
   for (let i = 0; i < 7; i++) {
-    rows.push({ _rowNumber: 2 + i, phone: '964700' + String(i + 1).padStart(6, '0'), status: 'CONFIRMED', date: '2026/11/22' });
+    rows.push({ _rowNumber: 2 + i, phone: '964700' + String(i + 1).padStart(6, '0'), state: 'BOOKED' });
   }
   const h = serviceHarness(rows, { truncated: true });
   const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
