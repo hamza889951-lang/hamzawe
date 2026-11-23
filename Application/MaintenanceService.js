@@ -73,7 +73,12 @@ const MaintenanceService = {
   run: function() {
     var cleanupResult = this.runCleanup();
     var expirationResult = this.runExpiration();
-    var confirmedReconciliationResult;\n    try {\n      confirmedReconciliationResult = ConfirmedAppointmentReconciliationService.run();\n    } catch (e) {\n      confirmedReconciliationResult = Result.fail('CONFIRMED_RECONCILIATION_EXCEPTION', e.message || 'Confirmed appointment reconciliation failed', e.stack);\n    }
+    var confirmedReconciliationResult;
+    try {
+      confirmedReconciliationResult = ConfirmedAppointmentReconciliationService.run();
+    } catch (e) {
+      confirmedReconciliationResult = Result.fail('CONFIRMED_RECONCILIATION_EXCEPTION', e.message || 'Confirmed appointment reconciliation failed', e.stack);
+    }
     var cleaned = (cleanupResult.ok) ? cleanupResult.data.cleaned : 0;
     var expired = (expirationResult.ok) ? expirationResult.data.expired : 0;
     var cleanupOk = cleanupResult.ok;
