@@ -3,6 +3,82 @@
  * P0 fix: is_available enforced
  */
 const SlotSelection = {
+  /**
+   * PATIENT-RESCHEDULING-INTERACTIVE-v1 — bounded candidate page.
+   * Shares the existing eligibility policy and canonical sort_key semantics.
+   * Date filters use clinic-local dates; exact date OR [start, end) range.
+   * Returns Result.ok({items, offset, limit, total, hasMore}); empty is valid.
+   */
+  findBookableCandidates: function(options) {
+    const opts = (options !== null && typeof options === 'object') ? options : {};
+    const exactDate = opts.date !== undefined && opts.date !== null ? DateUtils.normalizeDate(opts.date) : null;
+    const startDate = opts.startDate !== undefined && opts.startDate !== null ? DateUtils.normalizeDate(opts.startDate) : null;
+    const endDateExclusive = opts.endDateExclusive !== undefined && opts.endDateExclusive !== null
+      ? DateUtils.normalizeDate(opts.endDateExclusive) : null;
+
+    if ((opts.date !== undefined && opts.date !== null && !exactDate) ||
+        (opts.startDate !== undefined && opts.startDate !== null && !startDate) ||
+        (opts.endDateExclusive !== undefined && opts.endDateExclusive !== null && !endDateExclusive)) {
+      return Result.fail('INVALID_CANDIDATE_DATE', 'Candidate date filters must be valid clinic dates');
+    }
+    if (exactDate && (startDate || endDateExclusive)) {
+      return Result.fail('INVALID_CANDIDATE_DATE_FILTER', 'Use either an exact date or a date range, not both');
+    }
+    if ((startDate && !endDateExclusive) || (!startDate && endDateExclusive) ||
+        (startDate && endDateExclusive && startDate >= endDateExclusive)) {
+      return Result.fail('INVALID_CANDIDATE_DATE_RANGE', 'A date range requires startDate < endDateExclusive');
+    }
+
+    const limit = opts.limit === undefined ? 10 : Number(opts.limit);
+    const offset = opts.offset === undefined ? 0 : Number(opts.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10 ||
+        !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+      return Result.fail('INVALID_CANDIDATE_PAGE', 'Candidate page requires limit 1-10 and offset 0-10000');
+    }
+
+    const cutoff = DateUtils.addMinutes(
+      Clock.now(),
+      Config.SYSTEM_POLICY.MIN_BOOKING_LEAD_MINUTES
+    ).getTime();
+    const excluded = SlotSelection._normalizeExcludedIds(opts.excludedSlotIds);
+    const queryResult = SlotRepository.queryResult(function(row) {
+      if (row.status !== Config.VOCABULARY.STATUS.FREE) return false;
+      if (!SlotSelection._isAvailable(row.is_available)) return false;
+      if (excluded.indexOf(row.slot_id) !== -1) return false;
+      const sortValue = LegacySlotTimeParser.toComparableTime(row.sort_key);
+      if (sortValue === null || !isFinite(sortValue) || sortValue < cutoff) return false;
+
+      if (exactDate || startDate || endDateExclusive) {
+        const clinicDate = DateUtils.formatClinicDate(DateUtils.fromTimestamp(sortValue));
+        if (!clinicDate) return false;
+        if (exactDate && clinicDate !== exactDate) return false;
+        if (startDate && clinicDate < startDate) return false;
+        if (endDateExclusive && clinicDate >= endDateExclusive) return false;
+      }
+      return true;
+    });
+    if (!queryResult.ok) return queryResult;
+
+    const candidates = queryResult.data.slice();
+    candidates.sort(function(a, b) {
+      const aStart = LegacySlotTimeParser.toComparableTime(a.sort_key);
+      const bStart = LegacySlotTimeParser.toComparableTime(b.sort_key);
+      if (aStart !== bStart) return aStart - bStart;
+      const aId = String(a.slot_id);
+      const bId = String(b.slot_id);
+      return aId < bId ? -1 : (aId > bId ? 1 : 0);
+    });
+
+    const items = candidates.slice(offset, offset + limit);
+    return Result.ok({
+      items: items,
+      offset: offset,
+      limit: limit,
+      total: candidates.length,
+      hasMore: offset + items.length < candidates.length
+    });
+  },
+
   findEarliestBookable: function(excludedSlotIds) {
     var cutoff = DateUtils.addMinutes(
       Clock.now(),
