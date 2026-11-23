@@ -7,8 +7,8 @@
  * - Reconcile a patient Conversation row that says BOOKED against the
  *   authoritative active appointment state in Availability.
  * - Never infer active-appointment existence from Conversation.state alone.
- * - Repair only the stale Conversation state when zero confirmed appointments
- *   remain.
+ * - Repair only the stale Conversation state when no current/future confirmed
+ *   appointment remains.
  *
  * This service does not mutate Availability, Calendar, B6, Attendance, or
  * Scheduler state.
@@ -23,9 +23,9 @@ const ActiveAppointmentReconciliationService = {
       );
     }
 
-    let activeResult;
+    let confirmedResult;
     try {
-      activeResult = SlotRepository.queryResult(function(slot) {
+      confirmedResult = SlotRepository.queryResult(function(slot) {
         return slot.phone === phone &&
           slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
       });
@@ -37,15 +37,35 @@ const ActiveAppointmentReconciliationService = {
       );
     }
 
-    if (!activeResult || !activeResult.ok) {
+    if (!confirmedResult || !confirmedResult.ok) {
       return Result.fail(
         'BOOKED_RECONCILIATION_READ_FAILED',
         'Unable to read authoritative active appointment state',
-        activeResult && activeResult.error ? activeResult.error : null
+        confirmedResult && confirmedResult.error ? confirmedResult.error : null
       );
     }
 
-    const activeAppointments = activeResult.data || [];
+    // A CONFIRMED row is active only while its clinic-local appointment date
+    // is today or later. Historical rows remain untouched in Availability.
+    // An invalid/missing date is retained as active evidence (fail-safe): it
+    // must never cause a potentially valid booking to be cleared.
+    let today;
+    try {
+      today = DateUtils.formatClinicDate(Clock.now());
+      if (!today) throw new Error('Unable to resolve current clinic-local date');
+    } catch (e) {
+      return Result.fail(
+        'BOOKED_RECONCILIATION_CLOCK_FAILED',
+        'Unable to resolve current clinic-local date',
+        e.message || e.stack
+      );
+    }
+
+    const confirmedAppointments = confirmedResult.data || [];
+    const activeAppointments = confirmedAppointments.filter(function(slot) {
+      const appointmentDate = DateUtils.normalizeDate(slot.date);
+      return !appointmentDate || appointmentDate >= today;
+    });
 
     if (activeAppointments.length === 1) {
       return Result.ok({
@@ -58,7 +78,7 @@ const ActiveAppointmentReconciliationService = {
     if (activeAppointments.length > 1) {
       return Result.fail(
         'BOOKED_RECONCILIATION_AMBIGUOUS',
-        'More than one confirmed appointment exists for the same phone',
+        'More than one current or future confirmed appointment exists for the same phone',
         { phone: phone, activeCount: activeAppointments.length }
       );
     }
