@@ -133,6 +133,74 @@ const GoogleSheets = {
     return null;
   },
 
+
+  /**
+   * Bounded exact-value search executed inside Sheets with TextFinder.
+   * Reads only matching rows into Apps Script; never transfers the searched
+   * key column or the full data range. A window and match cap keep Scheduler
+   * work predictable. TextFinder is required on this operational path.
+   *
+   * @returns {{rows: Object[], lastRow: number, windowEndRow: number, truncated: boolean}}
+   */
+  findRowsByColumnValueWindow: function(sheetName, columnName, value, startRow, windowSize, maxMatches) {
+    var sheet = this._getSheet(sheetName);
+    var lastRow = sheet.getLastRow();
+    var first = Math.max(2, Number(startRow) || 2);
+    var size = Math.max(1, Number(windowSize) || 1);
+    var limit = Math.max(1, Number(maxMatches) || 1);
+    if (lastRow < 2 || first > lastRow) {
+      return { rows: [], lastRow: lastRow, windowEndRow: lastRow, truncated: false };
+    }
+
+    var lastColumn = sheet.getLastColumn();
+    var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+    var columnIndex = headers.indexOf(columnName);
+    if (columnIndex === -1) throw new Error('COLUMN_NOT_FOUND: ' + columnName);
+
+    var endRow = Math.min(lastRow, first + size - 1);
+    var keyRange = sheet.getRange(first, columnIndex + 1, endRow - first + 1, 1);
+    if (typeof keyRange.createTextFinder !== 'function') {
+      throw new Error('TEXT_FINDER_UNAVAILABLE: bounded sheet search requires TextFinder');
+    }
+
+    var finder = keyRange.createTextFinder(String(value))
+      .matchEntireCell(true)
+      .matchCase(true)
+      .matchFormulaText(false)
+      .useRegularExpression(false);
+
+    var rows = [];
+    var match = null;
+    while (rows.length < limit && (match = finder.findNext())) {
+      var rowNumber = match.getRow();
+      var rowValues = sheet.getRange(rowNumber, 1, 1, lastColumn).getValues()[0];
+      rows.push(this._rowToObject(headers, rowValues, rowNumber));
+    }
+
+    // One look-ahead determines whether the match cap, rather than the window
+    // boundary, stopped this scan. The caller resumes after the last returned
+    // row when truncated; otherwise it can safely advance past the window.
+    var extraMatch = rows.length >= limit ? finder.findNext() : null;
+    return {
+      rows: rows,
+      lastRow: lastRow,
+      windowEndRow: endRow,
+      truncated: !!extraMatch
+    };
+  },
+
+  /** Search a whole key column inside Sheets, returning only matching rows. */
+  findRowsByColumnValue: function(sheetName, columnName, value, maxMatches) {
+    var sheet = this._getSheet(sheetName);
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { rows: [], truncated: false };
+    var result = this.findRowsByColumnValueWindow(
+      sheetName, columnName, value, 2, lastRow - 1,
+      Math.max(1, Number(maxMatches) || 1)
+    );
+    return { rows: result.rows, truncated: result.truncated };
+  },
+
   queryRows: function(sheetName, predicateFn) {
     var sheet = this._getSheet(sheetName);
     var data = sheet.getDataRange().getValues();
