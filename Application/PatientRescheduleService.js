@@ -345,9 +345,9 @@ const PatientRescheduleService = {
     if (!sourceResult.ok) return sourceResult;
     const target = targetResult.data;
     const source = sourceResult.data;
-    if (!target || !source || source.phone !== phone || target.phone !== phone) {
+    if (!target || !source || target.phone !== phone) {
       return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
-        'The original or selected slot no longer matches the persisted operation');
+        'The selected replacement slot no longer matches the persisted operation');
     }
 
     // Durable terminal proof after a response/session-write interruption:
@@ -356,7 +356,8 @@ const PatientRescheduleService = {
     // journal or cleanup path is introduced here.
     if (target.status === Config.VOCABULARY.STATUS.CONFIRMED &&
         target.calendar_event_id &&
-        source.status === Config.VOCABULARY.STATUS.FREE) {
+        source.status === Config.VOCABULARY.STATUS.FREE &&
+        !source.phone) {
       const clearedTerminal = ConversationRepository.clearPatientRescheduleSession(
         phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
       );
@@ -365,6 +366,11 @@ const PatientRescheduleService = {
         reply: 'تم تغيير موعدك وتأكيد الموعد الجديد بنجاح.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
       });
+    }
+
+    if (source.phone !== phone) {
+      return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+        'The original slot is no longer owned by this patient');
     }
 
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.CONFIRMED) {
