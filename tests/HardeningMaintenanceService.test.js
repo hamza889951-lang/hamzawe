@@ -16,7 +16,7 @@ function createHarness() {
     updateBatchResult: { ok: true, data: { updated: 0 } },
     updateBatchCalls: 0,
     logs: [],
-    reconciliationResult: { ok: true, data: { scanned: 0, expiredCandidates: 0, resetCount: 0, skippedActiveBooking: 0, skippedInvalidDate: 0, skippedNotBooked: 0, deferred: 0, durationMs: 0, cursorPosition: 2 } }
+    reconciliationResult: { ok: true, data: { scanned: 0, expiredCandidates: 0, resetCount: 0, skippedActiveBooking: 0, skippedInvalidDate: 0, skippedNotBooked: 0, skippedOversizedHistory: 0, deferred: 0, durationMs: 0, cursorPosition: 2 } }
   };
   const sandbox = vm.createContext({ console: console });
   sandbox.Result = {
