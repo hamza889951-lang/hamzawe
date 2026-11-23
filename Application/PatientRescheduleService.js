@@ -170,26 +170,47 @@ const PatientRescheduleService = {
       });
     }
     if (!mode) return this._invalidReply(session, options);
+    if (mode === 'THIS_WEEK' || mode === 'NEXT_WEEK') {
+      return this._searchDates(phone, session, mode, options, 0);
+    }
     return this._search(phone, session, mode, null, 0, options);
   },
 
   _handleDateSelection: function(phone, session, parsed, options) {
-    if (parsed.intent !== 'RESCHEDULE_CUSTOM_DATE' && parsed.intent !== 'RESCHEDULE_SELECT_DATE') {
+    if (parsed.intent === 'RESCHEDULE_NEXT_PAGE' ||
+        parsed.intent === 'RESCHEDULE_PREVIOUS_PAGE') {
+      const next = Number(session.reschedule_page) +
+        (parsed.intent === 'RESCHEDULE_NEXT_PAGE' ? 1 : -1);
+      if (!Number.isInteger(next) || next < 0) return this._invalidReply(session, options);
+      return this._searchDates(phone, session, session.reschedule_search_mode, options, next);
+    }
+    if (parsed.intent !== 'RESCHEDULE_CUSTOM_DATE' &&
+        parsed.intent !== 'RESCHEDULE_SELECT_DATE') {
       return this._invalidReply(session, options);
     }
     const date = parsed.value || '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || DateUtils.normalizeDate(date) !== date) {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || DateUtils.normalizeDate(date) !== date) {
       return Result.ok({ reply: 'التاريخ غير صالح. أرسله بصيغة YYYY-MM-DD.', conversationState: 'RESCHEDULE_DATE_SELECTION' });
     }
     const today = DateUtils.formatClinicDate(Clock.now());
     if (!today || date < today) {
       return Result.ok({ reply: 'لا يمكن اختيار تاريخ سابق.', conversationState: 'RESCHEDULE_DATE_SELECTION' });
     }
+    if (session.reschedule_search_mode !== 'CUSTOM_DATE') {
+      let dates;
+      try { dates = JSON.parse(session.reschedule_candidate_ids || '[]'); }
+      catch (e) { return Result.fail('RESCHEDULE_SESSION_CORRUPT', 'Available dates are unreadable'); }
+      if (!Array.isArray(dates) || dates.indexOf(date) === -1) {
+        return Result.fail('RESCHEDULE_STALE_DATE', 'Selected date is not in the current available-date page');
+      }
+      return this._search(phone, session, session.reschedule_search_mode, date, 0, options);
+    }
     return this._search(phone, session, 'CUSTOM_DATE', date, 0, options);
   },
 
   _dateRange: function(mode, selectedDate) {
-    if (mode === 'CUSTOM_DATE') return Result.ok({ date: selectedDate });
+    if (selectedDate) return Result.ok({ date: selectedDate });
+    if (mode === 'CUSTOM_DATE') return Result.ok({ date: null });
     if (mode === 'NEAREST') return Result.ok({});
     return DateUtils.clinicWeekRange(
       Clock.now(), mode === 'NEXT_WEEK' ? 1 : 0
@@ -235,6 +256,76 @@ const PatientRescheduleService = {
     );
     if (!saved.ok) return saved;
     return this._candidateReply(saved.data.session, result.data, options);
+  },
+
+  _searchDates: function(phone, session, mode, options, page) {
+    const sourceCheck = this._validateSource(phone, session);
+    if (!sourceCheck.ok) return sourceCheck;
+    const range = this._dateRange(mode, '');
+    if (!range.ok) return range;
+    const dates = [];
+    let offset = 0;
+    let hasMore = true;
+    while (hasMore && offset <= 10000) {
+      const result = SlotSelection.findBookableCandidates(Object.assign({}, range.data, {
+        limit: 10,
+        offset: offset,
+        excludedSlotIds: [session.reschedule_source_slot_id]
+      }));
+      if (!result.ok) return result;
+      result.data.items.forEach(function(slot) {
+        const sortMs = LegacySlotTimeParser.toComparableTime(slot.sort_key);
+        const date = sortMs === null
+          ? DateUtils.normalizeDate(slot.date)
+          : DateUtils.formatClinicDate(DateUtils.fromTimestamp(sortMs));
+        if (date && dates.indexOf(date) === -1) dates.push(date);
+      });
+      hasMore = result.data.hasMore === true;
+      offset += 10;
+    }
+    if (hasMore) {
+      return Result.fail('RESCHEDULE_DATE_SCAN_LIMIT',
+        'Available-date scan exceeded the bounded candidate horizon');
+    }
+    if (!dates.length) {
+      const reset = ConversationRepository.updatePatientRescheduleSession(
+        phone, 'RESCHEDULE_MENU',
+        { reschedule_candidate_ids: [], reschedule_selected_date: '', reschedule_page: 0 }
+      );
+      if (!reset.ok) return reset;
+      return Result.ok({
+        reply: 'لا توجد أيام متاحة ضمن هذه الفترة. اختر طريقة بحث أخرى.',
+        conversationState: 'RESCHEDULE_MENU',
+        deliveryOptions: this._menuOptions(options)
+      });
+    }
+
+    const limit = options && options.channel === 'TELEGRAM'
+      ? this.PAGE_SIZE_TELEGRAM : this.PAGE_SIZE_WHATSAPP;
+    const pageItems = dates.slice(page * limit, page * limit + limit);
+    if (!pageItems.length) return this._invalidReply(session, options);
+    const saved = ConversationRepository.updatePatientRescheduleSession(
+      phone, 'RESCHEDULE_DATE_SELECTION',
+      {
+        reschedule_search_mode: mode,
+        reschedule_selected_date: '',
+        reschedule_candidate_ids: pageItems,
+        reschedule_page: page
+      }
+    );
+    if (!saved.ok) return saved;
+    const rows = pageItems.map(function(date) {
+      return { id: 'RESCHEDULE_SELECT_DATE:' + date, title: DateUtils.formatDateDisplay(date) };
+    });
+    if (page > 0) rows.push({ id: 'RESCHEDULE_PREVIOUS_PAGE', title: 'السابق' });
+    if ((page + 1) * limit < dates.length) rows.push({ id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' });
+    rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
+    rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
+    return Result.ok({
+      reply: 'الأيام المتاحة — اختر اليوم المطلوب:',
+      conversationState: 'RESCHEDULE_DATE_SELECTION',
+      deliveryOptions: this._deliveryOptions(rows, options)
+    });
   },
 
   _readCurrentCandidatePage: function(session, options) {
