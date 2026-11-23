@@ -43,11 +43,15 @@ sandbox.DateUtils = {
 };
 sandbox.ConversationRepository = {
   getPatientRescheduleSession: () => sandbox.Result.ok({
-    exists: !!session, session: session ? Object.assign({}, session) : null
+    exists: !!session,
+    session: session ? Object.assign({}, session, {
+      reschedule_candidate_ids: Array.isArray(session.reschedule_candidate_ids)
+        ? JSON.stringify(session.reschedule_candidate_ids) : session.reschedule_candidate_ids
+    }) : null
   }),
   setPatientRescheduleSession: (p, phase, fields) => {
     session = Object.assign({}, fields, { reschedule_phase: phase });
-    return sandbox.Result.ok({ data: null, session: session });
+    return sandbox.Result.ok({ phone: p, state: phase, session: session });
   },
   updatePatientRescheduleSession: (p, phase, patch) => {
     session = Object.assign({}, session, patch, { reschedule_phase: phase });
