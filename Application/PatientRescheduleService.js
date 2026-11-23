@@ -51,7 +51,7 @@ const PatientRescheduleService = {
     if (!parsed) return this._invalidReply(session, options);
     if (parsed.intent === 'RESCHEDULE_CANCEL') return this._cancel(phone, session);
     if (parsed.intent === 'RESCHEDULE_BACK') return this._back(phone, session, options);
-    if (parsed.intent === 'RESCHEDULE_CONFIRM') return this._confirm(phone, session);
+    if (parsed.intent === 'RESCHEDULE_CONFIRM') return this._confirm(phone, session, options);
 
     if (session.reschedule_phase === 'RESCHEDULE_MENU') {
       return this._handleMenu(phone, session, parsed, options);
@@ -230,6 +230,21 @@ const PatientRescheduleService = {
     return this._candidateReply(saved.data.session, result.data, options);
   },
 
+  _readCurrentCandidatePage: function(session, options) {
+    const range = this._dateRange(
+      session.reschedule_search_mode,
+      session.reschedule_selected_date
+    );
+    if (!range.ok) return range;
+    const limit = options && options.channel === 'TELEGRAM'
+      ? this.PAGE_SIZE_TELEGRAM : this.PAGE_SIZE_WHATSAPP;
+    return SlotSelection.findBookableCandidates(Object.assign({}, range.data, {
+      limit: limit,
+      offset: (Number(session.reschedule_page) || 0) * limit,
+      excludedSlotIds: [session.reschedule_source_slot_id]
+    }));
+  },
+
   _validateSource: function(phone, session) {
     const read = SlotRepository.findByIdResult(session.reschedule_source_slot_id);
     if (!read.ok) return read;
@@ -262,6 +277,15 @@ const PatientRescheduleService = {
     }
     const sourceCheck = this._validateSource(phone, session);
     if (!sourceCheck.ok) return sourceCheck;
+    const freshPage = this._readCurrentCandidatePage(session, options);
+    if (!freshPage.ok) return freshPage;
+    const stillListed = freshPage.data.items.some(function(item) {
+      return String(item.slot_id) === slotId;
+    });
+    if (!stillListed) {
+      return Result.fail('RESCHEDULE_STALE_SELECTION',
+        'Selected slot is no longer eligible on the current page');
+    }
     const read = SlotRepository.findByIdResult(slotId);
     if (!read.ok) return read;
     const slot = read.data;
@@ -284,7 +308,7 @@ const PatientRescheduleService = {
     });
   },
 
-  _confirm: function(phone, session) {
+  _confirm: function(phone, session, options) {
     if (session.reschedule_phase !== 'RESCHEDULE_CONFIRMATION' ||
         !session.reschedule_selected_slot_id) return this._invalidReply(session);
     const current = ConversationRepository.getPatientRescheduleSession(phone);
@@ -306,6 +330,15 @@ const PatientRescheduleService = {
     const source = sourceResult.data;
     if (!source || source.phone !== phone || source.status !== session.reschedule_source_status) {
       return Result.fail('RESCHEDULE_SOURCE_STALE', 'Original appointment no longer matches the session');
+    }
+    const freshPage = this._readCurrentCandidatePage(session, options);
+    if (!freshPage.ok) return freshPage;
+    const selectedStillEligible = freshPage.data.items.some(function(item) {
+      return String(item.slot_id) === session.reschedule_selected_slot_id;
+    });
+    if (!selectedStillEligible) {
+      return Result.fail('RESCHEDULE_TARGET_STALE',
+        'Selected appointment no longer satisfies the current booking eligibility policy');
     }
     const targetResult = SlotRepository.findByIdResult(session.reschedule_selected_slot_id);
     if (!targetResult.ok) return targetResult;
