@@ -17,6 +17,7 @@ let searched = 0;
 let confirmed = 0;
 let released = 0;
 let failReleaseOnce = false;
+let failReserveOnce = false;
 let cleared = 0;
 let changed = 0;
 
@@ -71,6 +72,10 @@ sandbox.SlotRepository = {
   findByIdResult: id => sandbox.Result.ok((id === sourceSlot.slot_id) ? sourceSlot : (id === targetSlot.slot_id ? targetSlot : null)),
   isOperationallyAvailable: value => value === true,
   atomicUpdate: (id, fn) => {
+    if (failReserveOnce) {
+      failReserveOnce = false;
+      return sandbox.Result.fail('INJECTED_RESERVE_FAILURE', 'reservation did not mutate the slot');
+    }
     const fresh = Object.assign({}, targetSlot);
     const result = fn(fresh);
     if (result.ok) targetSlot = Object.assign({}, targetSlot, result.data);
@@ -168,6 +173,28 @@ assert.strictEqual(session, null);
 assert.strictEqual(targetSlot.status, 'CONFIRMED');
 assert.strictEqual(sourceSlot.status, 'FREE');
 
+// Reservation failure leaves the source untouched. PROCESSING retry must
+// re-read the same FREE candidate, reserve it, and continue without choosing
+// or creating a different replacement.
+sourceSlot = { slot_id: 'SOURCE_RESERVE_RETRY', phone: phone, status: 'RESERVED', patient_name: 'Patient' };
+targetSlot = { slot_id: 'TARGET_RESERVE_RETRY', phone: '', status: 'FREE', is_available: true, date: '2026-11-26', sort_key: '20261126T120000' };
+const reserveRetryStart = service.begin(phone, 'RESERVED', 'WHATSAPP');
+assert.strictEqual(reserveRetryStart.ok, true);
+const reserveRetrySearch = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'WHATSAPP' });
+assert.strictEqual(reserveRetrySearch.ok, true);
+const reserveRetrySelect = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:TARGET_RESERVE_RETRY', { channel: 'WHATSAPP' });
+assert.strictEqual(reserveRetrySelect.ok, true);
+failReserveOnce = true;
+const reserveRetryFirst = service.handleIncomingMessage(phone, 'RESCHEDULE_CONFIRM', { channel: 'WHATSAPP' });
+assert.strictEqual(reserveRetryFirst.ok, false);
+assert.strictEqual(targetSlot.status, 'FREE');
+assert.strictEqual(sourceSlot.status, 'RESERVED');
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_PROCESSING');
+const reserveRetryDone = service.handleIncomingMessage(phone, 'retry', { channel: 'WHATSAPP' });
+assert.strictEqual(reserveRetryDone.ok, true);
+assert.strictEqual(targetSlot.status, 'CONFIRMED');
+assert.strictEqual(sourceSlot.status, 'FREE');
+
 // A failed original-reservation release keeps PROCESSING durable. Even after
 // the browse-session expiry, the same replacement is resumed; no new slot is
 // selected and the original is released only after the replacement is proven.
@@ -209,6 +236,6 @@ assert.strictEqual(confirmedDone.ok, true);
 assert.strictEqual(changed, 1);
 assert.strictEqual(targetSlot.status, 'CONFIRMED');
 assert.strictEqual(sourceSlot.status, 'FREE');
-assert.strictEqual(cleared, 3);
+assert.strictEqual(cleared, 4);
 
 console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
