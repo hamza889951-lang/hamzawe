@@ -170,6 +170,32 @@ const Router = {
     // 5. التوجيه حسب جدول الحالات
     // ─────────────────────────────
 
+    // --- PATIENT-RESCHEDULING-INTERACTIVE-v1: persisted patient flow ---
+    // The Router performs routing only. The application boundary owns phase
+    // validation, expiry, intent parsing, candidate freshness and all writes.
+    // Doctor authorization has already returned above; these are patient-only
+    // states and must never fall through to ordinary booking handling.
+    var rescheduleStates = [
+      'RESCHEDULE_MENU',
+      'RESCHEDULE_DATE_SELECTION',
+      'RESCHEDULE_BUS_SELECTION',
+      'RESCHEDULE_CONFIRMATION',
+      'RESCHEDULE_PROCESSING'
+    ];
+    if (rescheduleStates.indexOf(currentState) !== -1) {
+      if (typeof PatientRescheduleService === 'undefined' ||
+          !PatientRescheduleService ||
+          typeof PatientRescheduleService.handleIncomingMessage !== 'function') {
+        return Result.fail(
+          'RESCHEDULE_SERVICE_UNAVAILABLE',
+          'Patient rescheduling session is active but its application boundary is unavailable'
+        );
+      }
+      return PatientRescheduleService.handleIncomingMessage(phone, message, {
+        channel: declaredChannel || 'WHATSAPP'
+      });
+    }
+
     // --- M4-F: WAITING_DISRUPTION_CONFIRMATION → PatientDisruptionService ---
     // Routing-only hand-off. The Router does not inspect expiry, does not
     // parse the response, does not mutate Slots/Calendar/B6, and does not
