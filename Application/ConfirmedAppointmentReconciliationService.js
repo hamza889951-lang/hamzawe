@@ -28,7 +28,8 @@ const ConfirmedAppointmentReconciliationService = {
     } catch (propertiesError) {
       return Result.fail('CONFIRMED_RECONCILIATION_CURSOR_READ_FAILED', 'Unable to read bounded scan cursor', propertiesError.message);
     }
-    var cursor = Math.max(2, Number(cursorValue) || 2);
+    var parsedCursor = Number(cursorValue);
+    var cursor = isFinite(parsedCursor) && parsedCursor >= 2 ? Math.floor(parsedCursor) : 2;
     var scan;
     try {
       scan = GoogleSheets.findRowsByColumnValueWindow(
@@ -115,6 +116,12 @@ const ConfirmedAppointmentReconciliationService = {
 
       var result = ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(phone, today);
       if (!result || !result.ok) {
+        if (result && result.error && result.error.code === 'CONFIRMED_RECONCILIATION_TOO_MANY_ROWS') {
+          stats.deferred++;
+          stats.skippedNotBooked++;
+          nextCursor = candidate._rowNumber + 1;
+          continue;
+        }
         if (result && result.error && result.error.code === 'LOCK_TIMEOUT') {
           stats.deferred++;
           nextCursor = candidate._rowNumber;
