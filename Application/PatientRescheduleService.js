@@ -467,6 +467,7 @@ const PatientRescheduleService = {
     if (!processing.ok) return processing;
 
     const reserve = this._reserveSelectedCandidate(phone, source, target.slot_id);
+    if (!reserve.ok) return reserve;
 
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED) {
       const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
@@ -606,8 +607,12 @@ const PatientRescheduleService = {
       { phone: phone, slotId: slotId },
       function() {
         return SlotRepository.atomicUpdate(slotId, function(fresh) {
-          if (fresh.status !== Config.VOCABULARY.STATUS.FREE ||
-              !SlotRepository.isOperationallyAvailable(fresh.is_available)) {
+          const transition = Validators.validateTransition(
+            fresh.status,
+            Config.VOCABULARY.COMMANDS.RESERVE_SLOT
+          );
+          if (!transition.ok) return transition;
+          if (!SlotRepository.isOperationallyAvailable(fresh.is_available)) {
             return Result.fail('RESCHEDULE_TARGET_STALE', 'Selected slot is no longer bookable');
           }
           return Result.ok({
