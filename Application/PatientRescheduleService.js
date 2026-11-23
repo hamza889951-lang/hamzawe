@@ -403,9 +403,9 @@ const PatientRescheduleService = {
     if (!sourceResult.ok) return sourceResult;
     const target = targetResult.data;
     const source = sourceResult.data;
-    if (!target || !source || target.phone !== phone) {
+    if (!target || !source) {
       return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
-        'The selected replacement slot no longer matches the persisted operation');
+        'The original or selected replacement slot no longer exists');
     }
 
     // Durable terminal proof after a response/session-write interruption:
@@ -431,6 +431,23 @@ const PatientRescheduleService = {
         'The original slot is no longer owned by this patient');
     }
 
+    if (target.status === Config.VOCABULARY.STATUS.FREE) {
+      const reservedSameTarget = this._reserveSelectedCandidate(
+        phone, source, session.reschedule_selected_slot_id
+      );
+      if (!reservedSameTarget.ok) return reservedSameTarget;
+      const refreshed = SlotRepository.findByIdResult(session.reschedule_selected_slot_id);
+      if (!refreshed.ok) return refreshed;
+      if (!refreshed.data || refreshed.data.phone !== phone ||
+          refreshed.data.status !== Config.VOCABULARY.STATUS.RESERVED) {
+        return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
+          'The selected replacement could not be re-established as the same reservation');
+      }
+    } else if (target.phone !== phone) {
+      return Result.fail('RESCHEDULE_TARGET_OWNERSHIP_MISMATCH',
+        'The selected replacement slot is no longer owned by this patient');
+    }
+
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.CONFIRMED) {
       if (source.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
         return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
@@ -448,15 +465,8 @@ const PatientRescheduleService = {
         'The original reservation is no longer in a resumable state');
     }
 
-    if (target.phone !== phone) {
-      return Result.fail('RESCHEDULE_TARGET_OWNERSHIP_MISMATCH',
-        'The selected replacement slot is no longer owned by this patient');
-    }
-    if (target.status === Config.VOCABULARY.STATUS.FREE) {
-      const reserved = this._reserveSelectedCandidate(phone, source, target.slot_id);
-      if (!reserved.ok) return reserved;
-    } else if (target.status !== Config.VOCABULARY.STATUS.RESERVED &&
-               target.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
+    if (target.status !== Config.VOCABULARY.STATUS.RESERVED &&
+        target.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
       return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
         'The selected replacement slot is not in a resumable state');
     }
