@@ -218,10 +218,13 @@ testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows
     ['p5', 'CONFIRMED', '2026/11/25']
   ];
   const reads = [];
+  const ranges = [];
   const sheet = {
     getLastRow: () => data.length + 1,
     getLastColumn: () => headers.length,
-    getRange: (row, col, numRows, numCols) => ({
+    getRange: (row, col, numRows, numCols) => {
+      ranges.push({ row, col, numRows, numCols });
+      return {
       getValues: () => {
         reads.push({ row, col, numRows, numCols });
         if (row === 1) return [headers.slice(col - 1, col - 1 + numCols)];
@@ -245,7 +248,8 @@ testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows
         };
         return finder;
       }
-    })
+    };
+    }
   };
   sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null }) };
   sandbox.SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet }) };
@@ -255,7 +259,7 @@ testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows
   assert.equal(result.rows[0]._rowNumber, 3);
   assert.equal(result.truncated, true);
   assert.equal(reads.filter(read => read.row > 1).length, 1, 'only one matching row is transferred');
-  assert.ok(reads.some(read => read.row === 2 && read.numRows === 5 && read.col === 2),
+  assert.ok(ranges.some(range => range.row === 2 && range.numRows === 5 && range.col === 2),
     'TextFinder searches only the requested status-column window');
 });
 
