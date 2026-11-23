@@ -35,7 +35,7 @@ sandbox.Clock = { now: () => new Date(now.getTime()) };
 sandbox.PhoneUtils = { normalize: v => String(v) };
 sandbox.IdGenerator = { generatePatientRescheduleOperationId: () => 'RSC_TEST' };
 sandbox.DateUtils = {
-  normalizeDate: v => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(v)) ? String(v) : null,
+  normalizeDate: v => /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null,
   formatClinicDate: () => '2026-11-23',
   addMinutes: (d, m) => new Date(d.getTime() + m * 60000),
   clinicWeekRange: () => sandbox.Result.ok({ startDate: '2026-11-23', endDateExclusive: '2026-11-30' }),
@@ -104,7 +104,7 @@ sandbox.PatientDisruptionService = {
 };
 sandbox.ChangeService = { changeConfirmedAppointment: () => sandbox.Result.ok({ status: 'CHANGED' }) };
 
-vm.runInContext(source + '\\nthis.__service = PatientRescheduleService;', sandbox);
+vm.runInContext(source + '\nthis.__service = PatientRescheduleService;', sandbox);
 const service = sandbox.__service;
 
 const started = service.begin(phone, 'RESERVED', 'WHATSAPP');
