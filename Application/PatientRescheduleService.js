@@ -493,7 +493,13 @@ const PatientRescheduleService = {
     });
     if (!changed.ok) return changed;
     if (!changed.data || changed.data.status !== 'CHANGED') {
-      return changed;
+      return Result.ok({
+        status: changed.data && changed.data.status ? changed.data.status : 'B6_PENDING',
+        reply: changed.data && changed.data.reply
+          ? changed.data.reply
+          : 'يجري B6 التحقق من حالة تغيير الموعد. لم يتم إنهاء جلسة التغيير.',
+        conversationState: 'RESCHEDULE_PROCESSING'
+      });
     }
     const cleared = ConversationRepository.clearPatientRescheduleSession(
       phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
@@ -598,8 +604,26 @@ const PatientRescheduleService = {
       }
       // B6 owns any partially completed confirmed-appointment change and its
       // recovery checkpoints. Re-enter only through that existing boundary.
-      return ChangeService.changeConfirmedAppointment(phone, {
+      const changed = ChangeService.changeConfirmedAppointment(phone, {
         targetSlotId: session.reschedule_selected_slot_id
+      });
+      if (!changed.ok) return changed;
+      if (!changed.data || changed.data.status !== 'CHANGED') {
+        return Result.ok({
+          status: changed.data && changed.data.status ? changed.data.status : 'B6_PENDING',
+          reply: changed.data && changed.data.reply
+            ? changed.data.reply
+            : 'يجري B6 التحقق من حالة تغيير الموعد. لم يتم إنهاء جلسة التغيير.',
+          conversationState: 'RESCHEDULE_PROCESSING'
+        });
+      }
+      const clearedAfterB6 = ConversationRepository.clearPatientRescheduleSession(
+        phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+      );
+      if (!clearedAfterB6.ok) return clearedAfterB6;
+      return Result.ok({
+        reply: changed.data.reply,
+        conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
       });
     }
     if (source.status !== Config.VOCABULARY.STATUS.RESERVED &&
