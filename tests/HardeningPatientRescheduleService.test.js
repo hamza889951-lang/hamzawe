@@ -38,6 +38,7 @@ sandbox.IdGenerator = { generatePatientRescheduleOperationId: () => 'RSC_TEST' }
 sandbox.DateUtils = {
   normalizeDate: v => /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null,
   formatClinicDate: () => '2026-11-23',
+  fromTimestamp: () => new Date(now.getTime()),
   addMinutes: (d, m) => new Date(d.getTime() + m * 60000),
   clinicWeekRange: () => sandbox.Result.ok({ startDate: '2026-11-23', endDateExclusive: '2026-11-30' }),
   formatDateDisplay: v => String(v)
@@ -75,6 +76,7 @@ sandbox.SlotRepository = {
     return result;
   }
 };
+sandbox.LegacySlotTimeParser = { toComparableTime: () => null };
 sandbox.SlotSelection = {
   findBookableCandidates: options => {
     searched += 1;
@@ -126,9 +128,13 @@ assert.strictEqual(started.ok, true);
 assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_MENU');
 assert.strictEqual(session.reschedule_source_slot_id, 'SOURCE');
 
-const searchedReply = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'WHATSAPP' });
+const searchedReply = service.handleIncomingMessage(phone, 'RESCHEDULE_THIS_WEEK', { channel: 'WHATSAPP' });
 assert.strictEqual(searchedReply.ok, true);
-assert.strictEqual(searched, 1);
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_DATE_SELECTION');
+assert.deepStrictEqual(session.reschedule_candidate_ids, ['2026-11-25']);
+
+const chosenDate = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_DATE:2026-11-25', { channel: 'WHATSAPP' });
+assert.strictEqual(chosenDate.ok, true);
 assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_BUS_SELECTION');
 assert.deepStrictEqual(session.reschedule_candidate_ids, ['TARGET_1']);
 
