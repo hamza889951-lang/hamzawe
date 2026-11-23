@@ -61,6 +61,7 @@ function request(update, overrides, props) {
     hubVersion: 'v1',
     timestampMs: Date.now(),
     clinic: CLINIC,
+    botId: BOT_ID,
     update: update
   }, overrides || {});
   const signedPayload = JSON.stringify(payload);
@@ -131,6 +132,7 @@ test('P4 — stale requests, wrong clinic, wrong bot config and disabled POC are
   assert.strictEqual(request(message(), { timestampMs: Date.now() - 5 * 60 * 1000 - 1 }).result.error, 'STALE_REQUEST');
   assert.strictEqual(request(message(), { clinic: 'other' }).result.error, 'CLINIC_MISMATCH');
   assert.strictEqual(request(message(), {}, { TELEGRAM_EXPECTED_BOT_ID: '' }).result.error, 'BOT_ID_NOT_CONFIGURED');
+  assert.strictEqual(request(message(), { botId: 'wrong-bot' }).result.error, 'BOT_ID_MISMATCH');
   assert.strictEqual(request(message(), {}, { TELEGRAM_DIRECT_POC_ENABLED: 'false' }).result.error, 'DIRECT_POC_DISABLED');
 });
 
