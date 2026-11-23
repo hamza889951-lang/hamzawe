@@ -87,6 +87,15 @@ const WhatsAppAdapter = {
           HAMZAWE_CANCEL: '3',
           HAMZAWE_DECLINE: '2',
           HAMZAWE_START_BOOKING: 'START_BOOKING',
+          RESCHEDULE_NEAREST: 'RESCHEDULE_NEAREST',
+          RESCHEDULE_THIS_WEEK: 'RESCHEDULE_THIS_WEEK',
+          RESCHEDULE_NEXT_WEEK: 'RESCHEDULE_NEXT_WEEK',
+          RESCHEDULE_CUSTOM_DATE: 'RESCHEDULE_CUSTOM_DATE',
+          RESCHEDULE_NEXT_PAGE: 'RESCHEDULE_NEXT_PAGE',
+          RESCHEDULE_PREVIOUS_PAGE: 'RESCHEDULE_PREVIOUS_PAGE',
+          RESCHEDULE_CONFIRM: 'RESCHEDULE_CONFIRM',
+          RESCHEDULE_BACK: 'RESCHEDULE_BACK',
+          RESCHEDULE_CANCEL: 'RESCHEDULE_CANCEL',
 
           // Doctor Control — transport IDs map to provider-neutral
           // interaction intents. These intents are consumed by
@@ -119,7 +128,12 @@ const WhatsAppAdapter = {
           DOCTOR_EDIT_DATE: 'EDIT_DATE',
           DOCTOR_DONE_DAYS: 'DONE_DAYS'
         };
-        canonicalMessage = buttonMap[String(event.buttonPayload || '')];
+        var incomingButtonId = String(event.buttonPayload || '');
+        canonicalMessage = buttonMap[incomingButtonId];
+        if (canonicalMessage === undefined &&
+            /^RESCHEDULE_SELECT_SLOT:[A-Za-z0-9_-]{1,100}$/.test(incomingButtonId)) {
+          canonicalMessage = incomingButtonId;
+        }
         if (canonicalMessage === undefined) return null;
       }
 
