@@ -473,10 +473,11 @@ const PatientRescheduleService = {
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED) {
       const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
       if (!confirmed.ok) return confirmed;
-      const released = PatientDisruptionService._releaseOriginalReservation(
-        phone, source.slot_id
-      );
-      if (!released.ok) return released;
+      const cleanup = this._releaseOriginalAfterReplacement(phone, source.slot_id);
+      if (!cleanup.ok) return cleanup;
+      if (cleanup.data.pending) {
+        return this._cleanupPendingReply();
+      }
       const cleared = ConversationRepository.clearPatientRescheduleSession(
         phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
       );
@@ -501,6 +502,37 @@ const PatientRescheduleService = {
     return Result.ok({
       reply: changed.data.reply,
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+    });
+  },
+
+  _releaseOriginalAfterReplacement: function(phone, sourceSlotId) {
+    const released = PatientDisruptionService._releaseOriginalReservation(phone, sourceSlotId);
+    if (!released.ok) {
+      // The replacement is already confirmed. Keep the persisted PROCESSING
+      // session as the existing retry anchor; do not clear evidence of the
+      // still-unverified original cleanup.
+      return Result.ok({ pending: true, cause: released.error });
+    }
+    const fresh = SlotRepository.findByIdResult(sourceSlotId);
+    if (!fresh.ok) return Result.ok({ pending: true, cause: fresh.error });
+    const original = fresh.data;
+    if (original && original.status === Config.VOCABULARY.STATUS.FREE && !original.phone) {
+      return Result.ok({ pending: false, released: true });
+    }
+    if (original && original.phone === phone &&
+        original.status === Config.VOCABULARY.STATUS.RESERVED) {
+      return Result.ok({ pending: true, cause: 'ORIGINAL_STILL_RESERVED' });
+    }
+    return Result.fail('RESCHEDULE_ORIGINAL_STATE_UNRESOLVED',
+      'Replacement is confirmed but the original appointment state is not safely releasable');
+  },
+
+  _cleanupPendingReply: function() {
+    return Result.ok({
+      reply: 'تم تأكيد الموعد البديل بنجاح، لكن تحرير الموعد السابق ما زال قيد المعالجة. لا تحاول إنشاء حجز آخر؛ سيُعاد التحقق من التحرير عند وصول رسالة لاحقة.',
+      conversationState: 'RESCHEDULE_PROCESSING',
+      cleanupPending: true,
+      status: 'CLEANUP_PENDING'
     });
   },
 
@@ -534,7 +566,10 @@ const PatientRescheduleService = {
       });
     }
 
-    if (source.phone !== phone) {
+    const originalAlreadyReleased =
+      session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED &&
+      source.status === Config.VOCABULARY.STATUS.FREE && !source.phone;
+    if (source.phone !== phone && !originalAlreadyReleased) {
       return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
         'The original slot is no longer owned by this patient');
     }
@@ -589,8 +624,9 @@ const PatientRescheduleService = {
         'Replacement slot is confirmed but its calendar event is not proven');
     }
 
-    const released = PatientDisruptionService._releaseOriginalReservation(phone, source.slot_id);
-    if (!released.ok) return released;
+    const cleanup = this._releaseOriginalAfterReplacement(phone, source.slot_id);
+    if (!cleanup.ok) return cleanup;
+    if (cleanup.data.pending) return this._cleanupPendingReply();
     const cleared = ConversationRepository.clearPatientRescheduleSession(
       phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED
     );
