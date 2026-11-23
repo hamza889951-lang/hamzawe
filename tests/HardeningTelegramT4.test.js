@@ -771,6 +771,22 @@ test('T4-O6 — buildReplyMarkup: contact request, interactive buttons, payloads
   assert.ok(parsedReschedule, 'dynamic rescheduling callback must parse');
   assert.strictEqual(parsedReschedule.message, rescheduleId);
 
+  const dateId = 'RESCHEDULE_SELECT_DATE:2026-11-25';
+  assert.strictEqual(a.buildReplyMarkup({
+    interactiveButtons: [{ id: dateId, title: '2026-11-25' }]
+  }).inline_keyboard[0][0].callback_data, '/hz ' + dateId);
+  const parsedDate = dynamicAdapter.parseIncomingPayload({
+    postData: { contents: JSON.stringify({
+      event: {
+        botId: BOT_ID, channel: 'TELEGRAM', eventType: 'MESSAGE',
+        externalId: CHAT_A, fromId: CHAT_A, messageId: 'tg_cb_123_457',
+        timestampMs: NOW_MS, messageType: 'BUTTON', buttonPayload: dateId
+      }
+    }) }
+  });
+  assert.ok(parsedDate, 'dynamic available-date callback must parse');
+  assert.strictEqual(parsedDate.message, dateId);
+
   assert.strictEqual(a.buildReplyMarkup({ buttonPayloads: ['DOCTOR_CONFIRM', 'HAMZAWE_CANCEL'] }).inline_keyboard.length, 1, 'doctor ids dropped, patient ids kept');
   assert.strictEqual(a.buildReplyMarkup({ buttonPayloads: ['constructor', '__proto__', 'toString'] }), null, 'prototype names are not ids');
 });
