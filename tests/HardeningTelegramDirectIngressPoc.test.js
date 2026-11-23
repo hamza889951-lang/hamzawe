@@ -117,6 +117,11 @@ test('P3 — invalid signature, tampering and oversized envelope fail closed', f
   const bad = env.sandbox.doPost({ parameter: { channel: 'telegram-direct-poc' }, postData: { contents: body } });
   assert.strictEqual(JSON.parse(bad.value).error, 'INVALID_SIGNATURE');
 
+  const signedPayload = JSON.stringify({ hubVersion: 'v1', timestampMs: Date.now(), clinic: CLINIC, update: message() });
+  const tamperedBody = JSON.stringify({ signedPayload: signedPayload.replace('مرحبا', 'tampered'), signature: hmac(signedPayload) });
+  const tampered = env.sandbox.doPost({ parameter: { channel: 'telegram-direct-poc' }, postData: { contents: tamperedBody } });
+  assert.strictEqual(JSON.parse(tampered.value).error, 'INVALID_SIGNATURE');
+
   const oversized = env.sandbox.doPost({ parameter: { channel: 'telegram-direct-poc' }, postData: { contents: 'x'.repeat(70000) } });
   assert.strictEqual(JSON.parse(oversized.value).error, 'INVALID_BODY');
   assert.strictEqual(r.result.accepted, true);
@@ -134,6 +139,7 @@ test('P5 — malformed chat, message, callback and contact payloads are rejected
     message({ chatId: '-1001', fromId: '-1001' }),
     message({ fromId: '1222367780' }),
     message({ messageId: 'bad-id' }),
+    message({ messageId: 'tg_' + CHAT + '_' + '1'.repeat(90) }),
     message({ text: 'x'.repeat(4097) }),
     message({ contact: { phone: 5, userId: CHAT } }),
     { kind: 'callback', chatId: CHAT, fromId: CHAT, messageId: 'tg_cb_x', callbackData: '/hz HAMZAWE_CONFIRM' },
