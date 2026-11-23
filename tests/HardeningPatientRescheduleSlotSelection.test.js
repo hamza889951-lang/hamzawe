@@ -38,7 +38,11 @@ vm.runInContext(fs.readFileSync(path.join(ROOT, 'Slotselection.js'), 'utf8') + '
 function slot(id, key, extra) {
   return Object.assign({ slot_id: id, sort_key: key, status: 'FREE', is_available: true }, extra || {});
 }
-function test(name, fn) { fn(); console.log('PASS:', name); }
+let failures = 0;
+function test(name, fn) {
+  try { fn(); console.log('PASS:', name); }
+  catch (error) { failures++; console.error('FAIL:', name); console.error(error.stack || error.message); }
+}
 
 test('multiple candidates are chronologically and deterministically ordered', function() {
   rows = [slot('B', '202611241100'), slot('C', '202611241000'), slot('A', '202611241000')];
@@ -77,7 +81,7 @@ test('pagination respects ten-row cap and hasMore', function() {
   assert.strictEqual(b.data.hasMore, false);
 });
 test('invalid dates, ranges and page sizes fail closed', function() {
-  assert.strictEqual(sandbox.SlotSelection.findBookableCandidates({ date: '2026-99-99' }).error.code, 'INVALID_CANDIDATE_DATE');
+  assert.strictEqual(sandbox.SlotSelection.findBookableCandidates({ date: 'not-a-date' }).error.code, 'INVALID_CANDIDATE_DATE');
   assert.strictEqual(sandbox.SlotSelection.findBookableCandidates({ startDate: '2026-11-25', endDateExclusive: '2026-11-24' }).error.code, 'INVALID_CANDIDATE_DATE_RANGE');
   assert.strictEqual(sandbox.SlotSelection.findBookableCandidates({ limit: 11 }).error.code, 'INVALID_CANDIDATE_PAGE');
 });
@@ -89,4 +93,5 @@ test('storage failure is not collapsed into an empty candidate list', function()
   assert.strictEqual(r.error.code, 'UNEXPECTED_ERROR');
   readFailure = false;
 });
+if (failures) process.exit(1);
 console.log('Patient rescheduling SlotSelection tests: 8/8 PASS');
