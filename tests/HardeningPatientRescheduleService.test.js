@@ -116,7 +116,7 @@ const searchedReply = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST',
 assert.strictEqual(searchedReply.ok, true);
 assert.strictEqual(searched, 1);
 assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_BUS_SELECTION');
-assert.deepStrictEqual(JSON.parse(session.reschedule_candidate_ids), ['TARGET_1']);
+assert.deepStrictEqual(session.reschedule_candidate_ids, ['TARGET_1']);
 
 const stale = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:STALE', { channel: 'WHATSAPP' });
 assert.strictEqual(stale.ok, false);
