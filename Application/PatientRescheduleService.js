@@ -304,7 +304,8 @@ const PatientRescheduleService = {
     if (!dates.length) {
       const reset = ConversationRepository.updatePatientRescheduleSession(
         phone, 'RESCHEDULE_MENU',
-        { reschedule_candidate_ids: [], reschedule_selected_date: '', reschedule_page: 0 }
+        { reschedule_search_mode: '', reschedule_candidate_ids: [],
+          reschedule_selected_date: '', reschedule_selected_slot_id: '', reschedule_page: 0 }
       );
       if (!reset.ok) return reset;
       return Result.ok({
