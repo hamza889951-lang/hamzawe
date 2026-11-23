@@ -232,15 +232,25 @@ const PatientRescheduleService = {
     }));
     if (!result.ok) return result;
     if (!result.data.items.length) {
+      if (mode === 'THIS_WEEK' || mode === 'NEXT_WEEK') {
+        return this._searchDates(phone, session, mode, options, 0);
+      }
+      const resetPhase = mode === 'CUSTOM_DATE'
+        ? 'RESCHEDULE_DATE_SELECTION' : 'RESCHEDULE_MENU';
       const reset = ConversationRepository.updatePatientRescheduleSession(
-        phone, 'RESCHEDULE_MENU',
-        { reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0 }
+        phone, resetPhase,
+        {
+          reschedule_candidate_ids: [], reschedule_selected_slot_id: '',
+          reschedule_selected_date: '', reschedule_page: 0
+        }
       );
       if (!reset.ok) return reset;
       return Result.ok({
-        reply: 'لا توجد مواعيد متاحة ضمن هذا الاختيار. يمكنك الرجوع واختيار فترة أخرى.',
-        conversationState: 'RESCHEDULE_MENU',
-        deliveryOptions: this._menuOptions(options)
+        reply: mode === 'CUSTOM_DATE'
+          ? 'لا توجد مواعيد متاحة في هذا التاريخ. أرسل تاريخاً آخر بصيغة YYYY-MM-DD.'
+          : 'لا توجد مواعيد متاحة ضمن هذا الاختيار. اختر طريقة بحث أخرى.',
+        conversationState: resetPhase,
+        deliveryOptions: resetPhase === 'RESCHEDULE_MENU' ? this._menuOptions(options) : null
       });
     }
     const ids = result.data.items.map(function(slot) { return String(slot.slot_id); });
@@ -315,7 +325,7 @@ const PatientRescheduleService = {
     );
     if (!saved.ok) return saved;
     const rows = pageItems.map(function(date) {
-      return { id: 'RESCHEDULE_SELECT_DATE:' + date, title: DateUtils.formatDateDisplay(date) };
+      return { id: 'RESCHEDULE_SELECT_DATE:' + date, title: date };
     });
     if (page > 0) rows.push({ id: 'RESCHEDULE_PREVIOUS_PAGE', title: 'السابق' });
     if ((page + 1) * limit < dates.length) rows.push({ id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' });
@@ -617,8 +627,30 @@ const PatientRescheduleService = {
   },
 
   _back: function(phone, session, options) {
-    if (session.reschedule_phase === 'RESCHEDULE_BUS_SELECTION' ||
-        session.reschedule_phase === 'RESCHEDULE_DATE_SELECTION') {
+    if (session.reschedule_phase === 'RESCHEDULE_BUS_SELECTION') {
+      if (session.reschedule_search_mode === 'THIS_WEEK' ||
+          session.reschedule_search_mode === 'NEXT_WEEK') {
+        return this._searchDates(phone, session, session.reschedule_search_mode, options, 0);
+      }
+      if (session.reschedule_search_mode === 'CUSTOM_DATE') {
+        const savedDate = ConversationRepository.updatePatientRescheduleSession(
+          phone, 'RESCHEDULE_DATE_SELECTION',
+          { reschedule_selected_date: '', reschedule_candidate_ids: [], reschedule_page: 0 }
+        );
+        if (!savedDate.ok) return savedDate;
+        return Result.ok({
+          reply: 'أرسل التاريخ المطلوب بالصيغة YYYY-MM-DD.',
+          conversationState: 'RESCHEDULE_DATE_SELECTION'
+        });
+      }
+      const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_MENU', {
+        reschedule_search_mode: '', reschedule_selected_date: '',
+        reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0
+      });
+      if (!saved.ok) return saved;
+      return this._menuReply(saved.data.session, options && options.channel);
+    }
+    if (session.reschedule_phase === 'RESCHEDULE_DATE_SELECTION') {
       const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_MENU', {
         reschedule_search_mode: '', reschedule_selected_date: '',
         reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0
@@ -662,7 +694,7 @@ const PatientRescheduleService = {
       const bus = BusNumberCalculator.fromSlot(slot);
       return {
         id: 'RESCHEDULE_SELECT_SLOT:' + slot.slot_id,
-        title: DateUtils.formatDateDisplay(slot.date) + ' — الباص ' +
+        title: DateUtils.normalizeDate(slot.date) + ' — باص ' +
           (bus.ok ? bus.data.busNumber : '?')
       };
     });
