@@ -120,6 +120,13 @@ function createSandbox() {
     }
   };
 
+  sandbox.PatientRescheduleService = {
+    begin: function(phone, sourceStatus, channel) {
+      state.patientCalls.push({ kind: 'reschedule', phone: phone, sourceStatus: sourceStatus, channel: channel });
+      return sandbox.Result.ok({ reply: 'RESCHEDULE_REPLY', conversationState: 'RESCHEDULE_MENU' });
+    }
+  };
+
   return { sandbox: sandbox, state: state };
 }
 
@@ -290,20 +297,22 @@ test('M4A-R2 — patient with no conversation continues to BookingService', func
   assert.strictEqual(state.patientCalls[0].kind, 'book');
 });
 
-test('M4A-R3 — existing WAITING_CONFIRMATION + "2" still routes to changeReservation', function() {
+test('M4A-R3 — WAITING_CONFIRMATION + "2" enters interactive RESERVED rescheduling', function() {
   reset();
   state.conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION;
   const r = Router.dispatch({ phone: PATIENT_PHONE, message: '2' });
   assert.strictEqual(r.ok, true);
-  assert.strictEqual(state.patientCalls[0].kind, 'changeReservation');
+  assert.strictEqual(state.patientCalls[0].kind, 'reschedule');
+  assert.strictEqual(state.patientCalls[0].sourceStatus, sandbox.Config.VOCABULARY.STATUS.RESERVED);
 });
 
-test('M4A-R4 — existing BOOKED + "2" still routes to changeConfirmedAppointment', function() {
+test('M4A-R4 — BOOKED + "2" enters interactive CONFIRMED rescheduling', function() {
   reset();
   state.conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED;
   const r = Router.dispatch({ phone: PATIENT_PHONE, message: '2' });
   assert.strictEqual(r.ok, true);
-  assert.strictEqual(state.patientCalls[0].kind, 'changeConfirmed');
+  assert.strictEqual(state.patientCalls[0].kind, 'reschedule');
+  assert.strictEqual(state.patientCalls[0].sourceStatus, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
 });
 
 test('M4A-R5 — existing BOOKED + "3" still routes to cancelAppointment', function() {
