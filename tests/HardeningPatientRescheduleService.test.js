@@ -17,6 +17,7 @@ let searched = 0;
 let confirmed = 0;
 let released = 0;
 let cleared = 0;
+let changed = 0;
 
 const sandbox = vm.createContext({ console: console });
 sandbox.Result = {
@@ -65,7 +66,7 @@ sandbox.ConversationRepository = {
 };
 sandbox.SlotRepository = {
   queryResult: predicate => sandbox.Result.ok([sourceSlot].filter(predicate)),
-  findByIdResult: id => sandbox.Result.ok(id === 'SOURCE' ? sourceSlot : (id === 'TARGET_1' ? targetSlot : null)),
+  findByIdResult: id => sandbox.Result.ok((id === sourceSlot.slot_id) ? sourceSlot : (id === targetSlot.slot_id ? targetSlot : null)),
   isOperationallyAvailable: value => value === true,
   atomicUpdate: (id, fn) => {
     const fresh = Object.assign({}, targetSlot);
@@ -102,7 +103,20 @@ sandbox.PatientDisruptionService = {
     return sandbox.Result.ok({ released: true });
   }
 };
-sandbox.ChangeService = { changeConfirmedAppointment: () => sandbox.Result.ok({ status: 'CHANGED' }) };
+sandbox.ChangeService = {
+  changeReservation: () => sandbox.Result.ok({ reply: 'NO_RESERVED_SOURCE' }),
+  changeConfirmedAppointment: (p, options) => {
+    changed += 1;
+    assert.strictEqual(options.targetSlotId, targetSlot.slot_id);
+    assert.strictEqual(targetSlot.status, 'RESERVED', 'B6 receives the selected target only after reservation');
+    targetSlot.status = 'CONFIRMED';
+    targetSlot.phone = phone;
+    targetSlot.calendar_event_id = 'EVENT_B6';
+    sourceSlot.status = 'FREE';
+    sourceSlot.phone = '';
+    return sandbox.Result.ok({ status: 'CHANGED', reply: 'B6_CHANGED' });
+  }
+};
 
 vm.runInContext(source + '\nthis.__service = PatientRescheduleService;', sandbox);
 const service = sandbox.__service;
@@ -135,4 +149,22 @@ assert.strictEqual(session, null);
 assert.strictEqual(targetSlot.status, 'CONFIRMED');
 assert.strictEqual(sourceSlot.status, 'FREE');
 
-console.log('PASS: patient rescheduling menu, candidate binding, stale action rejection, RESERVED replacement');
+// CONFIRMED source: reserve the selected candidate first, then delegate the
+// confirmed-appointment transition to the existing ChangeService/B6 boundary.
+sourceSlot = { slot_id: 'SOURCE_2', phone: phone, status: 'CONFIRMED', patient_name: 'Patient', calendar_event_id: 'OLD_EVENT' };
+targetSlot = { slot_id: 'TARGET_2', phone: '', status: 'FREE', is_available: true, date: '2026-11-26', sort_key: '20261126T120000' };
+const confirmedStart = service.begin(phone, 'CONFIRMED', 'TELEGRAM');
+assert.strictEqual(confirmedStart.ok, true);
+assert.strictEqual(session.reschedule_source_status, 'CONFIRMED');
+const confirmedSearch = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'TELEGRAM' });
+assert.strictEqual(confirmedSearch.ok, true);
+const confirmedSelect = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:TARGET_2', { channel: 'TELEGRAM' });
+assert.strictEqual(confirmedSelect.ok, true);
+const confirmedDone = service.handleIncomingMessage(phone, 'RESCHEDULE_CONFIRM', { channel: 'TELEGRAM' });
+assert.strictEqual(confirmedDone.ok, true);
+assert.strictEqual(changed, 1);
+assert.strictEqual(targetSlot.status, 'CONFIRMED');
+assert.strictEqual(sourceSlot.status, 'FREE');
+assert.strictEqual(cleared, 2);
+
+console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
