@@ -77,13 +77,6 @@ const PatientRescheduleService = {
         .indexOf(sourceStatus) === -1) {
       return Result.fail('RESCHEDULE_SOURCE_STATUS_INVALID', 'Only RESERVED or CONFIRMED appointments can be rescheduled');
     }
-    const existing = ConversationRepository.getPatientRescheduleSession(phone);
-    if (!existing.ok) return existing;
-    if (existing.data.exists && existing.data.session &&
-        existing.data.session.reschedule_phase) {
-      return this._menuReply(existing.data.session, channel);
-    }
-
     const sourceRows = SlotRepository.queryResult(function(row) {
       return row.phone === phone && row.status === sourceStatus;
     });
@@ -106,6 +99,13 @@ const PatientRescheduleService = {
       });
     }
     const original = sourceRows.data[0];
+
+    const existing = ConversationRepository.getPatientRescheduleSession(phone);
+    if (!existing.ok) return existing;
+    if (existing.data.exists && existing.data.session &&
+        existing.data.session.reschedule_phase) {
+      return this._menuReply(existing.data.session, channel);
+    }
 
     const now = Clock.now();
     const expires = DateUtils.addMinutes(now, this.SESSION_TIMEOUT_MINUTES);
