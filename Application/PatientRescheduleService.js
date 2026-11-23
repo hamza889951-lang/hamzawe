@@ -192,7 +192,7 @@ const PatientRescheduleService = {
       return this._invalidReply(session, options);
     }
     const date = parsed.value || '';
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || DateUtils.normalizeDate(date) !== date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || DateUtils.normalizeDate(date) !== date) {
       return Result.ok({ reply: 'التاريخ غير صالح. أرسله بصيغة YYYY-MM-DD.', conversationState: 'RESCHEDULE_DATE_SELECTION' });
     }
     const today = DateUtils.formatClinicDate(Clock.now());
