@@ -14,7 +14,7 @@ sandbox.Result = {
 sandbox.Config = { VOCABULARY: { STATUS: { FREE: 'FREE' } }, SYSTEM_POLICY: { MIN_BOOKING_LEAD_MINUTES: 60 } };
 sandbox.Clock = { now: () => new Date(now.getTime()) };
 sandbox.DateUtils = {
-  normalizeDate: value => typeof value === 'string' && /^\\d{4}[-/]\\d{2}[-/]\\d{2}$/.test(value) ? value.replace(/\\//g, '-') : null,
+  normalizeDate: value => typeof value === 'string' && /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(value) ? value.replace(/\//g, '-') : null,
   addMinutes: (date, minutes) => new Date(date.getTime() + minutes * 60000),
   fromTimestamp: ms => new Date(ms),
   formatClinicDate: date => {
@@ -24,7 +24,7 @@ sandbox.DateUtils = {
 };
 sandbox.LegacySlotTimeParser = {
   toComparableTime: value => {
-    if (typeof value !== 'string' || !/^\\d{12}$/.test(value)) return null;
+    if (typeof value !== 'string' || !/^\d{12}$/.test(value)) return null;
     return Date.UTC(Number(value.slice(0, 4)), Number(value.slice(4, 6)) - 1, Number(value.slice(6, 8)), Number(value.slice(8, 10)) - 3, Number(value.slice(10, 12)));
   }
 };
@@ -34,7 +34,7 @@ sandbox.SlotRepository = {
     ? sandbox.Result.fail('UNEXPECTED_ERROR', 'injected read failure')
     : sandbox.Result.ok(rows.filter(predicate).map(row => Object.assign({}, row)))
 };
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'Slotselection.js'), 'utf8') + '\\nthis.SlotSelection = SlotSelection;', sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'Slotselection.js'), 'utf8') + '\nthis.SlotSelection = SlotSelection;', sandbox);
 function slot(id, key, extra) {
   return Object.assign({ slot_id: id, sort_key: key, status: 'FREE', is_available: true }, extra || {});
 }
@@ -57,7 +57,7 @@ test('inclusive/exclusive date range filter', function() {
 });
 test('existing status, availability, lead-time and exclusion rules are retained', function() {
   rows = [slot('OK', '202611241000'), slot('RES', '202611241100', { status: 'RESERVED' }),
-    slot('OFF', '202611241200', { is_available: false }), slot('SOON', '202611231030'), slot('EX', '202611241300')];
+    slot('OFF', '202611241200', { is_available: false }), slot('SOON', '202611230930'), slot('EX', '202611241300')];
   assert.deepStrictEqual(sandbox.SlotSelection.findBookableCandidates({ excludedSlotIds: ['EX'] }).data.items.map(x => x.slot_id), ['OK']);
 });
 test('empty candidate set is a successful empty page', function() {
