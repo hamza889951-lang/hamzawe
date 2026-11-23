@@ -145,6 +145,18 @@ test('SBR-1 — one current/future CONFIRMED appointment keeps BOOKED routing ac
   assert.strictEqual(resetCount, 0);
 });
 
+test('SBR-1B — WAITING_CONFIRMATION + 2 enters interactive RESERVED rescheduling', function() {
+  reset();
+  conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION;
+  const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.reply, 'RESCHEDULE_DISPATCHED');
+  assert.strictEqual(result.data.sourceStatus, sandbox.Config.VOCABULARY.STATUS.RESERVED);
+  assert.strictEqual(rescheduleCalls, 1);
+  assert.strictEqual(changeCalls, 0);
+  assert.strictEqual(bookingCalls, 0);
+});
+
 test('SBR-2 — COMPLETED appointment clears stale BOOKED without Change/Cancel/B6 dispatch', function() {
   reset();
   addTerminal(sandbox.Config.VOCABULARY.STATUS.COMPLETED);
