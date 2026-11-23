@@ -128,6 +128,14 @@ testCase('repository preserves BOOKED when another same-day/future CONFIRMED app
   assert.equal(h.state.writes, 0);
 });
 
+testCase('repository keeps a same-day CONFIRMED appointment active until clinic day ends', () => {
+  const h = repositoryHarness({ appointments: [{ status: 'CONFIRMED', date: '2026/11/23' }] });
+  const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
+  assert.equal(result.ok, true);
+  assert.equal(result.data.reason, 'ACTIVE_CONFIRMED_APPOINTMENT');
+  assert.equal(h.state.writes, 0);
+});
+
 testCase('repository preserves BOOKED for missing or invalid date evidence', () => {
   const h = repositoryHarness({ appointments: [{ status: 'CONFIRMED', date: 'bad-date' }] });
   const result = h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient(PHONE, TODAY);
