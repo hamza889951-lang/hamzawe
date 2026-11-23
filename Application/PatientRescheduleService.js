@@ -632,20 +632,22 @@ const PatientRescheduleService = {
         'The original reservation is no longer in a resumable state');
     }
 
-    if (target.status !== Config.VOCABULARY.STATUS.RESERVED &&
-        target.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
+    const freshTarget = SlotRepository.findByIdResult(session.reschedule_selected_slot_id);
+    if (!freshTarget.ok) return freshTarget;
+    if (!freshTarget.data || freshTarget.data.phone !== phone) {
+      return Result.fail('RESCHEDULE_TARGET_OWNERSHIP_MISMATCH',
+        'The persisted replacement slot is no longer owned by this patient');
+    }
+    if (freshTarget.data.status === Config.VOCABULARY.STATUS.RESERVED) {
+      const confirmed = BookingService.confirmReservedSlot(phone, session.reschedule_selected_slot_id);
+      if (!confirmed.ok) return confirmed;
+    } else if (freshTarget.data.status === Config.VOCABULARY.STATUS.CONFIRMED &&
+               freshTarget.data.calendar_event_id) {
+      // Confirmation and Calendar persistence already completed before the
+      // interruption; continue only with original-reservation cleanup.
+    } else {
       return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
         'The selected replacement slot is not in a resumable state');
-    }
-
-    const freshTarget = SlotRepository.findByIdResult(target.slot_id);
-    if (!freshTarget.ok) return freshTarget;
-    if (freshTarget.data.status === Config.VOCABULARY.STATUS.RESERVED) {
-      const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
-      if (!confirmed.ok) return confirmed;
-    } else if (!freshTarget.data.calendar_event_id) {
-      return Result.fail('RESCHEDULE_PROCESSING_STATE_UNRESOLVED',
-        'Replacement slot is confirmed but its calendar event is not proven');
     }
 
     const cleanup = this._releaseOriginalAfterReplacement(phone, source.slot_id);
