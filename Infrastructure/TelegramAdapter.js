@@ -86,7 +86,17 @@ const TelegramAdapter = {
     HAMZAWE_CHANGE: 'تغيير الموعد',
     HAMZAWE_CANCEL: 'إلغاء الموعد',
     HAMZAWE_DECLINE: 'رفض الموعد البديل',
-    HAMZAWE_START_BOOKING: 'حجز موعد'
+    HAMZAWE_START_BOOKING: 'حجز موعد',
+    RESCHEDULE_NEAREST: 'أقرب المواعيد',
+    RESCHEDULE_THIS_WEEK: 'هذا الأسبوع',
+    RESCHEDULE_NEXT_WEEK: 'الأسبوع القادم',
+    RESCHEDULE_CUSTOM_DATE: 'تاريخ مخصص',
+    RESCHEDULE_SELECT_DATE: 'تاريخ محدد',
+    RESCHEDULE_NEXT_PAGE: 'التالي',
+    RESCHEDULE_PREVIOUS_PAGE: 'السابق',
+    RESCHEDULE_CONFIRM: 'تأكيد',
+    RESCHEDULE_BACK: 'رجوع',
+    RESCHEDULE_CANCEL: 'إلغاء'
   },
 
   // تسميات تتغير بحسب نوع الرسالة: زر التأكيد في اقتراح الموعد البديل يؤكد
