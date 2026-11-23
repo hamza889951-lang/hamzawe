@@ -238,6 +238,7 @@ const rescheduleRows = [
   { id: 'RESCHEDULE_NEAREST', title: 'أقرب المواعيد' },
   { id: 'RESCHEDULE_THIS_WEEK', title: 'هذا الأسبوع' },
   { id: 'RESCHEDULE_SELECT_DATE', title: 'تاريخ محدد' },
+  { id: 'RESCHEDULE_SELECT_DATE:2026-11-25', title: '2026-11-25' },
   { id: 'RESCHEDULE_SELECT_SLOT:SLT_01HZXABCDEF123456789012345', title: '2026-11-25 — الباص 7' },
   { id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' },
   { id: 'RESCHEDULE_BACK', title: 'رجوع' },
