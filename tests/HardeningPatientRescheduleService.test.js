@@ -132,6 +132,9 @@ vm.runInContext(stateMachineSource + '\n' + validatorsSource, sandbox);
 
 vm.runInContext(source + '\nthis.__service = PatientRescheduleService;', sandbox);
 const service = sandbox.__service;
+assert.deepStrictEqual(service._parseIntent('تاريخ مخصص'), { intent: 'RESCHEDULE_CUSTOM_DATE' });
+assert.deepStrictEqual(service._parseIntent('إلغاء'), { intent: 'RESCHEDULE_CANCEL' });
+assert.deepStrictEqual(service._parseIntent('رجوع'), { intent: 'RESCHEDULE_BACK' });
 
 const started = service.begin(phone, 'RESERVED', 'WHATSAPP');
 assert.strictEqual(started.ok, true);
