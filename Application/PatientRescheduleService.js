@@ -146,6 +146,7 @@ const PatientRescheduleService = {
     if (this.INTENTS.indexOf(raw) !== -1) return { intent: raw };
     if (/^(?:إلغاء|الغاء|cancel)$/i.test(raw)) return { intent: 'RESCHEDULE_CANCEL' };
     if (/^(?:رجوع|عودة|back)$/i.test(raw)) return { intent: 'RESCHEDULE_BACK' };
+    if (/^(?:تاريخ مخصص|custom date)$/i.test(raw)) return { intent: 'RESCHEDULE_CUSTOM_DATE' };
     const match = /^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):([A-Za-z0-9_-]{1,100})$/.exec(raw);
     if (match) return { intent: match[1], value: match[2] };
     const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? DateUtils.normalizeDate(raw) : null;
