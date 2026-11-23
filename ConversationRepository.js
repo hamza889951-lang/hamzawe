@@ -25,6 +25,77 @@ const ConversationRepository = {
     );
   },
 
+
+  /**
+   * Scheduler reconciliation boundary. The caller supplies a clinic-local
+   * date; this repository owns the short ScriptLock and re-reads both
+   * authoritative sheets before changing a BOOKED conversation.
+   */
+  reconcileExpiredConfirmedPatient(phone, clinicToday) {
+    if (!phone || typeof phone !== 'string' || !clinicToday) {
+      return Result.fail('CONFIRMED_RECONCILIATION_INVALID_INPUT', 'Phone and clinic-local date are required');
+    }
+
+    return Lock.runExclusive('confirmed-appointment-expiry:' + phone, function() {
+      try {
+        var appointments = GoogleSheets.findRowsByColumnValue(
+          Config.VOCABULARY.SHEETS.AVAILABILITY, 'phone', phone, 50
+        );
+        if (appointments.truncated) {
+          return Result.fail(
+            'CONFIRMED_RECONCILIATION_TOO_MANY_ROWS',
+            'Patient has more than 50 Availability rows; reconciliation is deferred safely',
+            { phone: phone }
+          );
+        }
+
+        var confirmed = appointments.rows.filter(function(row) {
+          return row.status === Config.VOCABULARY.STATUS.CONFIRMED;
+        });
+        for (var i = 0; i < confirmed.length; i++) {
+          var appointmentDate = DateUtils.normalizeDate(confirmed[i].date);
+          // Missing/invalid dates are retained as active evidence.
+          if (!appointmentDate || appointmentDate >= clinicToday) {
+            return Result.ok({ reset: false, reason: 'ACTIVE_CONFIRMED_APPOINTMENT' });
+          }
+        }
+
+        var conversation = GoogleSheets.findRowByColumn(
+          Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone
+        );
+        if (!conversation) {
+          return Result.ok({ reset: false, reason: 'CONVERSATION_NOT_FOUND' });
+        }
+        if (conversation.state !== Config.VOCABULARY.CONVERSATION_STATE.BOOKED) {
+          return Result.ok({ reset: false, reason: 'CONVERSATION_NOT_BOOKED' });
+        }
+
+        var updated = GoogleSheets.updateRowByColumn(
+          Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone,
+          {
+            state: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN,
+            temp_name: '',
+            slot_id: '',
+            updated_at: Clock.now()
+          }
+        );
+        if (!updated) {
+          return Result.fail('CONFIRMED_RECONCILIATION_WRITE_FAILED', 'Conversation row could not be updated');
+        }
+
+        var verified = GoogleSheets.findRowByColumn(
+          Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone
+        );
+        if (!verified || verified.state !== Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN) {
+          return Result.fail('CONFIRMED_RECONCILIATION_VERIFY_FAILED', 'Conversation reset could not be verified');
+        }
+        return Result.ok({ reset: true });
+      } catch (e) {
+        return Result.fail('CONFIRMED_RECONCILIATION_FAILED', e.message || 'Storage reconciliation failed', e.stack);
+      }
+    }, 1000);
+  },
+
   /** @returns {Object} السجل المُنشأ */
   startNew(phone) {
     const record = {
