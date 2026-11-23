@@ -207,6 +207,25 @@ testCase('service wraps the persisted cursor only after the final sheet row', ()
 });
 
 
+testCase('service defers an oversized patient history and continues to later candidates', () => {
+  const h = serviceHarness([
+    { _rowNumber: 2, phone: '9647001111111', status: 'CONFIRMED', date: '2026/11/22' },
+    { _rowNumber: 3, phone: '9647002222222', status: 'CONFIRMED', date: '2026/11/22' }
+  ], { truncated: true });
+  h.sandbox.ConfirmedAppointmentReconciliationRepository.reconcileExpiredConfirmedPatient = (phone, today) => {
+    h.state.reconciled.push({ phone, today });
+    return phone === '9647001111111'
+      ? h.sandbox.Result.fail('CONFIRMED_RECONCILIATION_TOO_MANY_ROWS', 'capped')
+      : h.sandbox.Result.ok({ reset: true });
+  };
+  const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
+  assert.equal(result.ok, true);
+  assert.equal(result.data.deferred, 1);
+  assert.equal(result.data.resetCount, 1);
+  assert.equal(h.state.reconciled.length, 2);
+  assert.equal(h.state.cursor, '4');
+});
+
 testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows', () => {
   const sandbox = baseSandbox();
   const headers = ['phone', 'status', 'date'];
