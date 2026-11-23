@@ -199,7 +199,8 @@ const PatientRescheduleService = {
     if (!today || date < today) {
       return Result.ok({ reply: 'لا يمكن اختيار تاريخ سابق.', conversationState: 'RESCHEDULE_DATE_SELECTION' });
     }
-    if (session.reschedule_search_mode !== 'CUSTOM_DATE') {
+    if (session.reschedule_search_mode === 'THIS_WEEK' ||
+        session.reschedule_search_mode === 'NEXT_WEEK') {
       let dates;
       try { dates = JSON.parse(session.reschedule_candidate_ids || '[]'); }
       catch (e) { return Result.fail('RESCHEDULE_SESSION_CORRUPT', 'Available dates are unreadable'); }
