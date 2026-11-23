@@ -120,7 +120,7 @@ const TelegramDirectIngress = {
     };
 
     if (update.kind === 'message') {
-      if (typeof update.messageId !== 'string' ||
+      if (typeof update.messageId !== 'string' || update.messageId.length > 80 ||
           !/^tg_[0-9]+_[0-9]+$/.test(update.messageId)) {
         return { ok: false, error: 'INVALID_MESSAGE_ID' };
       }
@@ -155,7 +155,7 @@ const TelegramDirectIngress = {
     }
 
     if (update.kind === 'callback') {
-      if (typeof update.messageId !== 'string' || !/^tg_cb_[0-9]+$/.test(update.messageId)) {
+      if (typeof update.messageId !== 'string' || update.messageId.length > 80 || !/^tg_cb_[0-9]+$/.test(update.messageId)) {
         return { ok: false, error: 'INVALID_MESSAGE_ID' };
       }
       var data = update.callbackData;
