@@ -148,8 +148,10 @@ const PatientRescheduleService = {
     if (parsed.intent === 'RESCHEDULE_NEAREST') mode = 'NEAREST';
     if (parsed.intent === 'RESCHEDULE_THIS_WEEK') mode = 'THIS_WEEK';
     if (parsed.intent === 'RESCHEDULE_NEXT_WEEK') mode = 'NEXT_WEEK';
+    if (parsed.intent === 'RESCHEDULE_SELECT_DATE') {
+      return this._handleDateSelection(phone, session, parsed, options);
+    }
     if (parsed.intent === 'RESCHEDULE_CUSTOM_DATE') {
-      if (parsed.value) return this._handleDateSelection(phone, session, parsed, options);
       const saved = ConversationRepository.updatePatientRescheduleSession(
         phone, 'RESCHEDULE_DATE_SELECTION',
         { reschedule_search_mode: 'CUSTOM_DATE', reschedule_selected_date: '' }
