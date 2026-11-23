@@ -253,9 +253,11 @@ test('SBR-11 — invalid/missing date on CONFIRMED row is retained fail-safe', f
   addConfirmed('UNKNOWN_DATE_CONFIRMED', '');
   const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(result.data.reply, 'CHANGE_DISPATCHED');
+  assert.strictEqual(result.data.reply, 'RESCHEDULE_DISPATCHED');
+  assert.strictEqual(result.data.sourceStatus, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
   assert.strictEqual(resetCount, 0);
-  assert.strictEqual(changeCalls, 1);
+  assert.strictEqual(rescheduleCalls, 1);
+  assert.strictEqual(changeCalls, 0);
 });
 
 tests.forEach(function(item) {
