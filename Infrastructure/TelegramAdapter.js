@@ -66,7 +66,16 @@ const TelegramAdapter = {
     HAMZAWE_CHANGE: '2',
     HAMZAWE_CANCEL: '3',
     HAMZAWE_DECLINE: '2',
-    HAMZAWE_START_BOOKING: 'START_BOOKING'
+    HAMZAWE_START_BOOKING: 'START_BOOKING',
+    RESCHEDULE_NEAREST: 'RESCHEDULE_NEAREST',
+    RESCHEDULE_THIS_WEEK: 'RESCHEDULE_THIS_WEEK',
+    RESCHEDULE_NEXT_WEEK: 'RESCHEDULE_NEXT_WEEK',
+    RESCHEDULE_CUSTOM_DATE: 'RESCHEDULE_CUSTOM_DATE',
+    RESCHEDULE_NEXT_PAGE: 'RESCHEDULE_NEXT_PAGE',
+    RESCHEDULE_PREVIOUS_PAGE: 'RESCHEDULE_PREVIOUS_PAGE',
+    RESCHEDULE_CONFIRM: 'RESCHEDULE_CONFIRM',
+    RESCHEDULE_BACK: 'RESCHEDULE_BACK',
+    RESCHEDULE_CANCEL: 'RESCHEDULE_CANCEL'
   },
 
   // تسميات أزرار المريض، مطابقة لكتالوج قوالب واتساب
@@ -144,8 +153,13 @@ const TelegramAdapter = {
         canonicalMessage = event.text;
       } else if (messageType === this.MESSAGE_TYPES.BUTTON) {
         buttonPayload = String(event.buttonPayload || '');
-        if (!Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) return null;
-        canonicalMessage = this.PATIENT_BUTTON_MAP[buttonPayload];
+        if (Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) {
+          canonicalMessage = this.PATIENT_BUTTON_MAP[buttonPayload];
+        } else if (/^RESCHEDULE_SELECT_SLOT:[A-Za-z0-9_-]{1,100}$/.test(buttonPayload)) {
+          canonicalMessage = buttonPayload;
+        } else {
+          return null;
+        }
       } else if (messageType === this.MESSAGE_TYPES.CONTACT) {
         if (!event.contact || typeof event.contact !== 'object') return null;
         var userId = this._numericString(event.contact.userId);
@@ -236,7 +250,8 @@ const TelegramAdapter = {
     for (i = 0; i < entries.length && rows.length < this.MAX_INLINE_BUTTONS; i++) {
       var id = entries[i].id;
       if (typeof id !== 'string' ||
-          !Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, id)) {
+          (!Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, id) &&
+           !/^RESCHEDULE_SELECT_SLOT:[A-Za-z0-9_-]{1,100}$/.test(id))) {
         continue;
       }
       var title = typeof entries[i].title === 'string' && entries[i].title.trim()
