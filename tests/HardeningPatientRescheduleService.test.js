@@ -89,6 +89,7 @@ sandbox.SlotSelection = {
 };
 sandbox.BusNumberCalculator = { fromSlot: () => sandbox.Result.ok({ busNumber: 7 }) };
 sandbox.CommandExecutor = { execute: (command, args, fn) => fn() };
+sandbox.Validators = { validateTransition: () => sandbox.Result.ok({}) };
 sandbox.BookingService = {
   confirmReservedSlot: (p, id) => {
     confirmed += 1;
