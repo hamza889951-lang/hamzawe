@@ -66,6 +66,7 @@ const ConfirmedAppointmentReconciliationService = {
       skippedActiveBooking: 0,
       skippedInvalidDate: 0,
       skippedNotBooked: 0,
+      skippedOversizedHistory: 0,
       deferred: 0,
       durationMs: 0,
       cursorPosition: cursor
@@ -118,7 +119,7 @@ const ConfirmedAppointmentReconciliationService = {
       if (!result || !result.ok) {
         if (result && result.error && result.error.code === 'CONFIRMED_RECONCILIATION_TOO_MANY_ROWS') {
           stats.deferred++;
-          stats.skippedNotBooked++;
+          stats.skippedOversizedHistory++;
           nextCursor = candidate._rowNumber + 1;
           continue;
         }
