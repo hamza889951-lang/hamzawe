@@ -191,11 +191,9 @@ const GoogleSheets = {
 
   /** Search a whole key column inside Sheets, returning only matching rows. */
   findRowsByColumnValue: function(sheetName, columnName, value, maxMatches) {
-    var sheet = this._getSheet(sheetName);
-    var lastRow = sheet.getLastRow();
-    if (lastRow < 2) return { rows: [], truncated: false };
+    // Let the window helper open the sheet once and derive its current last row.
     var result = this.findRowsByColumnValueWindow(
-      sheetName, columnName, value, 2, lastRow - 1,
+      sheetName, columnName, value, 2, 1000000000,
       Math.max(1, Number(maxMatches) || 1)
     );
     return { rows: result.rows, truncated: result.truncated };
