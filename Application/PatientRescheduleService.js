@@ -46,8 +46,11 @@ const PatientRescheduleService = {
 
     const parsed = this._parseIntent(message);
     if (!parsed) return this._invalidReply(session, options);
+    if (session.reschedule_phase === 'RESCHEDULE_PROCESSING') {
+      return this._resumeProcessing(phone, session);
+    }
     if (parsed.intent === 'RESCHEDULE_CANCEL') return this._cancel(phone, session);
-    if (parsed.intent === 'RESCHEDULE_BACK') return this._back(phone, session);
+    if (parsed.intent === 'RESCHEDULE_BACK') return this._back(phone, session, options);
     if (parsed.intent === 'RESCHEDULE_CONFIRM') return this._confirm(phone, session);
 
     if (session.reschedule_phase === 'RESCHEDULE_MENU') {
@@ -64,9 +67,6 @@ const PatientRescheduleService = {
         return this._handleSlotSelection(phone, session, parsed, options);
       }
       return this._invalidReply(session, options);
-    }
-    if (session.reschedule_phase === 'RESCHEDULE_PROCESSING') {
-      return this._resumeProcessing(phone, session);
     }
     return Result.fail('RESCHEDULE_PHASE_INVALID', 'Unsupported rescheduling phase');
   },
@@ -194,6 +194,11 @@ const PatientRescheduleService = {
     }));
     if (!result.ok) return result;
     if (!result.data.items.length) {
+      const reset = ConversationRepository.updatePatientRescheduleSession(
+        phone, 'RESCHEDULE_MENU',
+        { reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0 }
+      );
+      if (!reset.ok) return reset;
       return Result.ok({
         reply: 'لا توجد مواعيد متاحة ضمن هذا الاختيار. يمكنك الرجوع واختيار فترة أخرى.',
         conversationState: 'RESCHEDULE_MENU',
@@ -264,6 +269,13 @@ const PatientRescheduleService = {
         current.data.session.reschedule_operation_id !== session.reschedule_operation_id ||
         current.data.session.reschedule_selected_slot_id !== session.reschedule_selected_slot_id) {
       return Result.fail('RESCHEDULE_CONFLICT', 'Rescheduling session changed before confirmation');
+    }
+    let persistedCandidateIds;
+    try { persistedCandidateIds = JSON.parse(session.reschedule_candidate_ids || '[]'); }
+    catch (e) { return Result.fail('RESCHEDULE_SESSION_CORRUPT', 'Candidate list is unreadable'); }
+    if (!Array.isArray(persistedCandidateIds) ||
+        persistedCandidateIds.indexOf(session.reschedule_selected_slot_id) === -1) {
+      return Result.fail('RESCHEDULE_STALE_SELECTION', 'Selected slot is outside the persisted candidate page');
     }
     const sourceResult = SlotRepository.findByIdResult(session.reschedule_source_slot_id);
     if (!sourceResult.ok) return sourceResult;
@@ -408,13 +420,13 @@ const PatientRescheduleService = {
     return Result.ok({ reply: 'تم إلغاء عملية تغيير الموعد. بقي موعدك الأصلي دون تغيير.', conversationState: next });
   },
 
-  _back: function(phone, session) {
+  _back: function(phone, session, options) {
     if (session.reschedule_phase === 'RESCHEDULE_BUS_SELECTION') {
       const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_MENU', {
         reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0
       });
       if (!saved.ok) return saved;
-      return this._menuReply(saved.data.session);
+      return this._menuReply(saved.data.session, options && options.channel);
     }
     if (session.reschedule_phase === 'RESCHEDULE_CONFIRMATION') {
       const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_BUS_SELECTION', {
