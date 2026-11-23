@@ -289,6 +289,21 @@ testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows
     'TextFinder searches only the requested state-column window');
 });
 
+testCase('service stops starting patient work after its 1.5s internal budget and preserves cursor', () => {
+  const h = serviceHarness([
+    { _rowNumber: 9, phone: PHONE, state: 'BOOKED' }
+  ], { truncated: true });
+  let tick = Date.parse('2026-11-23T09:00:00.000Z');
+  h.sandbox.Clock.now = () => {
+    tick += 1000;
+    return new Date(tick);
+  };
+  const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
+  assert.equal(result.ok, true);
+  assert.equal(h.state.reconciled.length, 0, 'no patient lookup starts after budget exhaustion');
+  assert.equal(h.state.cursor, '9', 'unstarted candidate remains for the next Scheduler run');
+});
+
 testCase('service caps full patient revalidation lookups and resumes at the next candidate', () => {
   const rows = [];
   for (let i = 0; i < 22; i++) {
