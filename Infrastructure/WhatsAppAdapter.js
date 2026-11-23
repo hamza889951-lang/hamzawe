@@ -132,7 +132,7 @@ const WhatsAppAdapter = {
         var incomingButtonId = String(event.buttonPayload || '');
         canonicalMessage = buttonMap[incomingButtonId];
         if (canonicalMessage === undefined) {
-          const dateAction = /^RESCHEDULE_SELECT_DATE:(\\d{4}-\\d{2}-\\d{2})$/.exec(incomingButtonId);
+          const dateAction = /^RESCHEDULE_SELECT_DATE:(\d{4}-\d{2}-\d{2})$/.exec(incomingButtonId);
           const slotAction = /^RESCHEDULE_SELECT_SLOT:([A-Za-z0-9_-]{1,100})$/.exec(incomingButtonId);
           if (dateAction && dateAction[1]) canonicalMessage = incomingButtonId;
           else if (slotAction && slotAction[1]) canonicalMessage = incomingButtonId;
