@@ -496,19 +496,16 @@ const ConversationRepository = {
    * Replaces the complete bounded session under the script lock.
    * Candidate IDs are encoded only in their dedicated bounded column.
    */
-  setPatientRescheduleSession(phone, phase, input) {
+  _preparePatientRescheduleSession(phase, input) {
     if (this.RESCHEDULE_STATES.indexOf(phase) === -1) {
       return Result.fail('INVALID_RESCHEDULE_PHASE', 'Unknown patient rescheduling phase: ' + String(phase));
     }
     const draft = input || {};
-    const allowed = this.RESCHEDULE_FIELDS.filter(function(field) {
-      return field !== 'reschedule_phase';
-    });
+    const allowed = this.RESCHEDULE_FIELDS.filter(function(field) { return field !== 'reschedule_phase'; });
     const unknown = Object.keys(draft).filter(function(key) { return allowed.indexOf(key) === -1; });
-    if (unknown.length) {
-      return Result.fail('INVALID_RESCHEDULE_FIELD',
-        'Rescheduling fields outside the bounded schema: ' + unknown.join(', '));
-    }
+    if (unknown.length) return Result.fail('INVALID_RESCHEDULE_FIELD',
+      'Rescheduling fields outside the bounded schema: ' + unknown.join(', '));
+
     const sourceId = String(draft.reschedule_source_slot_id || '');
     const sourceStatus = String(draft.reschedule_source_status || '');
     const startedAt = Number(draft.reschedule_started_at);
@@ -521,16 +518,22 @@ const ConversationRepository = {
         'Rescheduling session requires source identity/status, valid start/expiry timestamps, and operation ID');
     }
     if (draft.reschedule_page !== undefined &&
-        (!Number.isInteger(Number(draft.reschedule_page)) || Number(draft.reschedule_page) < 0)) {
-      return Result.fail('INVALID_RESCHEDULE_PAGE', 'Rescheduling page must be a non-negative integer');
+        (!Number.isInteger(Number(draft.reschedule_page)) || Number(draft.reschedule_page) < 0 ||
+         Number(draft.reschedule_page) > 10000)) {
+      return Result.fail('INVALID_RESCHEDULE_PAGE', 'Rescheduling page must be an integer from 0 to 10000');
     }
     if (draft.reschedule_candidate_ids !== undefined &&
-        !Array.isArray(draft.reschedule_candidate_ids)) {
-      return Result.fail('INVALID_RESCHEDULE_CANDIDATES', 'Candidate IDs must be supplied as an array');
+        (!Array.isArray(draft.reschedule_candidate_ids) || draft.reschedule_candidate_ids.length > 10)) {
+      return Result.fail('INVALID_RESCHEDULE_CANDIDATES', 'Candidate IDs must be an array of at most ten items');
+    }
+    const candidateIds = Array.isArray(draft.reschedule_candidate_ids)
+      ? draft.reschedule_candidate_ids.map(String) : [];
+    if (candidateIds.some(function(id) { return !id; }) ||
+        candidateIds.filter(function(id, index) { return candidateIds.indexOf(id) !== index; }).length) {
+      return Result.fail('INVALID_RESCHEDULE_CANDIDATES', 'Candidate IDs must be non-empty and unique');
     }
     if (draft.reschedule_selected_slot_id &&
-        (!Array.isArray(draft.reschedule_candidate_ids) ||
-         draft.reschedule_candidate_ids.indexOf(String(draft.reschedule_selected_slot_id)) === -1)) {
+        candidateIds.indexOf(String(draft.reschedule_selected_slot_id)) === -1) {
       return Result.fail('INVALID_RESCHEDULE_SELECTION',
         'Selected slot must belong to the persisted candidate set');
     }
@@ -541,57 +544,70 @@ const ConversationRepository = {
     this.RESCHEDULE_FIELDS.forEach(function(field) {
       if (field === 'reschedule_phase') return;
       const value = draft[field];
-      if (field === 'reschedule_candidate_ids') {
-        fields[field] = JSON.stringify(Array.isArray(value) ? value.map(String) : []);
-      } else {
-        fields[field] = value === undefined || value === null ? '' : String(value);
-      }
+      fields[field] = field === 'reschedule_candidate_ids'
+        ? JSON.stringify(candidateIds)
+        : (value === undefined || value === null ? '' : String(value));
     });
     fields.reschedule_phase = phase;
+    return Result.ok({ fields: fields });
+  },
 
+  _persistPatientRescheduleSessionUnlocked(phone, phase, fields) {
+    try {
+      const existing = this.findByPhone(phone);
+      if (!existing) return Result.fail('CONVERSATION_NOT_FOUND',
+        'Patient conversation must exist before rescheduling session can be persisted');
+      const updated = GoogleSheets.updateRowByColumn(
+        Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone,
+        Object.assign({ state: phase, updated_at: Clock.now() }, fields)
+      );
+      if (!updated) return Result.fail('RESCHEDULE_SESSION_WRITE_FAILED',
+        'Conversation row could not be updated for rescheduling session');
+      const verified = this._verifyRescheduleSessionPersisted(phone, phase, fields);
+      if (!verified.ok) return verified;
+      const resultSession = Object.assign({}, fields);
+      resultSession.reschedule_candidate_ids = JSON.parse(resultSession.reschedule_candidate_ids || '[]');
+      return Result.ok({ phone: phone, state: phase, session: resultSession });
+    } catch (e) {
+      return Result.fail('RESCHEDULE_SESSION_WRITE_FAILED', e.message, e.stack);
+    }
+  },
+
+  setPatientRescheduleSession(phone, phase, input) {
+    const prepared = this._preparePatientRescheduleSession(phase, input);
+    if (!prepared.ok) return prepared;
     return Lock.runExclusive('patient-reschedule:' + phone, function() {
-      try {
-        const existing = ConversationRepository.findByPhone(phone);
-        if (!existing) {
-          return Result.fail('CONVERSATION_NOT_FOUND',
-            'Patient conversation must exist before rescheduling session can be persisted');
-        }
-        const updated = GoogleSheets.updateRowByColumn(
-          Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone,
-          Object.assign({ state: phase, updated_at: Clock.now() }, fields)
-        );
-        if (!updated) return Result.fail('RESCHEDULE_SESSION_WRITE_FAILED',
-          'Conversation row could not be updated for rescheduling session');
-        const verified = ConversationRepository._verifyRescheduleSessionPersisted(phone, phase, fields);
-        if (!verified.ok) return verified;
-        const resultSession = Object.assign({}, fields);
-        resultSession.reschedule_candidate_ids = JSON.parse(resultSession.reschedule_candidate_ids);
-        return Result.ok({ phone: phone, state: phase, session: resultSession });
-      } catch (e) {
-        return Result.fail('RESCHEDULE_SESSION_WRITE_FAILED', e.message, e.stack);
-      }
+      return ConversationRepository._persistPatientRescheduleSessionUnlocked(
+        phone, phase, prepared.data.fields
+      );
     }, 5000);
   },
 
   updatePatientRescheduleSession(phone, phase, patch) {
-    const current = this.getPatientRescheduleSession(phone);
-    if (!current.ok) return current;
-    if (!current.data.exists || !current.data.session) {
-      return Result.fail('RESCHEDULE_SESSION_NOT_FOUND', 'No active patient rescheduling session exists');
-    }
-    const existing = current.data.session;
-    let candidateIds = [];
-    try {
-      candidateIds = existing.reschedule_candidate_ids
-        ? JSON.parse(existing.reschedule_candidate_ids) : [];
-    } catch (e) {
-      return Result.fail('RESCHEDULE_SESSION_CORRUPT', 'Persisted candidate ID list is invalid');
-    }
-    const normalized = Object.assign({}, existing, {
-      reschedule_candidate_ids: candidateIds
-    }, patch || {});
-    delete normalized.reschedule_phase;
-    return this.setPatientRescheduleSession(phone, phase, normalized);
+    return Lock.runExclusive('patient-reschedule:' + phone, function() {
+      const current = ConversationRepository.getPatientRescheduleSession(phone);
+      if (!current.ok) return current;
+      if (!current.data.exists || !current.data.session) {
+        return Result.fail('RESCHEDULE_SESSION_NOT_FOUND', 'No active patient rescheduling session exists');
+      }
+      const existing = current.data.session;
+      let candidateIds = [];
+      try {
+        candidateIds = existing.reschedule_candidate_ids
+          ? JSON.parse(existing.reschedule_candidate_ids) : [];
+      } catch (e) {
+        return Result.fail('RESCHEDULE_SESSION_CORRUPT', 'Persisted candidate ID list is invalid');
+      }
+      const merged = Object.assign({}, existing, {
+        reschedule_candidate_ids: candidateIds
+      }, patch || {});
+      delete merged.reschedule_phase;
+      const prepared = ConversationRepository._preparePatientRescheduleSession(phase, merged);
+      if (!prepared.ok) return prepared;
+      return ConversationRepository._persistPatientRescheduleSessionUnlocked(
+        phone, phase, prepared.data.fields
+      );
+    }, 5000);
   },
 
   clearPatientRescheduleSession(phone, nextState) {
