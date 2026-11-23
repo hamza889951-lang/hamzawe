@@ -1,0 +1,134 @@
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const source = fs.readFileSync(path.resolve(__dirname, '../Application/PatientRescheduleService.js'), 'utf8');
+const now = new Date('2026-11-23T09:00:00.000Z');
+const phone = '9647000000000';
+let session = null;
+let sourceSlot = { slot_id: 'SOURCE', phone: phone, status: 'RESERVED', patient_name: 'Patient' };
+let targetSlot = {
+  slot_id: 'TARGET_1', phone: '', status: 'FREE', is_available: true,
+  date: '2026-11-25', sort_key: '20261125T120000'
+};
+let searched = 0;
+let confirmed = 0;
+let released = 0;
+let cleared = 0;
+
+const sandbox = vm.createContext({ console: console });
+sandbox.Result = {
+  ok: data => ({ ok: true, data: data, error: null }),
+  fail: (code, message, details) => ({ ok: false, error: { code, message, details: details || null } })
+};
+sandbox.Config = {
+  VOCABULARY: {
+    STATUS: { FREE: 'FREE', RESERVED: 'RESERVED', CONFIRMED: 'CONFIRMED' },
+    COMMANDS: { RESERVE_SLOT: 'ReserveSlot' },
+    CONVERSATION_STATE: { WAITING_CONFIRMATION: 'WAITING_CONFIRMATION', BOOKED: 'BOOKED' }
+  },
+  SYSTEM_POLICY: { RESERVATION_TIMEOUT_MINUTES: 5, MIN_BOOKING_LEAD_MINUTES: 60 }
+};
+sandbox.Clock = { now: () => new Date(now.getTime()) };
+sandbox.PhoneUtils = { normalize: v => String(v) };
+sandbox.IdGenerator = { generatePatientRescheduleOperationId: () => 'RSC_TEST' };
+sandbox.DateUtils = {
+  normalizeDate: v => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(v)) ? String(v) : null,
+  formatClinicDate: () => '2026-11-23',
+  addMinutes: (d, m) => new Date(d.getTime() + m * 60000),
+  clinicWeekRange: () => sandbox.Result.ok({ startDate: '2026-11-23', endDateExclusive: '2026-11-30' }),
+  formatDateDisplay: v => String(v)
+};
+sandbox.ConversationRepository = {
+  getPatientRescheduleSession: () => sandbox.Result.ok({
+    exists: !!session, session: session ? Object.assign({}, session) : null
+  }),
+  setPatientRescheduleSession: (p, phase, fields) => {
+    session = Object.assign({}, fields, { reschedule_phase: phase });
+    return sandbox.Result.ok({ data: null, session: session });
+  },
+  updatePatientRescheduleSession: (p, phase, patch) => {
+    session = Object.assign({}, session, patch, { reschedule_phase: phase });
+    return sandbox.Result.ok({ session: Object.assign({}, session) });
+  },
+  clearPatientRescheduleSession: (p, state) => {
+    cleared += 1;
+    session = null;
+    return sandbox.Result.ok({ cleared: true, state: state });
+  }
+};
+sandbox.SlotRepository = {
+  queryResult: predicate => sandbox.Result.ok([sourceSlot].filter(predicate)),
+  findByIdResult: id => sandbox.Result.ok(id === 'SOURCE' ? sourceSlot : (id === 'TARGET_1' ? targetSlot : null)),
+  isOperationallyAvailable: value => value === true,
+  atomicUpdate: (id, fn) => {
+    const fresh = Object.assign({}, targetSlot);
+    const result = fn(fresh);
+    if (result.ok) targetSlot = Object.assign({}, targetSlot, result.data);
+    return result;
+  }
+};
+sandbox.SlotSelection = {
+  findBookableCandidates: options => {
+    searched += 1;
+    return sandbox.Result.ok({
+      items: [Object.assign({}, targetSlot, { slot_id: 'TARGET_1' })],
+      offset: options.offset, limit: options.limit, total: 1, hasMore: false
+    });
+  }
+};
+sandbox.BusNumberCalculator = { fromSlot: () => sandbox.Result.ok({ busNumber: 7 }) };
+sandbox.CommandExecutor = { execute: (command, args, fn) => fn() };
+sandbox.BookingService = {
+  confirmReservedSlot: (p, id) => {
+    confirmed += 1;
+    targetSlot.status = 'CONFIRMED';
+    targetSlot.phone = phone;
+    targetSlot.calendar_event_id = 'EVENT_1';
+    return sandbox.Result.ok({ slotId: id, calendarEventId: 'EVENT_1' });
+  }
+};
+sandbox.PatientDisruptionService = {
+  _releaseOriginalReservation: (p, id) => {
+    released += 1;
+    sourceSlot.status = 'FREE';
+    sourceSlot.phone = '';
+    return sandbox.Result.ok({ released: true });
+  }
+};
+sandbox.ChangeService = { changeConfirmedAppointment: () => sandbox.Result.ok({ status: 'CHANGED' }) };
+
+vm.runInContext(source + '\\nthis.__service = PatientRescheduleService;', sandbox);
+const service = sandbox.__service;
+
+const started = service.begin(phone, 'RESERVED', 'WHATSAPP');
+assert.strictEqual(started.ok, true);
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_MENU');
+assert.strictEqual(session.reschedule_source_slot_id, 'SOURCE');
+
+const searchedReply = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'WHATSAPP' });
+assert.strictEqual(searchedReply.ok, true);
+assert.strictEqual(searched, 1);
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_BUS_SELECTION');
+assert.deepStrictEqual(JSON.parse(session.reschedule_candidate_ids), ['TARGET_1']);
+
+const stale = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:STALE', { channel: 'WHATSAPP' });
+assert.strictEqual(stale.ok, false);
+assert.strictEqual(stale.error.code, 'RESCHEDULE_STALE_SELECTION');
+
+const selected = service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:TARGET_1', { channel: 'WHATSAPP' });
+assert.strictEqual(selected.ok, true);
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_CONFIRMATION');
+
+const done = service.handleIncomingMessage(phone, 'RESCHEDULE_CONFIRM', { channel: 'WHATSAPP' });
+assert.strictEqual(done.ok, true);
+assert.strictEqual(confirmed, 1);
+assert.strictEqual(released, 1);
+assert.strictEqual(cleared, 1);
+assert.strictEqual(session, null);
+assert.strictEqual(targetSlot.status, 'CONFIRMED');
+assert.strictEqual(sourceSlot.status, 'FREE');
+
+console.log('PASS: patient rescheduling menu, candidate binding, stale action rejection, RESERVED replacement');
