@@ -60,7 +60,7 @@ const TelegramDirectIngress = {
         return this._json({ ok: false, error: 'UNSUPPORTED_HUB_VERSION' });
       }
 
-      var nowMs = Date.now();
+      var nowMs = Clock.now().getTime();
       var timestampMs = Number(payload.timestampMs);
       if (!isFinite(timestampMs) || Math.abs(nowMs - timestampMs) > this.MAX_AGE_MS) {
         this._log('TELEGRAM_DIRECT_POC_REJECTED', 'STALE_REQUEST');
