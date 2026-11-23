@@ -215,7 +215,7 @@ function createEngine() {
     ['ConversationRepository.js', 'ConversationRepository'], ['LogRepository.js', 'LogRepository'],
     ['Application/CommandExecutor.js', 'CommandExecutor'], ['BusNumberCalculator.js', 'BusNumberCalculator'],
     ['Slotselection.js', 'SlotSelection'], ['Changeservice.js', 'ChangeService'],
-    ['Application/BookingService.js', 'BookingService'], ['Core/Router.js', 'Router'],
+    ['Application/BookingService.js', 'BookingService'], ['Application/PatientRescheduleService.js', 'PatientRescheduleService'], ['Core/Router.js', 'Router'],
     ['ProcessedMessagesRepository.js', 'ProcessedMessagesRepository'], ['ProcessedMessagesService.js', 'ProcessedMessagesService'],
     ['Application/MessagingPolicyService.js', 'MessagingPolicyService'],
     ['Repositories/ChannelBindingRepository.js', 'ChannelBindingRepository'],
