@@ -291,14 +291,14 @@ testCase('GoogleSheets bounded TextFinder lookup reads only capped matching rows
 
 testCase('service caps full patient revalidation lookups and resumes at the next candidate', () => {
   const rows = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 22; i++) {
     rows.push({ _rowNumber: 2 + i, phone: '964700' + String(i + 1).padStart(6, '0'), state: 'BOOKED' });
   }
   const h = serviceHarness(rows, { truncated: true });
   const result = h.sandbox.ConfirmedAppointmentReconciliationService.run();
   assert.equal(result.ok, true);
-  assert.equal(h.state.reconciled.length, 5);
-  assert.equal(h.state.cursor, '7', 'sixth candidate remains the next cursor position');
+  assert.equal(h.state.reconciled.length, 20);
+  assert.equal(h.state.cursor, '22', '21st candidate remains the next cursor position');
 });
 
 for (const item of tests) {
