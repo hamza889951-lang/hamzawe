@@ -1,10 +1,10 @@
 /**
- * Storage boundary for bounded Scheduler reconciliation of expired
- * CONFIRMED appointments. All reads and the conditional Conversation write
- * occur under the existing script-wide lock; Availability remains untouched.
+ * Storage boundary for bounded Scheduler reconciliation of stale BOOKED
+ * conversations. Availability is re-read by patient phone under ScriptLock;
+ * historical rows are never changed.
  */
 const ConfirmedAppointmentReconciliationRepository = {
-  reconcileExpiredConfirmedPatient: function(phone, clinicToday) {
+  reconcileBookedConversation: function(phone, clinicToday) {
     if (!phone || typeof phone !== 'string' || !clinicToday) {
       return Result.fail('CONFIRMED_RECONCILIATION_INVALID_INPUT', 'Phone and clinic-local date are required');
     }
@@ -22,15 +22,22 @@ const ConfirmedAppointmentReconciliationRepository = {
           );
         }
 
+        var historicalConfirmedCount = 0;
         for (var i = 0; i < appointments.rows.length; i++) {
           var row = appointments.rows[i];
           if (row.status !== Config.VOCABULARY.STATUS.CONFIRMED) continue;
           var date = DateUtils.normalizeDate(row.date);
-          if (!date || date >= clinicToday) {
+          if (!date) {
+            return Result.ok({ reset: false, reason: 'UNKNOWN_DATE_CONFIRMED_APPOINTMENT' });
+          }
+          if (date >= clinicToday) {
             return Result.ok({ reset: false, reason: 'ACTIVE_CONFIRMED_APPOINTMENT' });
           }
+          historicalConfirmedCount++;
         }
 
+        // No current/future CONFIRMED row remains. Zero rows is valid here:
+        // the old appointment may already have been archived from Availability.
         var conversation = GoogleSheets.findRowByColumn(
           Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone
         );
@@ -57,7 +64,11 @@ const ConfirmedAppointmentReconciliationRepository = {
         if (!verified || verified.state !== Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN) {
           return Result.fail('CONFIRMED_RECONCILIATION_VERIFY_FAILED', 'Conversation reset could not be verified');
         }
-        return Result.ok({ reset: true });
+        return Result.ok({
+          reset: true,
+          historicalConfirmedCount: historicalConfirmedCount,
+          reason: historicalConfirmedCount > 0 ? 'ONLY_HISTORICAL_CONFIRMED' : 'NO_ACTIVE_CONFIRMED_ROWS'
+        });
       } catch (e) {
         return Result.fail('CONFIRMED_RECONCILIATION_FAILED', e.message || 'Storage reconciliation failed', e.stack);
       }
