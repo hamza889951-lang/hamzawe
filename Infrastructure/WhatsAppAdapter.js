@@ -131,9 +131,11 @@ const WhatsAppAdapter = {
         };
         var incomingButtonId = String(event.buttonPayload || '');
         canonicalMessage = buttonMap[incomingButtonId];
-        if (canonicalMessage === undefined &&
-            /^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(incomingButtonId)) {
-          canonicalMessage = incomingButtonId;
+        if (canonicalMessage === undefined) {
+          const dateAction = /^RESCHEDULE_SELECT_DATE:(\\d{4}-\\d{2}-\\d{2})$/.exec(incomingButtonId);
+          const slotAction = /^RESCHEDULE_SELECT_SLOT:([A-Za-z0-9_-]{1,100})$/.exec(incomingButtonId);
+          if (dateAction && dateAction[1]) canonicalMessage = incomingButtonId;
+          else if (slotAction && slotAction[1]) canonicalMessage = incomingButtonId;
         }
         if (canonicalMessage === undefined) return null;
       }
