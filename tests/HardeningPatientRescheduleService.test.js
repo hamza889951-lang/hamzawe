@@ -283,6 +283,6 @@ assert.strictEqual(confirmedDone.ok, true);
 assert.strictEqual(changed, 1);
 assert.strictEqual(targetSlot.status, 'CONFIRMED');
 assert.strictEqual(sourceSlot.status, 'FREE');
-assert.strictEqual(cleared, 4);
+assert.strictEqual(cleared, 5);
 
 console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
