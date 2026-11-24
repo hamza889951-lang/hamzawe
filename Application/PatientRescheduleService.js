@@ -466,25 +466,41 @@ const PatientRescheduleService = {
       return Result.fail('RESCHEDULE_TARGET_STALE', 'Selected appointment is no longer available');
     }
 
-    // Acquire the replacement before entering durable PROCESSING. A failed
-    // atomic reservation must leave the patient in CONFIRMATION, where Back
-    // and Cancel remain available and the original appointment is untouched.
-    // If the same patient already owns this RESERVED target, this is the
-    // idempotent recovery case where reservation succeeded but persisting the
-    // PROCESSING phase did not; continue with that exact target.
-    if (target.status === Config.VOCABULARY.STATUS.FREE) {
-      const reserve = this._reserveSelectedCandidate(phone, source, target.slot_id);
-      if (!reserve.ok) return reserve;
-    } else if (target.status !== Config.VOCABULARY.STATUS.RESERVED ||
-               target.phone !== phone) {
-      return Result.fail('RESCHEDULE_TARGET_STALE',
-        'Selected appointment was claimed before its reservation could be established');
-    }
-
+    // Enter PROCESSING before the atomic reservation so a concurrent Back
+    // or Cancel cannot clear the session in the reservation-to-phase window.
+    // If the reservation has no side effects, roll back to CONFIRMATION; the
+    // original appointment remains untouched and the patient can retry/back/cancel.
     const processing = ConversationRepository.updatePatientRescheduleSession(
       phone, 'RESCHEDULE_PROCESSING', {}
     );
     if (!processing.ok) return processing;
+
+    if (target.status === Config.VOCABULARY.STATUS.FREE) {
+      const reserve = this._reserveSelectedCandidate(phone, source, target.slot_id);
+      if (!reserve.ok) {
+        const restored = ConversationRepository.updatePatientRescheduleSession(
+          phone, 'RESCHEDULE_CONFIRMATION', {}
+        );
+        if (!restored.ok) {
+          return Result.fail('RESCHEDULE_RESERVATION_ROLLBACK_FAILED',
+            'Replacement reservation failed and the interaction phase could not be restored',
+            { reservationError: reserve.error, restoreError: restored.error });
+        }
+        return reserve;
+      }
+    } else if (target.status !== Config.VOCABULARY.STATUS.RESERVED ||
+               target.phone !== phone) {
+      const restored = ConversationRepository.updatePatientRescheduleSession(
+        phone, 'RESCHEDULE_CONFIRMATION', {}
+      );
+      if (!restored.ok) {
+        return Result.fail('RESCHEDULE_RESERVATION_ROLLBACK_FAILED',
+          'Replacement ownership check failed and the interaction phase could not be restored',
+          { restoreError: restored.error });
+      }
+      return Result.fail('RESCHEDULE_TARGET_STALE',
+        'Selected appointment was claimed before its reservation could be established');
+    }
 
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED) {
       const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
