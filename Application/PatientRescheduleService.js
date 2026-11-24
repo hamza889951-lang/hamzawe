@@ -335,10 +335,14 @@ const PatientRescheduleService = {
     });
     if (page > 0) rows.push({ id: 'RESCHEDULE_PREVIOUS_PAGE', title: 'السابق' });
     if ((page + 1) * limit < dates.length) rows.push({ id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' });
-    rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
-    rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
+    if (!(options && options.channel === 'TELEGRAM')) {
+      rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
+      rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
+    }
     return Result.ok({
-      reply: 'الأيام المتاحة — اختر اليوم المطلوب:',
+      reply: options && options.channel === 'TELEGRAM'
+        ? 'الأيام المتاحة — اختر اليوم. اكتب «رجوع» للعودة أو «إلغاء» لإيقاف العملية.'
+        : 'الأيام المتاحة — اختر اليوم المطلوب:',
       conversationState: 'RESCHEDULE_DATE_SELECTION',
       deliveryOptions: this._deliveryOptions(rows, options)
     });
@@ -742,8 +746,11 @@ const PatientRescheduleService = {
   },
 
   _menuReply: function(session, channel) {
+    const telegram = channel === 'TELEGRAM';
     return Result.ok({
-      reply: 'اختر طريقة البحث عن موعد بديل:',
+      reply: telegram
+        ? 'اختر طريقة البحث. للتاريخ المخصص اكتب «تاريخ مخصص» ثم أرسل التاريخ بصيغة YYYY-MM-DD. للرجوع اكتب «رجوع»، وللإلغاء اكتب «إلغاء».'
+        : 'اختر طريقة البحث عن موعد بديل:',
       conversationState: 'RESCHEDULE_MENU',
       deliveryOptions: this._menuOptions({ channel: channel })
     });
@@ -773,11 +780,15 @@ const PatientRescheduleService = {
     });
     if (page.offset > 0) rows.push({ id: 'RESCHEDULE_PREVIOUS_PAGE', title: 'السابق' });
     if (page.hasMore) rows.push({ id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' });
-    rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
-    rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
     const channel = options && options.channel;
+    if (channel !== 'TELEGRAM') {
+      rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
+      rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
+    }
     return Result.ok({
-      reply: 'المواعيد المتاحة — اختر التاريخ ورقم الباص:',
+      reply: channel === 'TELEGRAM'
+        ? 'المواعيد المتاحة — اختر التاريخ ورقم الباص. اكتب «رجوع» للعودة أو «إلغاء» لإيقاف العملية.'
+        : 'المواعيد المتاحة — اختر التاريخ ورقم الباص:',
       conversationState: 'RESCHEDULE_BUS_SELECTION',
       deliveryOptions: this._deliveryOptions(rows, options)
     });
