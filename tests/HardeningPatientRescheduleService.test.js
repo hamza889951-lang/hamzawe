@@ -137,6 +137,22 @@ vm.runInContext(stateMachineSource + '\n' + validatorsSource, sandbox);
 
 vm.runInContext(source + '\nthis.__service = PatientRescheduleService;', sandbox);
 const service = sandbox.__service;
+
+const telegramMenu = service._menuReply(session, 'TELEGRAM');
+assert.ok(telegramMenu.data.reply.indexOf('تاريخ مخصص') !== -1);
+assert.ok(telegramMenu.data.reply.indexOf('إلغاء') !== -1);
+assert.strictEqual(telegramMenu.data.deliveryOptions.interactiveButtons.length, 3);
+
+const telegramPage = service._candidateReply(session, {
+  items: [targetSlot], offset: 0, hasMore: true
+}, { channel: 'TELEGRAM' });
+assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons.length, 2);
+assert.deepStrictEqual(
+  telegramPage.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
+  ['RESCHEDULE_SELECT_SLOT:TARGET_1', 'RESCHEDULE_NEXT_PAGE']
+);
+assert.ok(telegramPage.data.reply.indexOf('رجوع') !== -1);
+assert.ok(telegramPage.data.reply.indexOf('إلغاء') !== -1);
 assert.strictEqual(service._parseIntent('تاريخ مخصص').intent, 'RESCHEDULE_CUSTOM_DATE');
 assert.strictEqual(service._parseIntent('إلغاء').intent, 'RESCHEDULE_CANCEL');
 assert.strictEqual(service._parseIntent('رجوع').intent, 'RESCHEDULE_BACK');
