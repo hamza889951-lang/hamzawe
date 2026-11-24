@@ -466,13 +466,25 @@ const PatientRescheduleService = {
       return Result.fail('RESCHEDULE_TARGET_STALE', 'Selected appointment is no longer available');
     }
 
+    // Acquire the replacement before entering durable PROCESSING. A failed
+    // atomic reservation must leave the patient in CONFIRMATION, where Back
+    // and Cancel remain available and the original appointment is untouched.
+    // If the same patient already owns this RESERVED target, this is the
+    // idempotent recovery case where reservation succeeded but persisting the
+    // PROCESSING phase did not; continue with that exact target.
+    if (target.status === Config.VOCABULARY.STATUS.FREE) {
+      const reserve = this._reserveSelectedCandidate(phone, source, target.slot_id);
+      if (!reserve.ok) return reserve;
+    } else if (target.status !== Config.VOCABULARY.STATUS.RESERVED ||
+               target.phone !== phone) {
+      return Result.fail('RESCHEDULE_TARGET_STALE',
+        'Selected appointment was claimed before its reservation could be established');
+    }
+
     const processing = ConversationRepository.updatePatientRescheduleSession(
       phone, 'RESCHEDULE_PROCESSING', {}
     );
     if (!processing.ok) return processing;
-
-    const reserve = this._reserveSelectedCandidate(phone, source, target.slot_id);
-    if (!reserve.ok) return reserve;
 
     if (session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED) {
       const confirmed = BookingService.confirmReservedSlot(phone, target.slot_id);
