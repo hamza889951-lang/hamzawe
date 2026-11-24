@@ -18,6 +18,7 @@ let confirmed = 0;
 let released = 0;
 let failReleaseOnce = false;
 let failReserveOnce = false;
+let stealTargetOnReserve = false;
 let cleared = 0;
 let changed = 0;
 
@@ -75,6 +76,12 @@ sandbox.SlotRepository = {
     if (failReserveOnce) {
       failReserveOnce = false;
       return sandbox.Result.fail('INJECTED_RESERVE_FAILURE', 'reservation did not mutate the slot');
+    }
+    if (stealTargetOnReserve) {
+      stealTargetOnReserve = false;
+      targetSlot = Object.assign({}, targetSlot, {
+        status: 'RESERVED', phone: '9647009999999'
+      });
     }
     const fresh = Object.assign({}, targetSlot);
     const result = fn(fresh);
@@ -205,11 +212,35 @@ const reserveRetryFirst = service.handleIncomingMessage(phone, 'RESCHEDULE_CONFI
 assert.strictEqual(reserveRetryFirst.ok, false);
 assert.strictEqual(targetSlot.status, 'FREE');
 assert.strictEqual(sourceSlot.status, 'RESERVED');
-assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_PROCESSING');
-const reserveRetryDone = service.handleIncomingMessage(phone, 'retry', { channel: 'WHATSAPP' });
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_CONFIRMATION',
+  'failed reservation must not strand the patient in PROCESSING');
+const reserveRetryDone = service.handleIncomingMessage(phone, 'RESCHEDULE_CONFIRM', { channel: 'WHATSAPP' });
 assert.strictEqual(reserveRetryDone.ok, true);
 assert.strictEqual(targetSlot.status, 'CONFIRMED');
 assert.strictEqual(sourceSlot.status, 'FREE');
+
+// Atomic reservation race: another patient claims the candidate after the
+// confirmation read but before the atomic state transition. The source stays
+// RESERVED and the session remains cancellable in CONFIRMATION, not PROCESSING.
+sourceSlot = { slot_id: 'SOURCE_RACE', phone: phone, status: 'RESERVED', patient_name: 'Patient' };
+targetSlot = { slot_id: 'TARGET_RACE', phone: '', status: 'FREE', is_available: true, date: '2026-11-26', sort_key: '20261126T120000' };
+const raceStart = service.begin(phone, 'RESERVED', 'WHATSAPP');
+assert.strictEqual(raceStart.ok, true);
+assert.strictEqual(service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'WHATSAPP' }).ok, true);
+assert.strictEqual(service.handleIncomingMessage(phone, 'RESCHEDULE_SELECT_SLOT:TARGET_RACE', { channel: 'WHATSAPP' }).ok, true);
+stealTargetOnReserve = true;
+const raceConfirm = service.handleIncomingMessage(phone, 'RESCHEDULE_CONFIRM', { channel: 'WHATSAPP' });
+assert.strictEqual(raceConfirm.ok, false);
+assert.strictEqual(targetSlot.status, 'RESERVED');
+assert.strictEqual(targetSlot.phone, '9647009999999', 'concurrent owner must not be overwritten');
+assert.strictEqual(sourceSlot.status, 'RESERVED', 'original appointment must remain intact');
+assert.strictEqual(session.reschedule_phase, 'RESCHEDULE_CONFIRMATION',
+  'failed atomic reservation must leave the session recoverable');
+const raceCancel = service.handleIncomingMessage(phone, 'RESCHEDULE_CANCEL', { channel: 'WHATSAPP' });
+assert.strictEqual(raceCancel.ok, true);
+assert.strictEqual(session, null, 'patient must be able to cancel after the race');
+assert.strictEqual(sourceSlot.status, 'RESERVED');
+console.log('PASS: atomic replacement race preserves original and keeps session cancellable');
 
 // A failed original-reservation release keeps PROCESSING durable. Even after
 // the browse-session expiry, the same replacement is resumed; no new slot is
