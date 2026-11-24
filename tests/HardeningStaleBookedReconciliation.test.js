@@ -27,6 +27,7 @@ let resetCount = 0;
 let bookingCalls = 0;
 let changeCalls = 0;
 let cancelCalls = 0;
+let rescheduleCalls = 0;
 let queryFailure = false;
 let resetWriteFailure = false;
 
@@ -76,6 +77,18 @@ sandbox.CancelService = {
   }
 };
 
+sandbox.PatientRescheduleService = {
+  begin: function(phone, sourceStatus, channel) {
+    rescheduleCalls += 1;
+    return sandbox.Result.ok({
+      reply: 'RESCHEDULE_DISPATCHED',
+      conversationState: 'RESCHEDULE_MENU',
+      sourceStatus: sourceStatus,
+      channel: channel
+    });
+  }
+};
+
 sandbox.BookingService = {
   handleIncomingMessage: function() {
     bookingCalls += 1;
@@ -93,6 +106,7 @@ function reset() {
   bookingCalls = 0;
   changeCalls = 0;
   cancelCalls = 0;
+  rescheduleCalls = 0;
   queryFailure = false;
   resetWriteFailure = false;
 }
@@ -122,11 +136,25 @@ test('SBR-1 — one current/future CONFIRMED appointment keeps BOOKED routing ac
   addConfirmed('ACTIVE');
   const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(result.data.reply, 'CHANGE_DISPATCHED');
-  assert.strictEqual(changeCalls, 1);
+  assert.strictEqual(result.data.reply, 'RESCHEDULE_DISPATCHED');
+  assert.strictEqual(result.data.sourceStatus, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
+  assert.strictEqual(rescheduleCalls, 1);
+  assert.strictEqual(changeCalls, 0);
   assert.strictEqual(cancelCalls, 0);
   assert.strictEqual(bookingCalls, 0);
   assert.strictEqual(resetCount, 0);
+});
+
+test('SBR-1B — WAITING_CONFIRMATION + 2 enters interactive RESERVED rescheduling', function() {
+  reset();
+  conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION;
+  const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.reply, 'RESCHEDULE_DISPATCHED');
+  assert.strictEqual(result.data.sourceStatus, sandbox.Config.VOCABULARY.STATUS.RESERVED);
+  assert.strictEqual(rescheduleCalls, 1);
+  assert.strictEqual(changeCalls, 0);
+  assert.strictEqual(bookingCalls, 0);
 });
 
 test('SBR-2 — COMPLETED appointment clears stale BOOKED without Change/Cancel/B6 dispatch', function() {
@@ -225,9 +253,11 @@ test('SBR-10 — CONFIRMED appointment dated today remains active for the whole 
   addConfirmed('TODAY_CONFIRMED', '2026/11/23');
   const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(result.data.reply, 'CHANGE_DISPATCHED');
+  assert.strictEqual(result.data.reply, 'RESCHEDULE_DISPATCHED');
+  assert.strictEqual(result.data.sourceStatus, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
   assert.strictEqual(resetCount, 0);
-  assert.strictEqual(changeCalls, 1);
+  assert.strictEqual(rescheduleCalls, 1);
+  assert.strictEqual(changeCalls, 0);
 });
 
 test('SBR-11 — invalid/missing date on CONFIRMED row is retained fail-safe', function() {
@@ -235,9 +265,11 @@ test('SBR-11 — invalid/missing date on CONFIRMED row is retained fail-safe', f
   addConfirmed('UNKNOWN_DATE_CONFIRMED', '');
   const result = sandbox.Router.dispatch({ phone: PHONE, message: '2' });
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(result.data.reply, 'CHANGE_DISPATCHED');
+  assert.strictEqual(result.data.reply, 'RESCHEDULE_DISPATCHED');
+  assert.strictEqual(result.data.sourceStatus, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
   assert.strictEqual(resetCount, 0);
-  assert.strictEqual(changeCalls, 1);
+  assert.strictEqual(rescheduleCalls, 1);
+  assert.strictEqual(changeCalls, 0);
 });
 
 tests.forEach(function(item) {

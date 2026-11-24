@@ -59,6 +59,13 @@ jobs:
           node --check Repositories/ConfirmedAppointmentReconciliationRepository.js
           node --check tests/HardeningConfirmedAppointmentReconciliation.test.js
           node --check tests/HardeningWebhookInteractiveList.test.js
+          node --check Application/PatientRescheduleService.js
+          node --check Core/Router.js
+          node --check Infrastructure/WhatsAppAdapter.js
+          node --check Infrastructure/TelegramAdapter.js
+          node --check Utils/DateUtils.js
+          node --check Utils/IdGenerator.js
+          node --check tests/HardeningPatientRescheduleService.test.js
 
       - name: Targeted Calendar verification test
         shell: bash
@@ -77,6 +84,12 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningPatientNameValidation.test.js
+
+      - name: Targeted Patient Rescheduling interactive test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningPatientRescheduleService.test.js
 
       - name: Targeted Stale BOOKED Reconciliation test
         shell: bash
@@ -111,6 +124,7 @@ jobs:
           node tests/HardeningMessagingPolicyInteractiveList.test.js
           node tests/HardeningWhatsAppCloudGatewayWorker.test.js
           node tests/HardeningWebhookInteractiveList.test.js
+          node tests/HardeningTelegramT4.test.js
 
       - name: Targeted Schedule Promotion Ledger repository schema test
         shell: bash

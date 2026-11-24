@@ -33,5 +33,9 @@ const IdGenerator = {
    */
   generateChannelBindingId() {
     return 'CBND_' + ULID.generate();
+  },
+  /** Patient rescheduling operation identity (opaque, not a lifecycle journal). */
+  generatePatientRescheduleOperationId() {
+    return 'RSC_' + ULID.generate();
   }
 };

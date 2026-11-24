@@ -232,6 +232,45 @@ submenuRows.forEach(function(row) {
   assert.strictEqual(parsed.message, row.id, 'Submenu row routing mismatch for ' + row.id);
 });
 
+// Patient rescheduling — provider-neutral intent IDs and dynamic slot IDs
+// must survive the exact Meta list transport round-trip.
+const rescheduleRows = [
+  { id: 'RESCHEDULE_NEAREST', title: 'أقرب المواعيد' },
+  { id: 'RESCHEDULE_THIS_WEEK', title: 'هذا الأسبوع' },
+  { id: 'RESCHEDULE_SELECT_DATE', title: 'تاريخ محدد' },
+  { id: 'RESCHEDULE_SELECT_DATE:2026-11-25', title: '2026-11-25' },
+  { id: 'RESCHEDULE_SELECT_SLOT:SLT_01HZXABCDEF123456789012345', title: '2026-11-25 — الباص 7' },
+  { id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' },
+  { id: 'RESCHEDULE_BACK', title: 'رجوع' },
+  { id: 'RESCHEDULE_CANCEL', title: 'إلغاء' }
+];
+sentBodies.length = 0;
+const rescheduleList = adapter.sendInteractiveList(
+  '9647001111111',
+  'اختر الموعد البديل',
+  { buttonTitle: 'المواعيد', sections: [{ title: 'تغيير الموعد', rows: rescheduleRows }] }
+);
+assert.strictEqual(rescheduleList.ok, true);
+rescheduleRows.forEach(function(row) {
+  const parsed = adapter.parseIncomingPayload({
+    postData: { contents: JSON.stringify({
+      gatewayVersion: 'v1',
+      gatewayTimestampMs: Date.now(),
+      event: {
+        channel: 'WHATSAPP', provider: 'META_CLOUD', eventType: 'MESSAGE',
+        wabaId: 'TEST', phoneNumberId: 'TEST',
+        messageId: 'wamid.RESCHEDULE.' + row.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 24),
+        phone: '9647001111111', timestampMs: Date.now(),
+        messageType: 'INTERACTIVE_LIST', text: row.title,
+        buttonPayload: row.id
+      },
+      signature: 'TEST'
+    }) }
+  });
+  assert.ok(parsed, 'Inbound rescheduling list parser rejected ' + row.id);
+  assert.strictEqual(parsed.message, row.id, 'Rescheduling intent mapping mismatch for ' + row.id);
+});
+
 const duplicateList = adapter.sendInteractiveList(
   '9647001111111',
   'اختبار',

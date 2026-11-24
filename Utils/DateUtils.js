@@ -161,6 +161,35 @@ const DateUtils = {
     return DateUtils._formatDateObject(dateValue);
   },
 
+  /**
+   * Returns the clinic-local Monday-based week range [start, end).
+   * weekOffset: 0 = current week, 1 = next week.
+   */
+  clinicWeekRange(now, weekOffset) {
+    const instant = now || Clock.now();
+    const offset = Number(weekOffset || 0);
+    if (!this._isDate(instant) || !Number.isInteger(offset) || offset < 0 || offset > 1) {
+      return Result.fail('INVALID_CLINIC_WEEK_RANGE', 'A valid instant and week offset 0 or 1 are required');
+    }
+    let weekday = null;
+    if (typeof Utilities !== 'undefined' && Utilities &&
+        typeof Utilities.formatDate === 'function') {
+      weekday = Number(Utilities.formatDate(instant, this.CLINIC_TIME_ZONE, 'u'));
+    } else {
+      const clinicInstant = new Date(instant.getTime() + 180 * 60000);
+      weekday = clinicInstant.getUTCDay() || 7;
+    }
+    if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) {
+      return Result.fail('INVALID_CLINIC_WEEK_RANGE', 'Could not determine clinic-local weekday');
+    }
+    const start = this.formatClinicDate(this.addMinutes(instant, (1 - weekday + offset * 7) * 1440));
+    const end = this.formatClinicDate(this.addMinutes(instant, (8 - weekday + offset * 7) * 1440));
+    if (!start || !end || start >= end) {
+      return Result.fail('INVALID_CLINIC_WEEK_RANGE', 'Could not derive clinic-local week boundaries');
+    }
+    return Result.ok({ startDate: start, endDateExclusive: end });
+  },
+
   /** Format an epoch millisecond value as clinic-local YYYY-MM-DD. */
   formatClinicDateFromEpoch(timestampMs) {
     if (timestampMs === null || timestampMs === undefined) return '';

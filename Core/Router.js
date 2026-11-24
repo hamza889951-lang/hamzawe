@@ -170,6 +170,32 @@ const Router = {
     // 5. التوجيه حسب جدول الحالات
     // ─────────────────────────────
 
+    // --- PATIENT-RESCHEDULING-INTERACTIVE-v1: persisted patient flow ---
+    // The Router performs routing only. The application boundary owns phase
+    // validation, expiry, intent parsing, candidate freshness and all writes.
+    // Doctor authorization has already returned above; these are patient-only
+    // states and must never fall through to ordinary booking handling.
+    var rescheduleStates = [
+      'RESCHEDULE_MENU',
+      'RESCHEDULE_DATE_SELECTION',
+      'RESCHEDULE_BUS_SELECTION',
+      'RESCHEDULE_CONFIRMATION',
+      'RESCHEDULE_PROCESSING'
+    ];
+    if (rescheduleStates.indexOf(currentState) !== -1) {
+      if (typeof PatientRescheduleService === 'undefined' ||
+          !PatientRescheduleService ||
+          typeof PatientRescheduleService.handleIncomingMessage !== 'function') {
+        return Result.fail(
+          'RESCHEDULE_SERVICE_UNAVAILABLE',
+          'Patient rescheduling session is active but its application boundary is unavailable'
+        );
+      }
+      return PatientRescheduleService.handleIncomingMessage(phone, message, {
+        channel: declaredChannel || 'WHATSAPP'
+      });
+    }
+
     // --- M4-F: WAITING_DISRUPTION_CONFIRMATION → PatientDisruptionService ---
     // Routing-only hand-off. The Router does not inspect expiry, does not
     // parse the response, does not mutate Slots/Calendar/B6, and does not
@@ -184,16 +210,27 @@ const Router = {
       // patient flow rather than throwing on the webhook entry point.
     }
 
-    // --- WAITING_CONFIRMATION + "2" → تغيير قبل التأكيد ---
+    // --- PATIENT-RESCHEDULING-INTERACTIVE-v1 entry ---
+    // Both appointment lifecycle states enter the same interactive flow;
+    // the application boundary receives only the authoritative source status.
     if (currentState === Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
         && normalizedMessage === '2') {
-      return ChangeService.changeReservation(phone);
+      if (typeof PatientRescheduleService === 'undefined' ||
+          typeof PatientRescheduleService.begin !== 'function') {
+        return Result.fail('RESCHEDULE_SERVICE_UNAVAILABLE',
+          'Patient rescheduling application boundary is unavailable');
+      }
+      return PatientRescheduleService.begin(phone, Config.VOCABULARY.STATUS.RESERVED, declaredChannel || 'WHATSAPP');
     }
 
-    // --- BOOKED + "2" → تغيير بعد التأكيد ---
     if (currentState === Config.VOCABULARY.CONVERSATION_STATE.BOOKED
         && normalizedMessage === '2') {
-      return ChangeService.changeConfirmedAppointment(phone);
+      if (typeof PatientRescheduleService === 'undefined' ||
+          typeof PatientRescheduleService.begin !== 'function') {
+        return Result.fail('RESCHEDULE_SERVICE_UNAVAILABLE',
+          'Patient rescheduling application boundary is unavailable');
+      }
+      return PatientRescheduleService.begin(phone, Config.VOCABULARY.STATUS.CONFIRMED, declaredChannel || 'WHATSAPP');
     }
 
     // --- BOOKED + "3" → إلغاء ---
