@@ -232,8 +232,16 @@ const TelegramAdapter = {
       if (!externalId || !fromId || externalId !== fromId) return null;
       var kind = String(update.kind || '');
       var messageId = String(update.messageId || '');
-      if (messageId.length > 80 || !/^tg_(?:cb_)?[0-9]+(?:_[0-9]+)?$/.test(messageId)) return null;
-      if (kind === 'callback' && messageId !== 'tg_cb_' + String(update.callbackId || '')) return null;
+      // Telegram callback_query.id is an opaque string, not a numeric message id.
+      // Keep the existing numeric format for ordinary messages, but accept a
+      // bounded Telegram-safe callback identifier and require an exact binding.
+      if (kind === 'callback') {
+        var callbackId = String(update.callbackId || '');
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(callbackId) ||
+            messageId !== 'tg_cb_' + callbackId || messageId.length > 80) return null;
+      } else if (!/^tg_[0-9]{1,20}_[0-9]{1,20}$/.test(messageId) || messageId.length > 80) {
+        return null;
+      }
       var messageType = 'TEXT';
       var message = '';
       var buttonPayload = null;
