@@ -43,6 +43,7 @@ const TelegramAdapter = {
   PROPERTY_KEYS: {
     ENABLED: 'TELEGRAM_ENABLED',
     GATEWAY_SECRET: 'TELEGRAM_GATEWAY_SECRET',
+    HUB_INGRESS_SECRET: 'TELEGRAM_HUB_INGRESS_SECRET',
     EXPECTED_BOT_ID: 'TELEGRAM_EXPECTED_BOT_ID',
     HUB_URL: 'TELEGRAM_HUB_URL',
     HUB_SEND_SECRET: 'TELEGRAM_HUB_SEND_SECRET',
@@ -130,6 +131,7 @@ const TelegramAdapter = {
   parseIncomingPayload: function(e) {
     try {
       var payload = JSON.parse(e.postData.contents || '');
+      if (payload && payload.signedPayload) return this._parseDirectHubPayload(payload);
       var envelope = payload && payload.event ? payload : null;
       if (!envelope) return null;
 
@@ -194,6 +196,86 @@ const TelegramAdapter = {
         buttonPayload: buttonPayload,
         contact: contact,
         timestampMs: timestampMs
+      };
+    } catch (err) {
+      return null;
+    }
+  },
+
+  /**
+   * Direct Telebot Creator Hub ingress. The signature covers the exact
+   * signedPayload string because Apps Script Web Apps do not expose request
+   * headers to doPost(e).
+   */
+  _parseDirectHubPayload: function(wrapper) {
+    try {
+      var raw = wrapper.signedPayload;
+      var signature = String(wrapper.signature || '');
+      if (typeof raw !== 'string' || raw.length > 16384 ||
+          !/^[a-f0-9]{64}$/i.test(signature)) return null;
+      var props = PropertiesService.getScriptProperties();
+      var secret = props.getProperty(this.PROPERTY_KEYS.HUB_INGRESS_SECRET);
+      if (!secret || !this._constantTimeEqual(this._hmacHex(raw, secret), signature.toLowerCase())) return null;
+      var payload = JSON.parse(raw);
+      if (!payload || payload.hubVersion !== 'v1') return null;
+      var timestampMs = Number(payload.timestampMs);
+      if (!isFinite(timestampMs) || timestampMs <= 0 ||
+          Math.abs(Clock.now().getTime() - timestampMs) > this.GATEWAY_MAX_AGE_MS) return null;
+      var expectedClinic = props.getProperty(this.PROPERTY_KEYS.CLINIC_SLUG);
+      var expectedBotId = props.getProperty(this.PROPERTY_KEYS.EXPECTED_BOT_ID);
+      if (!expectedClinic || String(payload.clinic || '') !== expectedClinic ||
+          !expectedBotId || String(payload.botId || '') !== expectedBotId) return null;
+      var update = payload.update;
+      if (!update || typeof update !== 'object') return null;
+      var externalId = this._numericString(update.chatId);
+      var fromId = this._numericString(update.fromId);
+      if (!externalId || !fromId || externalId !== fromId) return null;
+      var kind = String(update.kind || '');
+      var messageId = String(update.messageId || '');
+      // Telegram callback_query.id is an opaque string, not a numeric message id.
+      // Keep the existing numeric format for ordinary messages, but accept a
+      // bounded Telegram-safe callback identifier and require an exact binding.
+      if (kind === 'callback') {
+        var callbackId = String(update.callbackId || '');
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(callbackId) ||
+            messageId !== 'tg_cb_' + callbackId || messageId.length > 80) return null;
+      } else if (!/^tg_[0-9]{1,20}_[0-9]{1,20}$/.test(messageId) || messageId.length > 80) {
+        return null;
+      }
+      var messageType = 'TEXT';
+      var message = '';
+      var buttonPayload = null;
+      var contact = null;
+      if (kind === 'callback') {
+        buttonPayload = String(update.callbackData || '');
+        if (buttonPayload.indexOf(this.CALLBACK_PREFIX) === 0) buttonPayload = buttonPayload.slice(this.CALLBACK_PREFIX.length);
+        if (Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) {
+          message = this.PATIENT_BUTTON_MAP[buttonPayload];
+        } else if (/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(buttonPayload)) {
+          message = buttonPayload;
+        } else {
+          return null;
+        }
+        messageType = 'BUTTON';
+      } else if (kind === 'message') {
+        if (update.contact && typeof update.contact === 'object') {
+          messageType = 'CONTACT';
+          var userId = this._numericString(update.contact.userId);
+          contact = { phone: this.normalizeContactPhone(update.contact.phone), ownedBySender: userId !== '' && userId === fromId };
+        } else {
+          if (typeof update.text !== 'string' || update.text.length > this.MAX_TEXT_LENGTH) return null;
+          message = update.text;
+        }
+      } else {
+        return null;
+      }
+      var dateS = Number(update.dateS);
+      if (!isFinite(dateS) || dateS <= 0) return null;
+      return {
+        eventType: 'MESSAGE', channel: this.CHANNEL, provider: this.PROVIDER,
+        externalId: externalId, fromId: fromId, messageId: messageId,
+        messageType: messageType, message: message, buttonPayload: buttonPayload,
+        contact: contact, timestampMs: dateS * 1000
       };
     } catch (err) {
       return null;
