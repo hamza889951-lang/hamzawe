@@ -32,8 +32,11 @@ const TelegramWebhook = {
     var self = this;
     var direct = !!(e && e.parameter && e.parameter.transport === 'hub-direct');
     var output = function(value) {
-      return ContentService.createTextOutput(direct ? JSON.stringify(value) : (value.ok ? 'OK' : 'IGNORED'))
-        .setMimeType(direct ? ContentService.MimeType.JSON : ContentService.MimeType.TEXT);
+      var response = ContentService.createTextOutput(direct ? JSON.stringify(value) : (value.ok ? 'OK' : 'IGNORED'));
+      if (direct && ContentService.MimeType && ContentService.MimeType.JSON) {
+        response.setMimeType(ContentService.MimeType.JSON);
+      }
+      return response;
     };
     var ok = function() { return output({ ok: true, accepted: true }); };
     var reject = function(error) { return output({ ok: false, accepted: false, error: error }); };
