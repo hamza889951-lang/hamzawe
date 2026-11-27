@@ -31,20 +31,22 @@ const TelegramWebhook = {
   handle: function(e) {
     var self = this;
     var direct = !!(e && e.parameter && e.parameter.transport === 'hub-direct');
-    var output = function(value) {
-      var response = ContentService.createTextOutput(direct ? JSON.stringify(value) : (value.ok ? 'OK' : 'IGNORED'));
+    var output = function(value, legacyText) {
+      var response = ContentService.createTextOutput(direct ? JSON.stringify(value) : legacyText);
       if (direct && ContentService.MimeType && ContentService.MimeType.JSON) {
         response.setMimeType(ContentService.MimeType.JSON);
       }
       return response;
     };
-    var ok = function() { return output({ ok: true, accepted: true }); };
-    var reject = function(error) { return output({ ok: false, accepted: false, error: error }); };
+    var ok = function() { return output({ ok: true, accepted: true }, 'OK'); };
+    var reject = function(error, legacyText) {
+      return output({ ok: false, accepted: false, error: error }, legacyText || 'IGNORED');
+    };
 
     try {
       if (!TelegramAdapter.isEnabled()) {
         self._log('TELEGRAM_CHANNEL_DISABLED', '', true, 'END', null);
-        return reject('CHANNEL_DISABLED');
+        return direct ? reject('CHANNEL_DISABLED') : ok();
       }
 
       var parsed = TelegramAdapter.parseIncomingPayload(e);
@@ -102,7 +104,7 @@ const TelegramWebhook = {
       try {
         self._log('TELEGRAM_WEBHOOK_CRASH', '', false, 'END', err && err.message ? err.message : 'Unknown error');
       } catch (logErr) {}
-      return reject('PROCESSING_ERROR');
+      return reject('PROCESSING_ERROR', 'ERROR_LOGGED');
     }
   },
 
