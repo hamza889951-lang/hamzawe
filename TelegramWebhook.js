@@ -30,19 +30,25 @@ const TelegramWebhook = {
 
   handle: function(e) {
     var self = this;
-    var ok = function() { return ContentService.createTextOutput('OK'); };
+    var direct = !!(e && e.parameter && e.parameter.transport === 'hub-direct');
+    var output = function(value) {
+      return ContentService.createTextOutput(direct ? JSON.stringify(value) : (value.ok ? 'OK' : 'IGNORED'))
+        .setMimeType(direct ? ContentService.MimeType.JSON : ContentService.MimeType.TEXT);
+    };
+    var ok = function() { return output({ ok: true, accepted: true }); };
+    var reject = function(error) { return output({ ok: false, accepted: false, error: error }); };
 
     try {
       if (!TelegramAdapter.isEnabled()) {
         self._log('TELEGRAM_CHANNEL_DISABLED', '', true, 'END', null);
-        return ok();
+        return reject('CHANNEL_DISABLED');
       }
 
       var parsed = TelegramAdapter.parseIncomingPayload(e);
       if (!parsed) {
         // The raw body is deliberately NOT logged (phone numbers, patient text).
         self._log('TELEGRAM_PARSE_FAILED', '', false, 'END', 'INVALID_OR_UNVERIFIED_ENVELOPE');
-        return ContentService.createTextOutput('IGNORED');
+        return reject('INVALID_OR_UNVERIFIED_ENVELOPE');
       }
 
       var claim = ProcessedMessagesService.claim(parsed.messageId, '', parsed.message);
@@ -93,7 +99,7 @@ const TelegramWebhook = {
       try {
         self._log('TELEGRAM_WEBHOOK_CRASH', '', false, 'END', err && err.message ? err.message : 'Unknown error');
       } catch (logErr) {}
-      return ContentService.createTextOutput('ERROR_LOGGED');
+      return reject('PROCESSING_ERROR');
     }
   },
 
