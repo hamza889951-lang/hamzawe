@@ -208,6 +208,7 @@ const TelegramAdapter = {
       var kind = String(update.kind || '');
       var messageId = String(update.messageId || '');
       if (messageId.length > 80 || !/^tg_(?:cb_)?[0-9]+(?:_[0-9]+)?$/.test(messageId)) return null;
+      if (kind === 'callback' && messageId !== 'tg_cb_' + String(update.callbackId || '')) return null;
       var messageType = 'TEXT';
       var message = '';
       var buttonPayload = null;
