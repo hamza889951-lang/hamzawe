@@ -43,6 +43,7 @@ const TelegramAdapter = {
   PROPERTY_KEYS: {
     ENABLED: 'TELEGRAM_ENABLED',
     GATEWAY_SECRET: 'TELEGRAM_GATEWAY_SECRET',
+    HUB_INGRESS_SECRET: 'TELEGRAM_HUB_INGRESS_SECRET',
     EXPECTED_BOT_ID: 'TELEGRAM_EXPECTED_BOT_ID',
     HUB_URL: 'TELEGRAM_HUB_URL',
     HUB_SEND_SECRET: 'TELEGRAM_HUB_SEND_SECRET',
@@ -188,7 +189,7 @@ const TelegramAdapter = {
       if (typeof raw !== 'string' || raw.length > 16384 ||
           !/^[a-f0-9]{64}$/i.test(signature)) return null;
       var props = PropertiesService.getScriptProperties();
-      var secret = props.getProperty('TELEGRAM_HUB_INGRESS_SECRET');
+      var secret = props.getProperty(this.PROPERTY_KEYS.HUB_INGRESS_SECRET);
       if (!secret || !this._constantTimeEqual(this._hmacHex(raw, secret), signature.toLowerCase())) return null;
       var payload = JSON.parse(raw);
       if (!payload || payload.hubVersion !== 'v1') return null;
