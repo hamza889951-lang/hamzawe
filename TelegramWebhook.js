@@ -32,11 +32,12 @@ const TelegramWebhook = {
     var self = this;
     var direct = !!(e && e.parameter && e.parameter.transport === 'hub-direct');
     var output = function(value, legacyText) {
-      var response = ContentService.createTextOutput(direct ? JSON.stringify(value) : legacyText);
-      if (direct && ContentService.MimeType && ContentService.MimeType.JSON) {
-        response.setMimeType(ContentService.MimeType.JSON);
-      }
-      return response;
+      // ContentService always redirects its body to a one-time googleusercontent URL.
+      // The Telebot Creator HTTP client cannot reliably consume that POST redirect.
+      // For the direct Hub transport, return the JSON body through HtmlService so
+      // the initial Web App response can be consumed without a second request.
+      if (direct) return HtmlService.createHtmlOutput(JSON.stringify(value));
+      return ContentService.createTextOutput(legacyText);
     };
     var ok = function() { return output({ ok: true, accepted: true }, 'OK'); };
     var reject = function(error, legacyText) {
