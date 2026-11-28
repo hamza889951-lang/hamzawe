@@ -7,7 +7,7 @@ This runbook replaces the former Telebot Creator staging procedure. It applies o
 - Branch under review: `feat/telegram-native-bot-api`.
 - Clinic B Apps Script ID: `1b3b3rkf-tU06svp2uga4Fd7IcpRXEqpXoDvyqjt2iZXKRli9uABWUk7d`.
 - Bot username: `@Sdocclinbot`.
-- Expected Telegram Bot ID: `48877659`.
+- Expected Telegram Bot ID: `8962342427`.
 - Worker name: `hamzawe-telegram-gateway-staging`.
 - Confirm the deployed Worker hostname from Cloudflare; do not infer it from the Worker name.
 
@@ -17,12 +17,12 @@ Provision independent staging values. Never paste credentials into GitHub, sourc
 
 Cloudflare staging Worker secrets:
 
-- `TELEGRAM_BOT_TOKEN` — complete BotFather token; must have numeric prefix `48877659:`.
+- `TELEGRAM_BOT_TOKEN` — complete BotFather token; must have numeric prefix `8962342427:`.
 - `TELEGRAM_WEBHOOK_SECRET` — 1–256 characters from `A-Z a-z 0-9 _ -`.
 - `TELEGRAM_GATEWAY_SECRET` — random HMAC secret shared with Clinic B Script Properties.
 - `TELEGRAM_OUTBOUND_SECRET` — separate random HMAC secret shared with Clinic B Script Properties.
 - `HAMZAWE_WEBHOOK_URL` — Clinic B Apps Script Web App `/exec` URL.
-- `TELEGRAM_EXPECTED_BOT_ID` — `48877659`.
+- `TELEGRAM_EXPECTED_BOT_ID` — `8962342427`.
 
 Clinic B Script Properties:
 
@@ -30,7 +30,7 @@ Clinic B Script Properties:
 - `TELEGRAM_GATEWAY_SECRET` — same value as Worker.
 - `TELEGRAM_OUTBOUND_SECRET` — same value as Worker.
 - `TELEGRAM_OUTBOUND_URL=https://<actual-staging-worker-host>/send`.
-- `TELEGRAM_EXPECTED_BOT_ID=48877659`.
+- `TELEGRAM_EXPECTED_BOT_ID=8962342427`.
 
 The Apps Script manifest allowlist must contain the exact Worker origin. Confirm the hostname matches Cloudflare before clasp sync.
 
