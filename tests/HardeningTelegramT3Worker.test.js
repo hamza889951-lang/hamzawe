@@ -14,12 +14,12 @@ const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..');
 const ENV = {
-  TELEGRAM_BOT_TOKEN: '48877659:ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghi',
+  TELEGRAM_BOT_TOKEN: '8962342427:ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghi',
   TELEGRAM_WEBHOOK_SECRET: 'webhook_secret_123',
   TELEGRAM_GATEWAY_SECRET: 'gateway-secret',
   TELEGRAM_OUTBOUND_SECRET: 'outbound-secret',
   HAMZAWE_WEBHOOK_URL: 'https://script.google.com/macros/s/ABC123/exec',
-  TELEGRAM_EXPECTED_BOT_ID: '48877659'
+  TELEGRAM_EXPECTED_BOT_ID: '8962342427'
 };
 const CHAT = '1222367779';
 const PHONE = '+964 785-720-9784';
@@ -61,9 +61,9 @@ const originalFetch = globalThis.fetch;
 
 test('T3-C1 — required config and token format are validated without exposing values', async function() {
   assert.deepStrictEqual(worker.REQUIRED_KEYS.slice().sort(), Object.keys(ENV).sort());
-  assert.strictEqual(worker.validBotToken(ENV.TELEGRAM_BOT_TOKEN, '48877659'), true);
-  assert.strictEqual(worker.validBotToken('token-without-bot-id', '48877659'), false);
-  assert.strictEqual(worker.validBotToken('12345:abcdefghijklmnopqrstuvwxyz', '48877659'), false);
+  assert.strictEqual(worker.validBotToken(ENV.TELEGRAM_BOT_TOKEN, '8962342427'), true);
+  assert.strictEqual(worker.validBotToken('token-without-bot-id', '8962342427'), false);
+  assert.strictEqual(worker.validBotToken('12345:abcdefghijklmnopqrstuvwxyz', '8962342427'), false);
   const res = await worker.default.fetch(new Request('https://telegram-worker.example/healthz'), ENV);
   assert.strictEqual(res.status, 200);
   const body = await res.json();
