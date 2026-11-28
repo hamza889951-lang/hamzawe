@@ -61,7 +61,7 @@ Apps Script Script Properties for Clinic B:
 - `TELEGRAM_GATEWAY_SECRET` — same value as the staging Worker secret
 - `TELEGRAM_OUTBOUND_SECRET` — same value as the staging Worker secret
 - `TELEGRAM_OUTBOUND_URL` — `https://<staging-worker-host>/send`
-- `TELEGRAM_EXPECTED_BOT_ID=48877659`
+- `TELEGRAM_EXPECTED_BOT_ID=8962342427`
 
 The Apps Script manifest must allowlist the exact staging Worker origin for `UrlFetchApp`. Confirm that the configured origin matches the deployed Worker hostname before syncing the manifest.
 
