@@ -203,7 +203,7 @@ const TelegramAdapter = {
    *    لأزرار المريض فقط؛ أي معرّف خارج PATIENT_BUTTON_MAP (ومنه الطبيب)
    *    يُسقط زره ويبقى النص.
    *  - interactiveList وأي شكل آخر -> لا أزرار (النص يكفي).
-   * callback_data = '/hz ' + معرّف الزر، وهي الصيغة التي تشترطها المنصة وHub.
+   * callback_data = '/hz ' + معرّف الزر، وهي مساحة أسماء الأزرار المعتمدة داخل HAMZAWE.
    * @returns {Object|null}
    */
   buildReplyMarkup: function(deliveryOptions) {
