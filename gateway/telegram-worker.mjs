@@ -216,7 +216,7 @@ async function fetchAppsScript(url, envelope) {
     throw Object.assign(new Error('Apps Script forward failed'), { code: 'FORWARD_FAILED', status: response.status });
   }
   const answer = (await response.text()).trim();
-  if (answer !== 'OK' && answer !== 'IGNORED') {
+  if (answer !== 'OK' && answer !== 'IGNORED' && answer !== 'ERROR_LOGGED') {
     throw Object.assign(new Error('Apps Script returned an unexpected acknowledgement'), { code: 'INVALID_GAS_ACK' });
   }
   return { acknowledgement: answer };
@@ -263,7 +263,7 @@ async function handleTelegramWebhook(request, env, nowMs) {
       console.error(JSON.stringify({ event: 'TELEGRAM_CALLBACK_ACK_FAILURE', code: error.code || 'UNEXPECTED', status: error.status || null }));
     }
   }
-  return jsonResponse(200, { ok: true, accepted: true, appsScriptAck: forwarded.acknowledgement });
+  return jsonResponse(200, { ok: true, accepted: forwarded.acknowledgement === 'OK', appsScriptAck: forwarded.acknowledgement });
 }
 
 function validReplyMarkup(markup) {
