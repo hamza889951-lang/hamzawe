@@ -5,26 +5,26 @@
   "compatibility_date": "2026-09-19",
   "secrets": {
     "required": [
-      "HUB_TO_CLINIC_SECRET",
+      "TELEGRAM_BOT_TOKEN",
+      "TELEGRAM_WEBHOOK_SECRET",
       "TELEGRAM_GATEWAY_SECRET",
+      "TELEGRAM_OUTBOUND_SECRET",
       "HAMZAWE_WEBHOOK_URL",
-      "TELEGRAM_EXPECTED_BOT_ID",
-      "TELEGRAM_CLINIC_SLUG"
+      "TELEGRAM_EXPECTED_BOT_ID"
     ]
   },
   "env": {
     "staging": {
       "name": "hamzawe-telegram-gateway-staging",
-      "vars": {
-        "TELEGRAM_DRY_RUN": "false"
-      },
+      "vars": {},
       "secrets": {
         "required": [
-          "HUB_TO_CLINIC_SECRET",
+          "TELEGRAM_BOT_TOKEN",
+          "TELEGRAM_WEBHOOK_SECRET",
           "TELEGRAM_GATEWAY_SECRET",
+          "TELEGRAM_OUTBOUND_SECRET",
           "HAMZAWE_WEBHOOK_URL",
-          "TELEGRAM_EXPECTED_BOT_ID",
-          "TELEGRAM_CLINIC_SLUG"
+          "TELEGRAM_EXPECTED_BOT_ID"
         ]
       },
       "previews": {}
