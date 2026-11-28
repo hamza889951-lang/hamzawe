@@ -153,7 +153,7 @@ function normalizeTelegramUpdate(update, nowMs, env) {
     chatId = numericId(callback.message.chat.id);
     fromId = numericId(callback.from.id);
     if (!chatId || !fromId || chatId !== fromId) return { ok: false, code: 'INVALID_CHAT' };
-    if (typeof callback.id !== 'string' || !/^[\\x21-\\x7E]{1,128}$/.test(callback.id)) {
+    if (typeof callback.id !== 'string' || !/^[\x21-\x7E]{1,128}$/.test(callback.id)) {
       return { ok: false, code: 'INVALID_CALLBACK_ID' };
     }
     if (typeof callback.data !== 'string' || callback.data.length > 64 || callback.data.indexOf(CALLBACK_PREFIX) !== 0) {
@@ -360,16 +360,21 @@ export default {
     if (url.pathname === '/healthz') {
       const missing = requiredConfig(env);
       const tokenValid = validBotToken(env && env.TELEGRAM_BOT_TOKEN, env && env.TELEGRAM_EXPECTED_BOT_ID);
-      return jsonResponse(missing.length || !tokenValid ? 503 : 200, {
-        ok: missing.length === 0 && tokenValid,
+      const webhookSecretValid = validWebhookSecret(env && env.TELEGRAM_WEBHOOK_SECRET);
+      return jsonResponse(missing.length || !tokenValid || !webhookSecretValid ? 503 : 200, {
+        ok: missing.length === 0 && tokenValid && webhookSecretValid,
         missingCount: missing.length,
-        botTokenValid: tokenValid
+        botTokenValid: tokenValid,
+        webhookSecretValid: webhookSecretValid
       });
     }
     const missing = requiredConfig(env);
     if (missing.length) return jsonResponse(503, { ok: false, error: 'GATEWAY_NOT_CONFIGURED' });
     if (!validBotToken(env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_EXPECTED_BOT_ID)) {
       return jsonResponse(503, { ok: false, error: 'BOT_TOKEN_CONFIGURATION_INVALID' });
+    }
+    if (!validWebhookSecret(env.TELEGRAM_WEBHOOK_SECRET)) {
+      return jsonResponse(503, { ok: false, error: 'WEBHOOK_SECRET_CONFIGURATION_INVALID' });
     }
     try {
       if (url.pathname === '/telegram/webhook') return await handleTelegramWebhook(request, env, Date.now());
