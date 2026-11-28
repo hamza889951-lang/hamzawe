@@ -30,36 +30,24 @@ const TelegramWebhook = {
 
   handle: function(e) {
     var self = this;
-    var direct = !!(e && e.parameter && e.parameter.transport === 'hub-direct');
-    var output = function(value, legacyText) {
-      // ContentService always redirects to a one-time googleusercontent URL.
-      // Telebot Creator's HTTP client cannot reliably preserve/follow that POST
-      // redirect, so direct Hub ingress returns a small, fixed HTML envelope.
-      // The Hub extracts only this <pre> payload and validates the exact JSON.
-      if (direct) {
-        return HtmlService.createHtmlOutput(
-          '<!doctype html><html><body><pre id="hub-response">' +
-          JSON.stringify(value) + '</pre></body></html>'
-        );
-      }
-      return ContentService.createTextOutput(legacyText);
+    var output = function(value) {
+      // Worker follows the ContentService redirect to script.googleusercontent.com.
+      return ContentService.createTextOutput(value);
     };
-    var ok = function() { return output({ ok: true, accepted: true }, 'OK'); };
-    var reject = function(error, legacyText) {
-      return output({ ok: false, accepted: false, error: error }, legacyText || 'IGNORED');
-    };
+    var ok = function() { return output('OK'); };
+    var reject = function() { return output('IGNORED'); };
 
     try {
       if (!TelegramAdapter.isEnabled()) {
         self._log('TELEGRAM_CHANNEL_DISABLED', '', true, 'END', null);
-        return direct ? reject('CHANNEL_DISABLED') : ok();
+        return ok();
       }
 
       var parsed = TelegramAdapter.parseIncomingPayload(e);
       if (!parsed) {
         // The raw body is deliberately NOT logged (phone numbers, patient text).
         self._log('TELEGRAM_PARSE_FAILED', '', false, 'END', 'INVALID_OR_UNVERIFIED_ENVELOPE');
-        return reject('INVALID_OR_UNVERIFIED_ENVELOPE');
+        return reject();
       }
 
       var claim = ProcessedMessagesService.claim(parsed.messageId, '', parsed.message);
@@ -110,7 +98,7 @@ const TelegramWebhook = {
       try {
         self._log('TELEGRAM_WEBHOOK_CRASH', '', false, 'END', err && err.message ? err.message : 'Unknown error');
       } catch (logErr) {}
-      return reject('PROCESSING_ERROR', 'ERROR_LOGGED');
+      return output('ERROR_LOGGED');
     }
   },
 
