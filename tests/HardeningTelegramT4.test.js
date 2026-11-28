@@ -223,6 +223,7 @@ function createEnv(options) {
   sandbox.SpreadsheetApp = env.sheet.app;
   sandbox.UrlFetchApp = { fetch: function(url, opts) { return env.hub.fetch(url, opts); } };
   sandbox.ContentService = { createTextOutput: function(v) { return { value: v }; } };
+  sandbox.HtmlService = { createHtmlOutput: function(v) { return { html: v }; } };
   sandbox.Utilities = {
     Charset: { UTF_8: 'UTF-8' },
     computeHmacSha256Signature: function(data, key) {
@@ -351,16 +352,16 @@ function test(name, fn) { tests.push({ name: name, fn: fn }); }
 // D — dispatch and gates
 // ─────────────────────────────────────────────────────────────
 
-test('T4-D0 — direct Hub ingress returns raw JSON through ContentService, not an HtmlService wrapper', function() {
+test('T4-D0 — direct Hub ingress returns the fixed HTML envelope required to avoid ContentService POST redirects', function() {
   const env = createEnv();
   const response = env.sandbox.doPost({
     parameter: { channel: 'telegram', transport: 'hub-direct' },
     postData: { contents: JSON.stringify({ signedPayload: '{}', signature: 'invalid' }) }
   });
-  assert.strictEqual(typeof response.value, 'string');
-  assert.deepStrictEqual(JSON.parse(response.value), {
-    ok: false, accepted: false, error: 'INVALID_OR_UNVERIFIED_ENVELOPE'
-  });
+  assert.strictEqual(typeof response.html, 'string');
+  assert.ok(response.html.indexOf('<pre id="hub-response">') !== -1);
+  assert.ok(response.html.indexOf('{"ok":false,"accepted":false,"error":"INVALID_OR_UNVERIFIED_ENVELOPE"}') !== -1);
+  assert.strictEqual(response.html.indexOf('googleusercontent'), -1);
 });
 
 
