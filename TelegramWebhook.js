@@ -12,13 +12,13 @@
  *   ولا Router ولا إرسال.
  * - لا يمر أي حدث تيليغرام بمحوّل واتساب، ولا يُسجَّل جسم أي طلب خام في اللوج
  *   (فقد يحمل هاتفًا ونص مريض). صفوف اللوج تحمل رمز الخطأ فقط.
- * - claim بمفتاح معرّف الرسالة (msg_tg_...) قبل أي أثر، فلا تُعالَج رسالة مرتين.
+ * - claim بمفتاح update_id المطبع إلى tg_<update_id> قبل أي أثر، فلا يعاد تنفيذ التحديث.
  * - عنوان غير مربوط لا يصل إلى Router ولا ينشئ Conversation (ChannelIdentityService).
  * - Router يستقبل (phone, message, channel='TELEGRAM')، فبوابة الطبيب لا تعمل
  *   على هذه القناة (T1/C2)، والمحادثة واحدة لكل هاتف.
  * - لا يستدعي recordInboundMessage أبدًا: last_inbound_at_ms يخص نافذة
  *   واتساب (24 ساعة) ولا نافذة في تيليغرام (T1/C3).
- * - رد واحد على الأكثر لكل حدث وارد، مفتاحه requestId مشتق من معرّف الرسالة.
+ * - رد واحد على الأكثر لكل حدث وارد، مفتاحه requestId مشتق من معرّف التحديث.
  * - فشل الإرسال يُسجَّل ولا يغيّر حالة الحجز؛ ونجاح استلام الحدث لا يعني نجاح الرد.
  * - doPost الحالي يعيد OK حتى عند فشل Router؛ هذا السلوك موروث ومتطابق هنا.
  *
@@ -108,7 +108,7 @@ const TelegramWebhook = {
       // The adapter message is a strict, sanitized diagnostic token (status/phase only).
       // Do not log response bodies, exception messages, URLs, headers, or request payloads.
       var diagnostic = sent.error && typeof sent.error.message === 'string' &&
-        /^(?:FETCH_EXCEPTION_[A-Za-z][A-Za-z0-9_]{0,39}_ATTEMPT_[12]|HTTP_STATUS_[1-5][0-9]{2}(?:_ATTEMPT_[12])?|HTTP_200_RESPONSE_NOT_JSON|HUB_REJECTED_[a-z][a-z0-9_]{0,39})$/.test(sent.error.message)
+        /^(?:FETCH_EXCEPTION_[A-Za-z][A-Za-z0-9_]{0,39}_ATTEMPT_1|HTTP_STATUS_[1-5][0-9]{2}|HTTP_200_RESPONSE_NOT_JSON|WORKER_REJECTED_[A-Z][A-Z0-9_]{0,39})$/.test(sent.error.message)
         ? sent.error.message
         : 'NO_SAFE_DIAGNOSTIC';
       this._log('TELEGRAM_SEND_FAILED', phone, false, 'END',
