@@ -4,30 +4,16 @@
  * ═══════════════════════════════════════
  * Telegram gateway contract — حدود النقل لقناة Telegram.
  *
- * الصادر (T4): يرسل عبر Hub فقط (طلب موقّع إلى /hub_send)، لا يتصل بـ Telegram
- * API مباشرة ولا يحمل توكن البوت. كل طلب يحمل requestId يمنع Hub تكرار الإرسال
- * عند إعادة المحاولة، ومحاولة واحدة إضافية فقط عند فشل النقل أو HTTP >= 500.
+ * الصادر: يرسل طلبًا موقّعًا إلى Cloudflare Telegram Worker؛ لا يحتفظ Apps Script
+ * بتوكن البوت ولا يتصل بـ Telegram Bot API مباشرة.
  *
  * يضمن:
- * - التحقق من envelope الوارد من Worker العيادة: الإصدار، وعمر الحدث،
- *   وتوقيع HMAC-SHA256 على JSON.stringify(event) بسر مستقل
- *   (TELEGRAM_GATEWAY_SECRET)، ومطابقة botId مع TELEGRAM_EXPECTED_BOT_ID.
- *   يتبع نفس نمط WhatsAppAdapter دون مشاركة أي سر أو كود معه (عزل القنوات).
- * - تطبيع الحدث إلى شكل موحد دون أي تفسير للهوية: لا يُنتج `phone` لحدث
- *   عادي، لأن الهوية (رقم الهاتف) تُحسم في ChannelIdentityService.
- * - تنظيف رقم جهة الاتصال إلى أرقام فقط (8 إلى 15 خانة).
- * - إعادة التحقق من ملكية الرقم: ownedBySender لا تكون true إلا إذا كان
- *   contact.userId رقميًا ويساوي fromId.
- * - ترجمة أزرار المريض فقط إلى الأوامر الموحدة. أي معرّف آخر (ومنه كل
- *   معرّفات الطبيب) يُرفض: Fail-closed.
- * - الحدث يُقبل من محادثة خاصة فقط (externalId === fromId، أرقام موجبة).
- * - إرجاع null عند أي خلل (لا استثناءات).
+ * - التحقق من Envelope الوارد الموقّع من Worker.
+ * - تطبيع الحدث والتحقق من هوية المحادثة الخاصة.
+ * - التحقق من ملكية جهة الاتصال وأزرار المريض فقط.
+ * - الإرسال إلى Worker عبر TELEGRAM_OUTBOUND_URL وسر مستقل.
  *
- * لا يضمن / لا يفعل:
- * - لا اتصال بـ Telegram API (التوكن عند Hub فقط). UrlFetchApp يُستخدم لـ Hub وحده.
- * - لا ربط للهوية ولا قراءة لأي ورقة.
- * - لا يعتمد على Telegram update_id (غير موجود في رسائل المنصة الفعلية)؛
- *   معرّف الرسالة يأتي جاهزًا من Worker بصيغة tg_<chat>_<msg> أو tg_cb_<id>.
+ * لا يملك منطق الهوية أو الحجز أو تخزين المحادثات.
  */
 const TelegramAdapter = {
   CHANNEL: 'TELEGRAM',
@@ -43,15 +29,11 @@ const TelegramAdapter = {
   PROPERTY_KEYS: {
     ENABLED: 'TELEGRAM_ENABLED',
     GATEWAY_SECRET: 'TELEGRAM_GATEWAY_SECRET',
-    HUB_INGRESS_SECRET: 'TELEGRAM_HUB_INGRESS_SECRET',
     EXPECTED_BOT_ID: 'TELEGRAM_EXPECTED_BOT_ID',
-    HUB_URL: 'TELEGRAM_HUB_URL',
-    HUB_SEND_SECRET: 'TELEGRAM_HUB_SEND_SECRET',
-    CLINIC_SLUG: 'TELEGRAM_CLINIC_SLUG'
+    OUTBOUND_URL: 'TELEGRAM_OUTBOUND_URL',
+    OUTBOUND_SECRET: 'TELEGRAM_OUTBOUND_SECRET'
   },
 
-  HUB_VERSION: 'v1',
-  HUB_SEND_ATTEMPTS: 2,
   MAX_REPLY_LENGTH: 4096,
   MAX_INLINE_BUTTONS: 3,
   MAX_BUTTON_TEXT: 40,
@@ -131,7 +113,6 @@ const TelegramAdapter = {
   parseIncomingPayload: function(e) {
     try {
       var payload = JSON.parse(e.postData.contents || '');
-      if (payload && payload.signedPayload) return this._parseDirectHubPayload(payload);
       var envelope = payload && payload.event ? payload : null;
       if (!envelope) return null;
 
@@ -203,86 +184,6 @@ const TelegramAdapter = {
   },
 
   /**
-   * Direct Telebot Creator Hub ingress. The signature covers the exact
-   * signedPayload string because Apps Script Web Apps do not expose request
-   * headers to doPost(e).
-   */
-  _parseDirectHubPayload: function(wrapper) {
-    try {
-      var raw = wrapper.signedPayload;
-      var signature = String(wrapper.signature || '');
-      if (typeof raw !== 'string' || raw.length > 16384 ||
-          !/^[a-f0-9]{64}$/i.test(signature)) return null;
-      var props = PropertiesService.getScriptProperties();
-      var secret = props.getProperty(this.PROPERTY_KEYS.HUB_INGRESS_SECRET);
-      if (!secret || !this._constantTimeEqual(this._hmacHex(raw, secret), signature.toLowerCase())) return null;
-      var payload = JSON.parse(raw);
-      if (!payload || payload.hubVersion !== 'v1') return null;
-      var timestampMs = Number(payload.timestampMs);
-      if (!isFinite(timestampMs) || timestampMs <= 0 ||
-          Math.abs(Clock.now().getTime() - timestampMs) > this.GATEWAY_MAX_AGE_MS) return null;
-      var expectedClinic = props.getProperty(this.PROPERTY_KEYS.CLINIC_SLUG);
-      var expectedBotId = props.getProperty(this.PROPERTY_KEYS.EXPECTED_BOT_ID);
-      if (!expectedClinic || String(payload.clinic || '') !== expectedClinic ||
-          !expectedBotId || String(payload.botId || '') !== expectedBotId) return null;
-      var update = payload.update;
-      if (!update || typeof update !== 'object') return null;
-      var externalId = this._numericString(update.chatId);
-      var fromId = this._numericString(update.fromId);
-      if (!externalId || !fromId || externalId !== fromId) return null;
-      var kind = String(update.kind || '');
-      var messageId = String(update.messageId || '');
-      // Telegram callback_query.id is an opaque string, not a numeric message id.
-      // Keep the existing numeric format for ordinary messages, but accept a
-      // bounded Telegram-safe callback identifier and require an exact binding.
-      if (kind === 'callback') {
-        var callbackId = String(update.callbackId || '');
-        if (!/^[A-Za-z0-9_-]{1,64}$/.test(callbackId) ||
-            messageId !== 'tg_cb_' + callbackId || messageId.length > 80) return null;
-      } else if (!/^tg_[0-9]{1,20}_[0-9]{1,20}$/.test(messageId) || messageId.length > 80) {
-        return null;
-      }
-      var messageType = 'TEXT';
-      var message = '';
-      var buttonPayload = null;
-      var contact = null;
-      if (kind === 'callback') {
-        buttonPayload = String(update.callbackData || '');
-        if (buttonPayload.indexOf(this.CALLBACK_PREFIX) === 0) buttonPayload = buttonPayload.slice(this.CALLBACK_PREFIX.length);
-        if (Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) {
-          message = this.PATIENT_BUTTON_MAP[buttonPayload];
-        } else if (/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(buttonPayload)) {
-          message = buttonPayload;
-        } else {
-          return null;
-        }
-        messageType = 'BUTTON';
-      } else if (kind === 'message') {
-        if (update.contact && typeof update.contact === 'object') {
-          messageType = 'CONTACT';
-          var userId = this._numericString(update.contact.userId);
-          contact = { phone: this.normalizeContactPhone(update.contact.phone), ownedBySender: userId !== '' && userId === fromId };
-        } else {
-          if (typeof update.text !== 'string' || update.text.length > this.MAX_TEXT_LENGTH) return null;
-          message = update.text;
-        }
-      } else {
-        return null;
-      }
-      var dateS = Number(update.dateS);
-      if (!isFinite(dateS) || dateS <= 0) return null;
-      return {
-        eventType: 'MESSAGE', channel: this.CHANNEL, provider: this.PROVIDER,
-        externalId: externalId, fromId: fromId, messageId: messageId,
-        messageType: messageType, message: message, buttonPayload: buttonPayload,
-        contact: contact, timestampMs: dateS * 1000
-      };
-    } catch (err) {
-      return null;
-    }
-  },
-
-  /**
    * أرقام فقط. لا يُفترض أن Telegram يرسل الرقم بصيغة محددة، فتُزال كل
    * الأحرف غير الرقمية (+ والمسافات والشرطات والأقواس) ثم يُتحقق من الطول.
    * @param {*} raw
@@ -302,7 +203,7 @@ const TelegramAdapter = {
    *    لأزرار المريض فقط؛ أي معرّف خارج PATIENT_BUTTON_MAP (ومنه الطبيب)
    *    يُسقط زره ويبقى النص.
    *  - interactiveList وأي شكل آخر -> لا أزرار (النص يكفي).
-   * callback_data = '/hz ' + معرّف الزر، وهي الصيغة التي تشترطها المنصة وHub.
+   * callback_data = '/hz ' + معرّف الزر، وهي مساحة أسماء الأزرار المعتمدة داخل HAMZAWE.
    * @returns {Object|null}
    */
   buildReplyMarkup: function(deliveryOptions) {
@@ -356,31 +257,23 @@ const TelegramAdapter = {
   },
 
   /**
-   * يرسل رسالة إلى محادثة تيليغرام عبر Hub.
-   * @param {string} chatId عنوان المحادثة (أرقام)
-   * @param {string} text
-   * @param {Object|null} replyMarkup من buildReplyMarkup
-   * @param {string} requestId مفتاح عدم التكرار لدى Hub (<= 80)
-   * @returns {Result} ok({ duplicate, telegramMessageId }) | fail(code)
-   *   TELEGRAM_NOT_CONFIGURED | INVALID_ARGUMENT | TELEGRAM_HUB_UNREACHABLE |
-   *   TELEGRAM_HUB_BAD_RESPONSE | TELEGRAM_BOT_BLOCKED | TELEGRAM_HUB_REJECTED
+   * يرسل رسالة إلى Cloudflare Telegram Worker؛ Worker وحده يملك Bot Token.
+   * لا توجد إعادة محاولة تلقائية لأن timeout بعد قبول Telegram للرسالة
+   * قد يجعل إعادة الإرسال تنتج رسالة مكررة.
    */
   sendMessage: function(chatId, text, replyMarkup, requestId) {
     if (!this._numericString(chatId) || typeof text !== 'string' || text === '' ||
-        typeof requestId !== 'string' || requestId === '' || requestId.length > 80) {
+        typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(requestId)) {
       return Result.fail('INVALID_ARGUMENT', 'A numeric chatId, non-empty text and a requestId are required');
     }
 
     var props = PropertiesService.getScriptProperties();
-    var hubUrl = props.getProperty(this.PROPERTY_KEYS.HUB_URL);
-    var secret = props.getProperty(this.PROPERTY_KEYS.HUB_SEND_SECRET);
-    var clinic = props.getProperty(this.PROPERTY_KEYS.CLINIC_SLUG);
-    if (!hubUrl || !secret || !clinic) {
-      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Hub send configuration is incomplete');
+    var workerUrl = props.getProperty(this.PROPERTY_KEYS.OUTBOUND_URL);
+    var secret = props.getProperty(this.PROPERTY_KEYS.OUTBOUND_SECRET);
+    if (!workerUrl || !secret) {
+      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Telegram Worker outbound configuration is incomplete');
     }
 
-    // Add a short usage hint only when this message actually carries a keyboard.
-    // Keep it inside the existing message so buttons and their text stay atomic.
     var hasButtons = !!(replyMarkup && (
       (Array.isArray(replyMarkup.inline_keyboard) && replyMarkup.inline_keyboard.length > 0) ||
       (Array.isArray(replyMarkup.keyboard) && replyMarkup.keyboard.length > 0)
@@ -392,9 +285,7 @@ const TelegramAdapter = {
     }
 
     var payload = {
-      hubVersion: this.HUB_VERSION,
       timestampMs: Clock.now().getTime(),
-      clinic: clinic,
       requestId: requestId,
       op: 'sendMessage',
       chatId: String(chatId),
@@ -402,73 +293,47 @@ const TelegramAdapter = {
     };
     if (replyMarkup) payload.replyMarkup = replyMarkup;
 
-    // One body, one signature, one requestId for every attempt: the Hub
-    // records the requestId only after a successful send, so a retry can
-    // never produce a second message.
     var body = JSON.stringify(payload);
     var signature = this._hmacHex(body, secret);
+    var response;
+    try {
+      response = UrlFetchApp.fetch(workerUrl, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: body,
+        headers: { 'X-Hamzawe-Signature': signature },
+        muteHttpExceptions: true,
+        followRedirects: false
+      });
+    } catch (e) {
+      var exceptionName = e && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.name)
+        ? e.name : 'UnknownError';
+      return Result.fail('TELEGRAM_WORKER_UNREACHABLE', 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_1');
+    }
 
-    var lastFailure = null;
-    for (var attempt = 0; attempt < this.HUB_SEND_ATTEMPTS; attempt++) {
-      var response;
-      try {
-        response = UrlFetchApp.fetch(hubUrl, {
-          method: 'post',
-          contentType: 'application/json',
-          payload: body,
-          headers: { 'X-Hub-Signature': signature },
-          muteHttpExceptions: true
-        });
-      } catch (e) {
-        // Safe diagnostic only: never persist exception.message (it may contain URL or request data).
-        var exceptionName = e && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.name)
-          ? e.name
-          : 'UnknownError';
-        lastFailure = {
-          code: 'TELEGRAM_HUB_UNREACHABLE',
-          message: 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_' + (attempt + 1)
-        };
-        continue;
-      }
-
-      var status = response.getResponseCode();
-      if (status >= 500) {
-        lastFailure = {
-          code: 'TELEGRAM_HUB_UNREACHABLE',
-          message: 'HTTP_STATUS_' + status + '_ATTEMPT_' + (attempt + 1)
-        };
-        continue;
-      }
-      if (status !== 200) {
-        return Result.fail('TELEGRAM_HUB_UNREACHABLE', 'HTTP_STATUS_' + status);
-      }
-
-      var parsed;
-      try {
-        parsed = JSON.parse(response.getContentText());
-      } catch (e) {
-        return Result.fail('TELEGRAM_HUB_BAD_RESPONSE', 'HTTP_200_RESPONSE_NOT_JSON');
-      }
-
-      // The platform wraps the command's answer: { ok, result: { ok, ... } }.
-      var answer = parsed && parsed.ok === true ? parsed.result : null;
-      if (answer && answer.ok === true) {
-        return Result.ok({
-          duplicate: answer.duplicate === true,
-          telegramMessageId: answer.telegramMessageId === undefined ? null : answer.telegramMessageId
-        });
-      }
-
-      var rawHubError = answer && typeof answer.error === 'string' ? answer.error : 'unknown';
-      // Keep only a short machine-readable code; never log the response body.
-      var hubError = /^[a-z][a-z0-9_]{0,39}$/.test(rawHubError) ? rawHubError : 'unclassified';
+    var status = response.getResponseCode();
+    var parsed;
+    try { parsed = JSON.parse(response.getContentText()); }
+    catch (e) {
       return Result.fail(
-        hubError === 'bot_blocked' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_HUB_REJECTED',
-        'HUB_REJECTED_' + hubError
+        status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_BAD_RESPONSE',
+        status === 200 ? 'HTTP_200_RESPONSE_NOT_JSON' : 'HTTP_STATUS_' + status
       );
     }
 
-    return Result.fail(lastFailure.code, lastFailure.message);
+    if (status === 200 && parsed && parsed.ok === true) {
+      return Result.ok({
+        duplicate: false,
+        telegramMessageId: parsed.telegramMessageId === undefined ? null : parsed.telegramMessageId
+      });
+    }
+    var rawError = parsed && typeof parsed.error === 'string' ? parsed.error : 'unknown';
+    var safeError = /^[A-Z][A-Z0-9_]{0,39}$/.test(rawError) ? rawError : 'UNCLASSIFIED';
+    return Result.fail(
+      safeError === 'TELEGRAM_BOT_BLOCKED' ? 'TELEGRAM_BOT_BLOCKED' :
+        (status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_REJECTED'),
+      'WORKER_REJECTED_' + safeError
+    );
   },
 
   _hmacHex: function(data, secret) {

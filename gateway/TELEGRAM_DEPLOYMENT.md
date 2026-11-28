@@ -1,102 +1,109 @@
-# HAMZAWE Telegram Gateway — Cloudflare Workers Deployment
+# HAMZAWE Telegram Gateway — Native Bot API Deployment
 
-Telegram gateway contract, batch T3. This Worker is separate from the WhatsApp Worker: its own entry (`gateway/telegram-worker.mjs`), its own config (`wrangler.telegram.jsonc`), its own secrets. Deploying it does not touch the WhatsApp Worker, the Apps Script code, or any existing secret.
+The Telegram Worker is an isolated Cloudflare Worker. It owns the Telegram Bot API token and handles both inbound webhook delivery and outbound message delivery. It does not use Telebot Creator.
 
 ## 1. Request flow
 
 ```
-Telegram -> Hub (@Sdocclinbot on Telebot Creator; owns the bot token)
-         -> POST https://<worker>/hub   (X-Hub-Signature: HMAC-SHA256 hex, raw body)
-         -> this Worker: verify, normalize, sign a gateway envelope
-         -> Apps Script doPost?channel=telegram   (wired in batch T4)
+Inbound:
+Telegram Bot API
+  -> POST /telegram/webhook
+  -> verify X-Telegram-Bot-Api-Secret-Token
+  -> normalize message/contact/callback_query
+  -> HMAC-signed envelope
+  -> Apps Script doPost?channel=telegram
+
+Outbound:
+Apps Script TelegramAdapter
+  -> POST /send (X-Hamzawe-Signature)
+  -> Cloudflare Worker
+  -> Telegram Bot API sendMessage
 ```
 
-The Worker never talks to Telegram and never holds the bot token. Replies travel the other way (Apps Script -> Hub), also in batch T4.
+The Worker is separate from the WhatsApp Worker. Do not change `wrangler.jsonc` or `gateway/cloudflare-worker.mjs` for this deployment.
 
-## 2. Secrets
+## 2. Required Worker secrets
 
-Three independent random values. Generate each with `openssl rand -hex 32`. Never reuse one value for two purposes and never commit any of them.
+Provision these independently on the target Worker and on its `staging` environment. Cloudflare environment secrets are not inherited.
 
-| Value | Name where it is set | Set it in |
-|---|---|---|
-| A. Worker -> Apps Script envelope | `TELEGRAM_GATEWAY_SECRET` | Worker secret **and** Apps Script Script Property |
-| B. Hub -> Worker request | `HUB_TO_CLINIC_SECRET` | Worker secret **and** the Hub (`to_clinic_secret` in the `~` command) |
-| C. Apps Script -> Hub send request (T4) | `from_clinic_secret` | The Hub (`~` command) **and** Apps Script Script Property `TELEGRAM_HUB_SEND_SECRET` (T4) |
+| Secret | Stored in | Also stored in Apps Script | Purpose |
+|---|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | Cloudflare Worker only | No | BotFather token used for Telegram API |
+| `TELEGRAM_WEBHOOK_SECRET` | Cloudflare Worker and Telegram webhook registration | No | Validates Telegram inbound requests |
+| `TELEGRAM_GATEWAY_SECRET` | Cloudflare Worker | Script Properties | Signs inbound event envelope |
+| `TELEGRAM_OUTBOUND_SECRET` | Cloudflare Worker | Script Properties | Authenticates Apps Script outbound requests |
+| `HAMZAWE_WEBHOOK_URL` | Cloudflare Worker | No | Clinic Apps Script Web App `/exec` URL |
+| `TELEGRAM_EXPECTED_BOT_ID` | Cloudflare Worker | Script Properties | Must equal the numeric id prefix in the Bot API token |
 
-Other Worker secrets:
+Never commit token or secret values. Do not put them in `vars`, Wrangler config, GitHub Actions logs, or source files.
 
-- `HAMZAWE_WEBHOOK_URL` — the same Apps Script Web App URL ending in `/exec` that the WhatsApp Worker uses.
-- `TELEGRAM_EXPECTED_BOT_ID` — the numeric bot id (the Hub bot is `48877659`).
-- `TELEGRAM_CLINIC_SLUG` — this clinic's slug in the Hub (for example `clinic1`). A request for any other clinic is refused with 403.
+## 3. Staging Worker
 
-## 3. Deploy the non-staging Telegram Worker
-
-The base configuration deploys the non-staging Telegram Worker:
-
-- Worker name: `hamzawe-telegram-gateway`.
-- Deploy command: `npx wrangler deploy -c wrangler.telegram.jsonc`.
-- Add the five required values from section 2 as Worker Secrets.
-
-Do not use this command for staging. The default `npx wrangler deploy` selects `wrangler.jsonc`, which is the WhatsApp Worker.
-
-## 4. Deploy the isolated staging Worker
-
-The same config defines a named `staging` environment with:
-
-- Worker name: `hamzawe-telegram-gateway-staging`.
-- `TELEGRAM_DRY_RUN = "true"` by default.
-- Its own Cloudflare Worker resource and independently provisioned secrets.
-
-Deploy staging explicitly:
-
-```bash
-npx wrangler deploy -c wrangler.telegram.jsonc --env staging
-```
-
-Provision the five required secrets separately on the staging Worker. Do not copy production secret values. Use staging-only Hub secrets, a staging Apps Script URL, a staging bot identity if available, and `TELEGRAM_CLINIC_SLUG=staging`.
-
-Before deployment, confirm the selected Git branch and commit SHA are the reviewed PR head. A staging deployment must never use the production Worker name or production credentials.
-
-## 5. Cloudflare Git-connected staging project
-
-For the dedicated Cloudflare project `hamzawe-telegram-gateway-staging`, track branch `feat/telegram-channel-integration`, keep the repository root as `/`, and use this deploy command:
+- Worker name: `hamzawe-telegram-gateway-staging`
+- Config: `wrangler.telegram.jsonc`
+- Deploy only the named staging environment:
 
 ```bash
 npx wrangler deploy --config wrangler.telegram.jsonc --env staging
 ```
 
-Do not configure this project to track `main`, and do not use the default `wrangler.jsonc` (that file belongs to the WhatsApp Worker). Keep Preview Builds disabled for this isolated staging deployment; the intended deployment is the named `staging` environment above.
+Set the six required secrets on the staging Worker before deployment. The staging Worker must point to the Clinic B Apps Script Web App URL, not production.
 
-## 6. Verify
+Expected Worker URL (verify the actual hostname in Cloudflare before configuring Apps Script or Telegram):
 
-Open `https://<worker>/healthz`. Expected body: `{"ok":true,"dryRun":false}`. A `503` means a required secret is missing (the body never says which).
+```
+https://hamzawe-telegram-gateway-staging.<account-subdomain>.workers.dev
+```
 
-## 7. Staging without Apps Script (dry run)
+Apps Script Script Properties for Clinic B:
 
-Before the Apps Script side is wired (batch T4), check the Hub <-> Worker leg alone:
+- `TELEGRAM_ENABLED=true`
+- `TELEGRAM_GATEWAY_SECRET` — same value as the staging Worker secret
+- `TELEGRAM_OUTBOUND_SECRET` — same value as the staging Worker secret
+- `TELEGRAM_OUTBOUND_URL` — `https://<staging-worker-host>/send`
+- `TELEGRAM_EXPECTED_BOT_ID=8962342427`
 
-1. Set the Worker variable `TELEGRAM_DRY_RUN` to `true`. `/healthz` now reports `"dryRun":true`.
-2. In the Hub `~` command set, for the clinic: `worker_url` = `https://<worker>/hub`, `to_clinic_secret` = value B, `from_clinic_secret` = value C.
-3. Send any text to the bot. The Hub forwards it; the Worker verifies and normalizes it and answers `200` without forwarding. The bot stays silent (nothing replies yet) and the Hub records a success marker (`hub_last_ok`).
-4. Remove `TELEGRAM_DRY_RUN` only when batch T4 is deployed.
+The Apps Script manifest must allowlist the exact staging Worker origin for `UrlFetchApp`. Confirm that the configured origin matches the deployed Worker hostname before syncing the manifest.
 
-**Do not leave the Hub route configured with dry run off before T4 is deployed.** Until then the Apps Script web app has no Telegram handler, so a forwarded event would be treated as an unparsable WhatsApp payload.
+## 4. Register the Telegram webhook
 
-## 8. Failure codes the Worker returns to the Hub
+Only after the Worker is deployed, all secrets are provisioned, and `/healthz` returns 200, register the webhook using Bot API `setWebhook`.
 
-| Status | Error | Meaning |
-|---|---|---|
-| 401 | `INVALID_HUB_SIGNATURE` | missing, malformed, or wrong signature (secret B mismatch) |
-| 401 | `STALE_HUB_REQUEST` | request older or newer than 5 minutes (clock or replay) |
-| 403 | `CLINIC_MISMATCH` | the Hub sent another clinic's slug |
-| 400 | `UNSUPPORTED_HUB_VERSION`, `INVALID_JSON`, `INVALID_UPDATE`, `INVALID_CHAT`, `INVALID_MESSAGE_ID`, `INVALID_TEXT`, `INVALID_CONTACT`, `INVALID_KIND` | malformed update |
-| 413 | `BODY_TOO_LARGE` | body over 64 KB |
-| 503 | `GATEWAY_NOT_CONFIGURED` | a required secret is missing |
-| 502 | `GATEWAY_FAILURE` | Apps Script did not accept the forwarded envelope |
-| 200 | `forwarded: false` | a callback not meant for the clinic, or a dry-run request |
+- URL: `https://<staging-worker-host>/telegram/webhook`
+- `secret_token`: the same value as `TELEGRAM_WEBHOOK_SECRET`
+- Allowed updates: `message`, `callback_query`
+- Keep `drop_pending_updates=false` during initial cutover unless an explicit queue-drain decision is made.
 
-The Hub treats anything other than 200 as a failure and tells the user the service is unreachable.
+Telegram supports a single active webhook URL per bot. Registering this URL replaces the previous webhook destination. Record the previous destination and a rollback procedure before cutover.
 
-## 9. Logs
+## 5. Health and smoke tests
 
-The Worker logs only a failure class (`TELEGRAM_GATEWAY_FAILURE` with a code and status) and a configuration-missing count. It never logs message text, phone numbers, chat ids or secrets.
+`GET /healthz` must return HTTP 200 with `ok=true`. The response exposes only configuration status, never secret values.
+
+Before enabling live traffic, verify:
+
+1. A valid Bot API token is configured and its numeric prefix equals `TELEGRAM_EXPECTED_BOT_ID`.
+2. The webhook secret matches the value registered through `setWebhook`.
+3. A private `message` update is forwarded to Clinic B Apps Script.
+4. A patient inline-keyboard `callback_query` is normalized and forwarded.
+5. A shared contact preserves `phone_number` and sender ownership metadata.
+6. Apps Script replies return through `/send` and arrive from the same bot.
+7. Duplicate `update_id` values are stopped by the existing `ProcessedMessagesService`.
+8. WhatsApp behavior is unchanged.
+
+## 6. Redirect handling
+
+Apps Script `ContentService` may return a redirect to `script.googleusercontent.com`. The Worker deliberately uses `redirect: "manual"`, validates that redirect host, then performs a GET to the one-time content URL. It does not re-POST the update after the redirect.
+
+The Worker accepts only the known Apps Script acknowledgements `OK`, `IGNORED`, or `ERROR_LOGGED`; an arbitrary HTTP 200 or HTML response is not treated as successful forwarding.
+
+## 7. Rollback
+
+Before cutover, record the prior webhook destination and ensure the previous integration can be restored. If the native Worker fails:
+
+1. Restore the previous webhook destination using the bot's authorized owner account.
+2. Restore the prior integration's required configuration without deleting its secrets first.
+3. Confirm one inbound message and one outbound reply.
+4. Preserve all bookings already committed by HAMZAWE; do not replay updates blindly.
+
+Do not remove legacy credentials or integration files until Clinic B has passed the complete live acceptance suite and rollback is no longer required.

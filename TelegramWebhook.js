@@ -12,13 +12,13 @@
  *   ولا Router ولا إرسال.
  * - لا يمر أي حدث تيليغرام بمحوّل واتساب، ولا يُسجَّل جسم أي طلب خام في اللوج
  *   (فقد يحمل هاتفًا ونص مريض). صفوف اللوج تحمل رمز الخطأ فقط.
- * - claim بمفتاح معرّف الرسالة (msg_tg_...) قبل أي أثر، فلا تُعالَج رسالة مرتين.
+ * - claim بمفتاح update_id المطبع إلى tg_<update_id> قبل أي أثر، فلا يعاد تنفيذ التحديث.
  * - عنوان غير مربوط لا يصل إلى Router ولا ينشئ Conversation (ChannelIdentityService).
  * - Router يستقبل (phone, message, channel='TELEGRAM')، فبوابة الطبيب لا تعمل
  *   على هذه القناة (T1/C2)، والمحادثة واحدة لكل هاتف.
  * - لا يستدعي recordInboundMessage أبدًا: last_inbound_at_ms يخص نافذة
  *   واتساب (24 ساعة) ولا نافذة في تيليغرام (T1/C3).
- * - رد واحد على الأكثر لكل حدث وارد، مفتاحه requestId مشتق من معرّف الرسالة.
+ * - رد واحد على الأكثر لكل حدث وارد، مفتاحه requestId مشتق من معرّف التحديث.
  * - فشل الإرسال يُسجَّل ولا يغيّر حالة الحجز؛ ونجاح استلام الحدث لا يعني نجاح الرد.
  * - doPost الحالي يعيد OK حتى عند فشل Router؛ هذا السلوك موروث ومتطابق هنا.
  *
@@ -30,36 +30,24 @@ const TelegramWebhook = {
 
   handle: function(e) {
     var self = this;
-    var direct = !!(e && e.parameter && e.parameter.transport === 'hub-direct');
-    var output = function(value, legacyText) {
-      // ContentService always redirects to a one-time googleusercontent URL.
-      // Telebot Creator's HTTP client cannot reliably preserve/follow that POST
-      // redirect, so direct Hub ingress returns a small, fixed HTML envelope.
-      // The Hub extracts only this <pre> payload and validates the exact JSON.
-      if (direct) {
-        return HtmlService.createHtmlOutput(
-          '<!doctype html><html><body><pre id="hub-response">' +
-          JSON.stringify(value) + '</pre></body></html>'
-        );
-      }
-      return ContentService.createTextOutput(legacyText);
+    var output = function(value) {
+      // Worker follows the ContentService redirect to script.googleusercontent.com.
+      return ContentService.createTextOutput(value);
     };
-    var ok = function() { return output({ ok: true, accepted: true }, 'OK'); };
-    var reject = function(error, legacyText) {
-      return output({ ok: false, accepted: false, error: error }, legacyText || 'IGNORED');
-    };
+    var ok = function() { return output('OK'); };
+    var reject = function() { return output('IGNORED'); };
 
     try {
       if (!TelegramAdapter.isEnabled()) {
         self._log('TELEGRAM_CHANNEL_DISABLED', '', true, 'END', null);
-        return direct ? reject('CHANNEL_DISABLED') : ok();
+        return ok();
       }
 
       var parsed = TelegramAdapter.parseIncomingPayload(e);
       if (!parsed) {
         // The raw body is deliberately NOT logged (phone numbers, patient text).
         self._log('TELEGRAM_PARSE_FAILED', '', false, 'END', 'INVALID_OR_UNVERIFIED_ENVELOPE');
-        return reject('INVALID_OR_UNVERIFIED_ENVELOPE');
+        return reject();
       }
 
       var claim = ProcessedMessagesService.claim(parsed.messageId, '', parsed.message);
@@ -110,7 +98,7 @@ const TelegramWebhook = {
       try {
         self._log('TELEGRAM_WEBHOOK_CRASH', '', false, 'END', err && err.message ? err.message : 'Unknown error');
       } catch (logErr) {}
-      return reject('PROCESSING_ERROR', 'ERROR_LOGGED');
+      return output('ERROR_LOGGED');
     }
   },
 
@@ -120,7 +108,7 @@ const TelegramWebhook = {
       // The adapter message is a strict, sanitized diagnostic token (status/phase only).
       // Do not log response bodies, exception messages, URLs, headers, or request payloads.
       var diagnostic = sent.error && typeof sent.error.message === 'string' &&
-        /^(?:FETCH_EXCEPTION_[A-Za-z][A-Za-z0-9_]{0,39}_ATTEMPT_[12]|HTTP_STATUS_[1-5][0-9]{2}(?:_ATTEMPT_[12])?|HTTP_200_RESPONSE_NOT_JSON|HUB_REJECTED_[a-z][a-z0-9_]{0,39})$/.test(sent.error.message)
+        /^(?:FETCH_EXCEPTION_[A-Za-z][A-Za-z0-9_]{0,39}_ATTEMPT_1|HTTP_STATUS_[1-5][0-9]{2}|HTTP_200_RESPONSE_NOT_JSON|WORKER_REJECTED_[A-Z][A-Z0-9_]{0,39})$/.test(sent.error.message)
         ? sent.error.message
         : 'NO_SAFE_DIAGNOSTIC';
       this._log('TELEGRAM_SEND_FAILED', phone, false, 'END',

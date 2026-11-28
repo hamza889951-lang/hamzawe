@@ -9,14 +9,14 @@
  *
  *   WhatsApp  : doPost(parser stub) -> claim -> Router -> MessagingPolicyService
  *   Telegram  : doPost(?channel=telegram) -> TelegramWebhook -> identity -> Router
- *               -> MessagingPolicyService -> Hub (contract double)
+ *               -> MessagingPolicyService -> Worker (contract double)
  *
  *   P — parity: the same human script yields the same engine transcript and the
  *       same Sheets/Calendar state on both channels ("no second booking logic").
  *   C — competition: two patients, one slot; expiry; late confirmation.
  *   D — duplicates: re-delivery and repeated presses never double-book.
  *   X — cross-channel: one phone, one conversation, two channels.
- *   F — failures: Hub, Calendar, Sheets; parity and safety under the same faults.
+ *   F — failures: Worker, Calendar, Sheets; parity and safety under the same faults.
  *   V — privacy: one chat can never act on another phone's booking.
  *
  * Out of scope here by design (still needs a real staging run, see T5 runbook):
@@ -32,9 +32,9 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 
 const GATEWAY_SECRET = 'tg-gateway-secret';
-const HUB_SECRET = 'hub-from-clinic-secret';
-const HUB_URL = 'https://api.telebotcreator.com/new-webhook?data=HUBTOKENVALUE';
-const BOT_ID = '48877659';
+const OUTBOUND_SECRET = 'worker-outbound-secret';
+const WORKER_URL = 'https://telegram-worker.example/send';
+const BOT_ID = '8962342427';
 const CLINIC = 'clinic1';
 const START_ISO = '2026-09-05T10:00:00.000Z';
 const START_MS = Date.parse(START_ISO);
@@ -68,37 +68,45 @@ function formatInTimeZone(date, timeZone, fmt) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// Hub contract double (same rules as the tested Hub /hub_send command)
+// Native Telegram Worker transport contract double
 // ═══════════════════════════════════════════════════════════════
 
-function createHub(env) {
-  const hub = { mode: 'ok', sent: [], calls: [], ring: [], owned: [CHAT_1, CHAT_2] };
-  function resp(status, text) { return { getResponseCode: function() { return status; }, getContentText: function() { return text; } }; }
-  function answer(result) { return resp(200, JSON.stringify({ ok: true, result: result })); }
+function createWorker(env) {
+  const worker = { mode: 'ok', sent: [], calls: [], owned: [CHAT_1, CHAT_2] };
+  function resp(status, text) {
+    return { getResponseCode: function() { return status; }, getContentText: function() { return text; } };
+  }
   function markupOk(m) {
     if (m === undefined || m === null) return true;
     const allowed = ['inline_keyboard', 'keyboard', 'remove_keyboard', 'resize_keyboard', 'one_time_keyboard'];
-    for (const k of Object.keys(m)) if (allowed.indexOf(k) === -1) return false;
+    if (Object.keys(m).some(function(k) { return allowed.indexOf(k) === -1; })) return false;
     for (const row of (m.inline_keyboard || [])) for (const b of row) {
       const cd = String(b.callback_data || '');
       if (cd.indexOf('/hz ') !== 0 || cd.length > 64 || b.url) return false;
     }
+    for (const row of (m.keyboard || [])) for (const b of row) {
+      if (typeof b.text !== 'string' || (b.request_contact !== undefined && b.request_contact !== true)) return false;
+    }
     return true;
   }
-  hub.fetch = function(url, options) {
-    hub.calls.push({ url: url, body: options.payload });
-    if (hub.mode === 'down') throw new Error('network down');
+  worker.fetch = function(url, options) {
+    worker.calls.push({ url: url, body: options.payload, options: options });
+    if (worker.mode === 'down') throw new Error('network down');
     const body = JSON.parse(options.payload);
-    if (options.headers['X-Hub-Signature'] !== hmacHex(options.payload, HUB_SECRET)) return answer({ ok: false, error: 'bad_signature' });
-    if (hub.owned.indexOf(body.chatId) === -1) return answer({ ok: false, error: 'chat_not_owned' });
-    if (!markupOk(body.replyMarkup)) return answer({ ok: false, error: 'bad_markup' });
-    const key = body.clinic + ':' + body.requestId;
-    if (hub.ring.indexOf(key) !== -1) return answer({ ok: true, duplicate: true, telegramMessageId: null });
-    hub.ring.push(key);
-    hub.sent.push({ chatId: body.chatId, text: body.text, markup: body.replyMarkup, requestId: body.requestId });
-    return answer({ ok: true, duplicate: false, telegramMessageId: 1000 + hub.sent.length });
+    if (url !== WORKER_URL) return resp(404, JSON.stringify({ ok: false, error: 'NOT_FOUND' }));
+    if (!options.headers || options.headers['X-Hamzawe-Signature'] !== hmacHex(options.payload, OUTBOUND_SECRET)) {
+      return resp(401, JSON.stringify({ ok: false, error: 'INVALID_OUTBOUND_SIGNATURE' }));
+    }
+    if (worker.owned.indexOf(body.chatId) === -1) return resp(502, JSON.stringify({ ok: false, error: 'TELEGRAM_API_REJECTED' }));
+    if (body.op !== 'sendMessage' || !body.text || !body.requestId || body.requestId.length > 80 || !markupOk(body.replyMarkup)) {
+      return resp(400, JSON.stringify({ ok: false, error: 'INVALID_OUTBOUND_REQUEST' }));
+    }
+    if (worker.mode === 'blocked') return resp(502, JSON.stringify({ ok: false, error: 'TELEGRAM_BOT_BLOCKED' }));
+    if (worker.mode === 'send_failed') return resp(502, JSON.stringify({ ok: false, error: 'TELEGRAM_API_REJECTED' }));
+    worker.sent.push({ chatId: body.chatId, text: body.text, markup: body.replyMarkup, requestId: body.requestId });
+    return resp(200, JSON.stringify({ ok: true, telegramMessageId: 1000 + worker.sent.length }));
   };
-  return hub;
+  return worker;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -118,9 +126,8 @@ function createEngine() {
       TELEGRAM_ENABLED: 'true',
       TELEGRAM_GATEWAY_SECRET: GATEWAY_SECRET,
       TELEGRAM_EXPECTED_BOT_ID: BOT_ID,
-      TELEGRAM_HUB_URL: HUB_URL,
-      TELEGRAM_HUB_SEND_SECRET: HUB_SECRET,
-      TELEGRAM_CLINIC_SLUG: CLINIC
+      TELEGRAM_OUTBOUND_URL: WORKER_URL,
+      TELEGRAM_OUTBOUND_SECRET: OUTBOUND_SECRET,
     },
     sheets: Object.create(null),
     calendarEvents: [],
@@ -134,7 +141,7 @@ function createEngine() {
     wa: { text: [], buttons: [], templates: [], lists: [] },
     seq: 1000
   };
-  env.hub = createHub(env);
+  env.worker = createWorker(env);
 
   const sandbox = vm.createContext({ console: console, Intl: Intl });
   env.sandbox = sandbox;
@@ -158,7 +165,7 @@ function createEngine() {
     waitLock: function() { if (env.lockHeld) throw new Error('LOCK_ALREADY_HELD'); env.lockHeld = true; },
     releaseLock: function() { env.lockHeld = false; }
   }; } };
-  sandbox.UrlFetchApp = { fetch: function(url, opts) { return env.hub.fetch(url, opts); } };
+  sandbox.UrlFetchApp = { fetch: function(url, opts) { return env.worker.fetch(url, opts); } };
   sandbox.ContentService = { createTextOutput: function(v) { return { value: v }; } };
 
   function sheet(name) {
@@ -400,21 +407,21 @@ test('T5-P1 — a complete booking is the SAME on both channels: engine transcri
 test('T5-P2 — what the Telegram patient SEES: one reply per step, in the right chat, with working buttons, nothing on WhatsApp', function() {
   const tg = createEngine();
   runScript('tg', tg, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm'], ['option', '1']]);
-  assert.strictEqual(tg.hub.sent.length, 5);
-  tg.hub.sent.forEach(function(s) { assert.strictEqual(s.chatId, CHAT_1); });
+  assert.strictEqual(tg.worker.sent.length, 5);
+  tg.worker.sent.forEach(function(s) { assert.strictEqual(s.chatId, CHAT_1); });
   const oneTapNote = 'ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.';
-  const visibleTexts = tg.hub.sent.map(function(s) {
+  const visibleTexts = tg.worker.sent.map(function(s) {
     return s.text.replace(/\n\nملاحظة: يرجى الضغط على الزر مرة واحدة فقط\.$/, '');
   });
   assert.deepStrictEqual(visibleTexts, tg.transcript.map(function(t) { return t.reply; }));
-  tg.hub.sent.forEach(function(s) {
+  tg.worker.sent.forEach(function(s) {
     const hasKeyboard = !!(s.markup && (
       (Array.isArray(s.markup.inline_keyboard) && s.markup.inline_keyboard.length > 0) ||
       (Array.isArray(s.markup.keyboard) && s.markup.keyboard.length > 0)
     ));
     assert.strictEqual(s.text.endsWith(oneTapNote), hasKeyboard, 'one-tap hint appears exactly on keyboard messages');
   });
-  const keyboardIds = tg.hub.sent.map(function(s) {
+  const keyboardIds = tg.worker.sent.map(function(s) {
     return s.markup && s.markup.inline_keyboard ? s.markup.inline_keyboard.map(function(r) { return r[0].callback_data.replace('/hz ', ''); }) : [];
   });
   assert.deepStrictEqual(keyboardIds, [['HAMZAWE_START_BOOKING'], [], ['HAMZAWE_CONFIRM', 'HAMZAWE_CHANGE'], [], ['HAMZAWE_CHANGE', 'HAMZAWE_CANCEL']]);
@@ -490,8 +497,8 @@ test('T5-C2 — the same competition across channels (WhatsApp patient + Telegra
   d.wa.confirm(env, WA_CTX);
   const confirmed = confirmedRows(env);
   assert.deepStrictEqual(confirmed.map(function(r) { return r.phone; }).sort(), [PHONE_1, PHONE_2].sort());
-  assert.strictEqual(env.hub.sent.length > 0 && env.wa.text.length + env.wa.templates.length + env.wa.buttons.length > 0, true, 'each patient was answered on their own channel');
-  env.hub.sent.forEach(function(s) { assert.strictEqual(s.chatId, CHAT_2); });
+  assert.strictEqual(env.worker.sent.length > 0 && env.wa.text.length + env.wa.templates.length + env.wa.buttons.length > 0, true, 'each patient was answered on their own channel');
+  env.worker.sent.forEach(function(s) { assert.strictEqual(s.chatId, CHAT_2); });
   env.wa.text.concat(env.wa.templates, env.wa.buttons).forEach(function(m) { assert.strictEqual(m.phone, PHONE_1); });
 });
 
@@ -537,7 +544,7 @@ test('T5-C4 — a late confirmation gets the same engine answer on both channels
   assert.strictEqual(snapshotState(tg), snapshotState(wa));
   const lastTg = tg.transcript[tg.transcript.length - 1];
   assert.ok(lastTg.reply && lastTg.reply.length > 0, 'the patient is told what happened');
-  assert.strictEqual(tg.hub.sent[tg.hub.sent.length - 1].text, lastTg.reply);
+  assert.strictEqual(tg.worker.sent[tg.worker.sent.length - 1].text, lastTg.reply);
 });
 
 test('T5-C5 — [characterization of PRE-EXISTING engine behavior, identical on both channels] after the reservation timeout the patient stays in WAITING_CONFIRMATION: "1" gets the failure text, "2" says there is nothing to change', function() {
@@ -574,10 +581,10 @@ test('T5-D1 — a Telegram update delivered three times is processed once (one b
   const d = CHANNEL_DRIVERS.tg;
   d.first(env, TG_CTX); d.start(env, TG_CTX); d.name(env, TG_CTX, NAME_1);
   const press = Object.assign(tgBase(env, CHAT_1, { messageType: 'BUTTON', buttonPayload: 'HAMZAWE_CONFIRM' }), { messageId: 'tg_cb_424242' });
-  const before = { transcript: env.transcript.length, sent: env.hub.sent.length };
+  const before = { transcript: env.transcript.length, sent: env.worker.sent.length };
   tgSend(env, press); tgSend(env, press); tgSend(env, press);
   assert.strictEqual(env.transcript.length, before.transcript + 1);
-  assert.strictEqual(env.hub.sent.length, before.sent + 1);
+  assert.strictEqual(env.worker.sent.length, before.sent + 1);
   assert.strictEqual(confirmedRows(env).length, 1);
   assert.strictEqual(env.calendarEvents.length, 1);
 });
@@ -592,7 +599,7 @@ test('T5-D2 — repeated DISTINCT presses of "confirm" never create a second boo
   assert.strictEqual(conversationOf(env, PHONE_1).length, 1);
   assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
   assert.strictEqual(env.transcript[env.transcript.length - 1].state, 'BOOKED');
-  assert.strictEqual(env.hub.sent.length, env.transcript.length, 'every press got exactly one answer');
+  assert.strictEqual(env.worker.sent.length, env.transcript.length, 'every press got exactly one answer');
 });
 
 test('T5-D3 — one patient cannot hold two slots by starting twice (Telegram)', function() {
@@ -624,7 +631,7 @@ test('T5-X1 — start on WhatsApp, finish on Telegram: one conversation, one boo
   assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
   assert.strictEqual(confirmedRows(env).length, 1);
   assert.strictEqual(env.wa.text.length + env.wa.templates.length + env.wa.buttons.length, waBefore, 'Telegram messages are never answered on WhatsApp');
-  assert.strictEqual(env.hub.sent.length, 2, 'the contact message and the press were each answered once, on Telegram');
+  assert.strictEqual(env.worker.sent.length, 2, 'the contact message and the press were each answered once, on Telegram');
 });
 
 test('T5-X2 — last_inbound_at_ms (the WhatsApp 24h window) is written by WhatsApp messages ONLY', function() {
@@ -648,8 +655,8 @@ test('T5-X2 — last_inbound_at_ms (the WhatsApp 24h window) is written by Whats
 test('T5-X3 — a Telegram-only patient has no WhatsApp window, so a Telegram failure falls back to a WhatsApp TEMPLATE (never free text)', function() {
   const env = createEngine();
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm']]);
-  env.hub.sent.length = 0;
-  env.hub.mode = 'down';
+  env.worker.sent.length = 0;
+  env.worker.mode = 'down';
   const r = env.sandbox.MessagingPolicyService.sendProactive(PHONE_1, 'تذكير بموعدك', { kind: 'REMINDER', templateParameters: ['d', 'b', 't'], buttonPayloads: ['HAMZAWE_CHANGE', 'HAMZAWE_CANCEL'] });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(env.wa.templates.length, 1, 'outside any window WhatsApp must use a template');
@@ -660,12 +667,12 @@ test('T5-X3 — a Telegram-only patient has no WhatsApp window, so a Telegram fa
 test('T5-X4 — a reminder to a bound patient goes to Telegram first, with working inline buttons', function() {
   const env = createEngine();
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm']]);
-  env.hub.sent.length = 0;
+  env.worker.sent.length = 0;
   const r = env.sandbox.MessagingPolicyService.sendProactive(PHONE_1, 'تذكير بموعدك', { kind: 'REMINDER', templateParameters: [], buttonPayloads: ['HAMZAWE_CHANGE', 'HAMZAWE_CANCEL'] });
   assert.strictEqual(r.ok, true);
-  assert.strictEqual(env.hub.sent.length, 1);
-  assert.strictEqual(env.hub.sent[0].chatId, CHAT_1);
-  assert.deepStrictEqual(env.hub.sent[0].markup.inline_keyboard.map(function(row) { return row[0].callback_data; }), ['/hz HAMZAWE_CHANGE', '/hz HAMZAWE_CANCEL']);
+  assert.strictEqual(env.worker.sent.length, 1);
+  assert.strictEqual(env.worker.sent[0].chatId, CHAT_1);
+  assert.deepStrictEqual(env.worker.sent[0].markup.inline_keyboard.map(function(row) { return row[0].callback_data; }), ['/hz HAMZAWE_CHANGE', '/hz HAMZAWE_CANCEL']);
   assert.strictEqual(env.wa.templates.length + env.wa.text.length, 0);
 });
 
@@ -673,28 +680,28 @@ test('T5-X4 — a reminder to a bound patient goes to Telegram first, with worki
 // F — failures
 // ─────────────────────────────────────────────────────────────
 
-test('T5-F1 — Hub down for the whole conversation: the booking still completes engine-side, failures are logged, nothing is duplicated', function() {
+test('T5-F1 — Worker down for the whole conversation: the booking still completes engine-side, failures are logged, nothing is duplicated', function() {
   const env = createEngine();
-  env.hub.mode = 'down';
+  env.worker.mode = 'down';
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm'], ['option', '1']]);
   assert.strictEqual(confirmedRows(env).length, 1);
   assert.strictEqual(env.calendarEvents.length, 1);
   assert.strictEqual(env.transcript[env.transcript.length - 1].state, 'BOOKED');
-  assert.strictEqual(env.hub.sent.length, 0);
+  assert.strictEqual(env.worker.sent.length, 0);
   const failures = env.logs.filter(function(l) { return l.command === 'TELEGRAM_SEND_FAILED'; });
   assert.strictEqual(failures.length, 5, 'every undelivered reply is on record');
   assert.strictEqual(env.wa.text.length + env.wa.templates.length + env.wa.buttons.length, 0, 'a Telegram reply is never re-routed to WhatsApp');
 });
 
-test('T5-F2 — Hub comes back: the patient simply continues from the saved state', function() {
+test('T5-F2 — Worker comes back: the patient simply continues from the saved state', function() {
   const env = createEngine();
-  env.hub.mode = 'down';
+  env.worker.mode = 'down';
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1]]);
-  env.hub.mode = 'ok';
+  env.worker.mode = 'ok';
   CHANNEL_DRIVERS.tg.confirm(env, TG_CTX);
   assert.strictEqual(confirmedRows(env).length, 1);
-  assert.strictEqual(env.hub.sent.length, 1);
-  assert.ok(/تم تأكيد حجزك/.test(env.hub.sent[0].text));
+  assert.strictEqual(env.worker.sent.length, 1);
+  assert.ok(/تم تأكيد حجزك/.test(env.worker.sent[0].text));
 });
 
 test('T5-F3 — Calendar failure at confirmation (ADR-006 partial failure): identical outcome on both channels, and the patient is ALWAYS answered', function() {
@@ -714,8 +721,8 @@ test('T5-F3 — Calendar failure at confirmation (ADR-006 partial failure): iden
   assert.strictEqual(snapshotState(tg), snapshotState(wa));
   const last = tg.transcript[tg.transcript.length - 1];
   assert.ok(last.reply && last.reply.length > 0);
-  assert.strictEqual(tg.hub.sent.length, tg.transcript.length, 'every step, failures included, got an answer on Telegram');
-  assert.strictEqual(tg.hub.sent[tg.hub.sent.length - 1].text, last.reply);
+  assert.strictEqual(tg.worker.sent.length, tg.transcript.length, 'every step, failures included, got an answer on Telegram');
+  assert.strictEqual(tg.worker.sent[tg.worker.sent.length - 1].text, last.reply);
   // Pre-existing, channel-agnostic engine policy (ADR-006, documented in PROJECT_CONTEXT):
   // the slot transition is not rolled back when the Calendar event cannot be created.
   // This test records it; it is NOT something Telegram introduced (see parity above).
@@ -751,7 +758,7 @@ test('T5-F5 — a failed binding write is safe: nothing is routed, no half ident
   tgContact(env, CHAT_1, PHONE_1);
   assert.strictEqual(env.sheets.ChannelBindings.rows.length, 1);
   assert.strictEqual(env.transcript.length, 1);
-  assert.strictEqual(env.hub.sent.length, 1);
+  assert.strictEqual(env.worker.sent.length, 1);
 });
 
 test('T5-F6 — a router-side failure on one event does not poison the next one', function() {
@@ -780,7 +787,7 @@ test('T5-V1 — a chat can only ever act as the phone it proved: it cannot reach
   const before = env.transcript.length;
   tgContact(env, CHAT_2, PHONE_1, CHAT_1);
   assert.strictEqual(env.transcript.length, before, 'the engine must not be reached for a stolen contact');
-  assert.ok(/لا يخص حسابك/.test(env.hub.sent[env.hub.sent.length - 1].text));
+  assert.ok(/لا يخص حسابك/.test(env.worker.sent[env.worker.sent.length - 1].text));
 
   // Chat 2 keeps acting: every engine call is for ITS OWN phone only.
   CHANNEL_DRIVERS.tg.option(env, c2, '3');
@@ -798,7 +805,7 @@ test('T5-V2 — a patient\'s data never appears in another chat\'s messages', fu
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm']]);
   const c2 = { phone: PHONE_2, chat: CHAT_2 };
   runScript('tg', env, c2, [['first'], ['start'], ['name', NAME_2]]);
-  env.hub.sent.forEach(function(s) {
+  env.worker.sent.forEach(function(s) {
     if (s.chatId === CHAT_2) {
       assert.strictEqual(s.text.indexOf(NAME_1), -1);
       assert.strictEqual(s.text.indexOf(PHONE_1), -1);
@@ -816,8 +823,8 @@ test('T5-V3 — an UNBOUND chat never reaches the real engine: it only receives 
   tgText(env, CHAT_1, '1');
   assert.strictEqual(env.transcript.length, 0, 'the engine was never called');
   assert.strictEqual(snapshotState(env), before);
-  assert.strictEqual(env.hub.sent.length, 3);
-  env.hub.sent.forEach(function(sent) {
+  assert.strictEqual(env.worker.sent.length, 3);
+  env.worker.sent.forEach(function(sent) {
     assert.ok(sent.markup && sent.markup.keyboard && sent.markup.keyboard[0][0].request_contact === true);
   });
 });
