@@ -153,7 +153,7 @@ function normalizeTelegramUpdate(update, nowMs, env) {
     chatId = numericId(callback.message.chat.id);
     fromId = numericId(callback.from.id);
     if (!chatId || !fromId || chatId !== fromId) return { ok: false, code: 'INVALID_CHAT' };
-    if (typeof callback.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(callback.id)) {
+    if (typeof callback.id !== 'string' || !/^[\\x21-\\x7E]{1,128}$/.test(callback.id)) {
       return { ok: false, code: 'INVALID_CALLBACK_ID' };
     }
     if (typeof callback.data !== 'string' || callback.data.length > 64 || callback.data.indexOf(CALLBACK_PREFIX) !== 0) {
