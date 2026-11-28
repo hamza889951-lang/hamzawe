@@ -312,18 +312,16 @@ const TelegramAdapter = {
     }
 
     var status = response.getResponseCode();
-    if (status !== 200) {
+    var parsed;
+    try { parsed = JSON.parse(response.getContentText()); }
+    catch (e) {
       return Result.fail(
-        status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_REJECTED',
-        'HTTP_STATUS_' + status
+        status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_BAD_RESPONSE',
+        status === 200 ? 'HTTP_200_RESPONSE_NOT_JSON' : 'HTTP_STATUS_' + status
       );
     }
 
-    var parsed;
-    try { parsed = JSON.parse(response.getContentText()); }
-    catch (e) { return Result.fail('TELEGRAM_WORKER_BAD_RESPONSE', 'HTTP_200_RESPONSE_NOT_JSON'); }
-
-    if (parsed && parsed.ok === true) {
+    if (status === 200 && parsed && parsed.ok === true) {
       return Result.ok({
         duplicate: false,
         telegramMessageId: parsed.telegramMessageId === undefined ? null : parsed.telegramMessageId
@@ -332,7 +330,8 @@ const TelegramAdapter = {
     var rawError = parsed && typeof parsed.error === 'string' ? parsed.error : 'unknown';
     var safeError = /^[A-Z][A-Z0-9_]{0,39}$/.test(rawError) ? rawError : 'UNCLASSIFIED';
     return Result.fail(
-      safeError === 'TELEGRAM_BOT_BLOCKED' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_WORKER_REJECTED',
+      safeError === 'TELEGRAM_BOT_BLOCKED' ? 'TELEGRAM_BOT_BLOCKED' :
+        (status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_REJECTED'),
       'WORKER_REJECTED_' + safeError
     );
   },
