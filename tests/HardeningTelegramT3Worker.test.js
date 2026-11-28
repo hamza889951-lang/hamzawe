@@ -225,7 +225,7 @@ test('T3-S1 — Telegram Worker is isolated from WhatsApp and contains no Telebo
   assert.strictEqual(/HUB_TO_CLINIC|x-hub-signature|api\.telebotcreator\.com/i.test(src), false);
   assert.strictEqual(/gateway\/cloudflare-worker|META_/i.test(src), false);
   assert.ok(src.includes('api.telegram.org'));
-  assert.ok(src.includes('X-Telegram-Bot-Api-Secret-Token'));
+  assert.ok(src.includes('x-telegram-bot-api-secret-token'));
 });
 
 test('T3-S2 — Wrangler declares exactly the native gateway secrets and remains separate from WhatsApp', function() {
