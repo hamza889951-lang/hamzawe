@@ -351,6 +351,19 @@ function test(name, fn) { tests.push({ name: name, fn: fn }); }
 // D — dispatch and gates
 // ─────────────────────────────────────────────────────────────
 
+test('T4-D0 — direct Hub ingress returns raw JSON through ContentService, not an HtmlService wrapper', function() {
+  const env = createEnv();
+  const response = env.sandbox.doPost({
+    parameter: { channel: 'telegram', transport: 'hub-direct' },
+    postData: { contents: JSON.stringify({ signedPayload: '{}', signature: 'invalid' }) }
+  });
+  assert.strictEqual(typeof response.value, 'string');
+  assert.deepStrictEqual(JSON.parse(response.value), {
+    ok: false, accepted: false, error: 'INVALID_OR_UNVERIFIED_ENVELOPE'
+  });
+});
+
+
 test('T4-D1 — only ?channel=telegram reaches the Telegram ingress; every other request takes the unchanged WhatsApp path', function() {
   const env = createEnv();
   tgPost(env, textMsg(CHAT_A, 'x'));
