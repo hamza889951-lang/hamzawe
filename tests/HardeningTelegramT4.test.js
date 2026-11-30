@@ -246,7 +246,7 @@ test('T4-O2 — outbound configuration is fail-closed and Worker failures are sa
   const failed = env2.sandbox.TelegramAdapter.sendMessage(CHAT, 'x', null, 'rp_2');
   assert.strictEqual(failed.ok, false);
   assert.strictEqual(failed.error.code, 'TELEGRAM_BOT_BLOCKED');
-  assert.strictEqual(JSON.stringify(env2.logs).includes(OUTBOUND_SECRET), false);
+  assert.strictEqual(JSON.stringify(env2.logs).includes(HUB_SEND_SECRET), false);
 });
 
 test('T4-O3 — transient Worker failure retries the identical signed body and requestId', function() {
