@@ -10,7 +10,7 @@ This runbook covers code acceptance for the Hub transport in the independent Cli
 - Telegram Bot API ID expected by Apps Script: 8962342427
 - Worker: hamzawe-telegram-gateway-staging
 
-The Worker retains Native routes /telegram/webhook and /send as rollback paths. Hub routes are /hub and /hub_send.
+The Worker retains Native routes /telegram/webhook and /send as rollback paths. Hub routes are /hub and /hub_send. Apps Script uses Hub by default; TELEGRAM_TRANSPORT_MODE=native is an explicit manual outbound rollback switch. No automatic fallback occurs after ambiguous Hub failures.
 
 ## 1. Configuration contract
 
@@ -29,6 +29,8 @@ Clinic B Script Properties:
 - TELEGRAM_HUB_SEND_URL=https://<actual-staging-worker-host>/hub_send.
 - TELEGRAM_HUB_SEND_SECRET — same as Worker/TBC from_clinic_secret.
 - TELEGRAM_CLINIC_SLUG — same as Worker and TBC.
+- TELEGRAM_TRANSPORT_MODE — leave unset or set to hub for normal Hub routing; set to native only during an authorized rollback.
+- Preserve TELEGRAM_OUTBOUND_URL and TELEGRAM_OUTBOUND_SECRET for the Native /send rollback.
 
 The manifest allowlist must include the actual Cloudflare Worker origin. No secret values belong in Git.
 
@@ -69,4 +71,4 @@ A duplicate outbound message remains possible if Telegram accepts the send and T
 
 ## 5. Rollback
 
-Do not delete Native Worker routes or secrets. Until Hub acceptance is complete, do not change Telegram's active webhook, publish Apps Script, or switch production traffic. Preserve the current Native route as the rollback path and do not replay booking events blindly.
+Do not delete Native Worker routes or secrets. For outbound rollback, set TELEGRAM_TRANSPORT_MODE=native; for inbound rollback, restore the recorded Native webhook destination. Until Hub acceptance is complete, do not change Telegram's active webhook, publish Apps Script, or switch production traffic. Do not replay booking events blindly.

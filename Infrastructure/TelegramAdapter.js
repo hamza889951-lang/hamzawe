@@ -32,7 +32,10 @@ const TelegramAdapter = {
     EXPECTED_BOT_ID: 'TELEGRAM_EXPECTED_BOT_ID',
     HUB_URL: 'TELEGRAM_HUB_SEND_URL',
     HUB_SEND_SECRET: 'TELEGRAM_HUB_SEND_SECRET',
-    CLINIC_SLUG: 'TELEGRAM_CLINIC_SLUG'
+    CLINIC_SLUG: 'TELEGRAM_CLINIC_SLUG',
+    TRANSPORT_MODE: 'TELEGRAM_TRANSPORT_MODE',
+    OUTBOUND_URL: 'TELEGRAM_OUTBOUND_URL',
+    OUTBOUND_SECRET: 'TELEGRAM_OUTBOUND_SECRET'
   },
 
   MAX_REPLY_LENGTH: 4096,
@@ -268,13 +271,9 @@ const TelegramAdapter = {
       return Result.fail('INVALID_ARGUMENT', 'A numeric chatId, non-empty text and a requestId are required');
     }
     var props = PropertiesService.getScriptProperties();
-    var hubUrl = props.getProperty(this.PROPERTY_KEYS.HUB_URL);
-    var secret = props.getProperty(this.PROPERTY_KEYS.HUB_SEND_SECRET);
-    var clinic = props.getProperty(this.PROPERTY_KEYS.CLINIC_SLUG);
-    if (!hubUrl || !secret || !clinic ||
-        !/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?\/hub_send$/.test(hubUrl) ||
-        !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(clinic)) {
-      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Hub send configuration is incomplete');
+    var mode = props.getProperty(this.PROPERTY_KEYS.TRANSPORT_MODE) || 'hub';
+    if (mode !== 'hub' && mode !== 'native') {
+      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Telegram transport mode is invalid');
     }
     var hasButtons = !!(replyMarkup && (
       (Array.isArray(replyMarkup.inline_keyboard) && replyMarkup.inline_keyboard.length > 0) ||
@@ -285,13 +284,25 @@ const TelegramAdapter = {
     if (hasButtons && outgoingText.indexOf(oneTapNote) === -1) {
       outgoingText = outgoingText.slice(0, Math.max(0, this.MAX_REPLY_LENGTH - oneTapNote.length - 2)) + '\n\n' + oneTapNote;
     }
+    outgoingText = outgoingText.slice(0, this.MAX_REPLY_LENGTH);
+
+    // Explicit manual rollback only. Do not auto-fallback after an ambiguous
+    // Hub timeout: that could deliver the same patient message twice.
+    if (mode === 'native') {
+      return this._sendViaNativeWorker(chatId, outgoingText, replyMarkup, requestId, props);
+    }
+
+    var hubUrl = props.getProperty(this.PROPERTY_KEYS.HUB_URL);
+    var secret = props.getProperty(this.PROPERTY_KEYS.HUB_SEND_SECRET);
+    var clinic = props.getProperty(this.PROPERTY_KEYS.CLINIC_SLUG);
+    if (!hubUrl || !secret || !clinic ||
+        !/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?\/hub_send$/.test(hubUrl) ||
+        !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(clinic)) {
+      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Hub send configuration is incomplete');
+    }
     var payload = {
-      clinic: clinic,
-      timestampMs: Clock.now().getTime(),
-      requestId: requestId,
-      op: 'sendMessage',
-      chatId: String(chatId),
-      text: outgoingText.slice(0, this.MAX_REPLY_LENGTH)
+      clinic: clinic, timestampMs: Clock.now().getTime(), requestId: requestId,
+      op: 'sendMessage', chatId: String(chatId), text: outgoingText
     };
     if (replyMarkup) payload.replyMarkup = replyMarkup;
 
@@ -357,6 +368,54 @@ const TelegramAdapter = {
       );
     }
     return Result.fail(firstFailure.code, firstFailure.message);
+  },
+
+  _sendViaNativeWorker: function(chatId, text, replyMarkup, requestId, props) {
+    var workerUrl = props.getProperty(this.PROPERTY_KEYS.OUTBOUND_URL);
+    var secret = props.getProperty(this.PROPERTY_KEYS.OUTBOUND_SECRET);
+    if (!workerUrl || !secret ||
+        !/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?\/send$/.test(workerUrl)) {
+      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Native Worker rollback configuration is incomplete');
+    }
+    var payload = {
+      timestampMs: Clock.now().getTime(), requestId: requestId,
+      op: 'sendMessage', chatId: String(chatId), text: text
+    };
+    if (replyMarkup) payload.replyMarkup = replyMarkup;
+    var body = JSON.stringify(payload);
+    var signature = this._hmacHex(body, secret);
+    var response;
+    try {
+      response = UrlFetchApp.fetch(workerUrl, {
+        method: 'post', contentType: 'application/json', payload: body,
+        headers: { 'X-Hamzawe-Signature': signature },
+        muteHttpExceptions: true, followRedirects: false
+      });
+    } catch (e) {
+      var exceptionName = e && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.name)
+        ? e.name : 'UnknownError';
+      return Result.fail('TELEGRAM_WORKER_UNREACHABLE', 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_1');
+    }
+    var status = response.getResponseCode();
+    var answer;
+    try { answer = JSON.parse(response.getContentText()); }
+    catch (e) {
+      return Result.fail('TELEGRAM_WORKER_BAD_RESPONSE',
+        status === 200 ? 'HTTP_200_RESPONSE_NOT_JSON' : 'HTTP_STATUS_' + status);
+    }
+    if (status === 200 && answer && answer.ok === true) {
+      return Result.ok({
+        duplicate: false,
+        telegramMessageId: answer.telegramMessageId === undefined ? null : answer.telegramMessageId
+      });
+    }
+    var rawError = answer && typeof answer.error === 'string' ? answer.error : 'unknown';
+    var safeError = /^[A-Z][A-Z0-9_]{0,39}$/.test(rawError) ? rawError : 'UNCLASSIFIED';
+    return Result.fail(
+      safeError === 'TELEGRAM_BOT_BLOCKED' ? 'TELEGRAM_BOT_BLOCKED' :
+        (status >= 500 ? 'TELEGRAM_WORKER_UNREACHABLE' : 'TELEGRAM_WORKER_REJECTED'),
+      'WORKER_REJECTED_' + safeError
+    );
   },
 
   _hmacHex: function(data, secret) {

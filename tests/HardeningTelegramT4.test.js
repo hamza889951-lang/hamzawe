@@ -16,6 +16,8 @@ const ROOT = path.resolve(__dirname, '..');
 const GATEWAY_SECRET = 'gateway-secret';
 const HUB_SEND_SECRET = 'hub-send-secret';
 const WORKER_URL = 'https://telegram-worker.example/hub_send';
+const NATIVE_WORKER_URL = 'https://telegram-worker.example/send';
+const NATIVE_SECRET = 'native-outbound-secret';
 const CLINIC = 'clinicb';
 const BOT_ID = '8962342427';
 const CHAT = '1222367779';
@@ -31,7 +33,9 @@ function createEnv() {
       TELEGRAM_EXPECTED_BOT_ID: BOT_ID,
       TELEGRAM_HUB_SEND_URL: WORKER_URL,
       TELEGRAM_HUB_SEND_SECRET: HUB_SEND_SECRET,
-      TELEGRAM_CLINIC_SLUG: CLINIC
+      TELEGRAM_CLINIC_SLUG: CLINIC,
+      TELEGRAM_OUTBOUND_URL: NATIVE_WORKER_URL,
+      TELEGRAM_OUTBOUND_SECRET: NATIVE_SECRET
     },
     logs: [], sent: [], calls: [], claims: 0, dispatches: 0, waParses: 0,
     duplicate: false, route: true, sendMode: 'ok', retryCount: 0
@@ -74,6 +78,14 @@ function createEnv() {
     fetch: (url, options) => {
       env.calls.push({ url, options });
       if (env.sendMode === 'throw') throw new Error('network down');
+      if (url === NATIVE_WORKER_URL) {
+        const nativeBody = JSON.parse(options.payload);
+        if (options.headers['X-Hamzawe-Signature'] !== hmacHex(options.payload, NATIVE_SECRET)) {
+          return response(401, { ok: false, error: 'INVALID_OUTBOUND_SIGNATURE' });
+        }
+        env.sent.push(nativeBody);
+        return response(200, { ok: true, telegramMessageId: 9010 });
+      }
       if (env.sendMode === 'retry' && env.calls.length === 1) return response(502, { ok: false, error: 'TELEGRAM_HUB_UNREACHABLE' });
       if (env.sendMode === 'blocked') return response(403, { ok: false, error: 'bot_blocked' });
       if (env.sendMode === 'badjson') return { getResponseCode: () => 200, getContentText: () => 'not-json' };
@@ -260,6 +272,28 @@ test('T4-O3 — transient Worker failure retries the identical signed body and r
   assert.strictEqual(env.calls[0].options.payload, env.calls[1].options.payload);
   assert.strictEqual(env.calls[0].options.headers['X-Hub-Signature'], env.calls[1].options.headers['X-Hub-Signature']);
   assert.strictEqual(JSON.parse(env.calls[1].options.payload).requestId, 'rp_retry_1');
+});
+
+test('T4-O4 — Native Worker remains an explicit manual rollback transport', function() {
+  const env = createEnv();
+  env.props.TELEGRAM_TRANSPORT_MODE = 'native';
+  const result = env.sandbox.TelegramAdapter.sendMessage(CHAT, 'rollback', null, 'rp_native_1');
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(env.calls.length, 1);
+  assert.strictEqual(env.calls[0].url, NATIVE_WORKER_URL);
+  assert.strictEqual(env.calls[0].options.headers['X-Hamzawe-Signature'],
+    hmacHex(env.calls[0].options.payload, NATIVE_SECRET));
+  const body = JSON.parse(env.calls[0].options.payload);
+  assert.strictEqual(body.clinic, undefined);
+  assert.strictEqual(body.requestId, 'rp_native_1');
+});
+
+test('T4-O5 — unknown transport mode fails closed without network access', function() {
+  const env = createEnv();
+  env.props.TELEGRAM_TRANSPORT_MODE = 'automatic-fallback';
+  const result = env.sandbox.TelegramAdapter.sendMessage(CHAT, 'x', null, 'rp_invalid_mode');
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(env.calls.length, 0);
 });
 
 test('T4-S1 — obsolete Hub direct-ingress payload is not accepted by the native envelope parser', function() {

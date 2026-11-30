@@ -5,7 +5,7 @@ This Worker supports two independent Telegram transports during the restoration 
 - Hub primary: Telebot Creator -> Cloudflare /hub -> Apps Script; Apps Script -> Cloudflare /hub_send -> Telebot Creator /hub_send.
 - Native fallback: Telegram Bot API webhook -> /telegram/webhook; Apps Script -> /send.
 
-The Native routes and their secrets remain intact for rollback. This PR does not register a webhook, deploy a Worker, deploy Apps Script, or edit live Telebot Creator commands.
+The Native routes and their secrets remain intact for rollback. Apps Script keeps an explicit TELEGRAM_TRANSPORT_MODE=native switch; the default is Hub. There is no automatic fallback after an ambiguous Hub timeout. This PR does not register a webhook, deploy a Worker, deploy Apps Script, or edit live Telebot Creator commands.
 
 ## 1. Route contracts
 
@@ -63,6 +63,8 @@ Apps Script Script Properties:
 - TELEGRAM_HUB_SEND_URL=https://<actual-staging-worker-host>/hub_send.
 - TELEGRAM_HUB_SEND_SECRET — same key as Worker and TBC from_clinic_secret.
 - TELEGRAM_CLINIC_SLUG — exact same slug.
+- TELEGRAM_TRANSPORT_MODE — unset or hub for Hub primary; set to native only for a deliberate rollback.
+- TELEGRAM_OUTBOUND_URL and TELEGRAM_OUTBOUND_SECRET — preserve the existing Native /send endpoint and secret for rollback.
 
 The Apps Script manifest must allowlist the actual Worker origin. Do not infer the hostname from the Worker name.
 
@@ -102,4 +104,4 @@ Before any cutover:
 6. Complete Clinic B booking and repeated-button tests; verify one booking and one calendar event.
 7. Run WhatsApp regression.
 
-The Native routes remain available until this acceptance suite passes. Do not switch the bot webhook, deploy, merge, or remove Native secrets as part of this code-only PR.
+The Native routes remain available until this acceptance suite passes. For outbound-only rollback, set TELEGRAM_TRANSPORT_MODE=native and retain the Native properties; for inbound rollback, restore the previously recorded Native Telegram webhook destination. Never auto-fallback after an ambiguous Hub timeout. Do not switch the bot webhook, deploy, merge, or remove Native secrets as part of this code-only PR.
