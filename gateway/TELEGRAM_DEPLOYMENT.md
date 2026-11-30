@@ -66,21 +66,27 @@ Apps Script Script Properties:
 
 The Apps Script manifest must allowlist the actual Worker origin. Do not infer the hostname from the Worker name.
 
-## 4. TBC live command changes still required
+## 4. TBC live command changes — applied
 
-The live bot was inspected but not modified. Its current * command still contains Direct POC routing and a default staging fallback. Those behaviors must be removed before enabling Hub traffic.
+The live Telebot Creator bot (ID 48877659, @Sdocclinbot) was updated with read-before-write edits to `~` and `*`:
 
-Required changes to the live * command, using a read-before-write diff:
+1. Removed `HUB_DIRECT_POC_URL`, all Direct Apps Script forwarding, and signedPayload / HtmlService parsing. The wildcard now forwards accepted updates only to the configured Worker `/hub`.
+2. Removed `HUB_DEFAULT_CLINIC`. An unbound chat is not assigned to staging. Only a previously stored configured binding or an explicit valid clinic deep-link can select a clinic.
+3. The selected clinic must pass `hub_clinic_cfg` before the binding is saved or any update is forwarded. Missing or unconfigured bindings fail closed with the existing safe not-ready message.
+4. The staging Worker URL is an explicit route entry for the literal `staging` slug. It is not a default clinic selection. The `clinic1` entry currently has no usable secrets and is rejected.
+5. The private `.env` command was not read with secrets revealed or modified.
 
-1. Remove the direct_poc_url branch and all signedPayload / HtmlService parsing. Every accepted inbound event must POST to the configured clinic worker_url (the Cloudflare /hub URL).
-2. Remove HUB_DEFAULT_CLINIC and the expression that assigns an unbound chat to that slug.
-3. Resolve only a previously stored valid c2c:<chatId> binding or a valid explicit clinic deep-link argument. If neither exists, stop before forwarding and show the existing safe not-ready message.
-4. Do not write a clinic binding merely because a default was selected.
-5. Ensure each clinic's worker_url points to its own clinic-isolated Worker /hub deployment.
+TBC verification:
+- `~` and `*` both pass TPY syntax validation.
+- Runtime diagnostics confirm staging resolves to the expected Worker `/hub` URL, `clinic1` is rejected as unconfigured, and a missing clinic slug is rejected.
+- A search across all six commands found no `direct_poc`, `HUB_DEFAULT_CLINIC`, `script.google.com`, or `hub_direct` references.
+- `libs.Webhook.getUrlFor("/hub_send")` generated the exact webhook URL. It is retained in TBC Bot data under the admin-only diagnostic key; the URL is intentionally not copied into Git or chat.
+- A POST with an invalid signature returned HTTP 200 with TBC's wrapper `{"ok":true,"result":{"ok":false,"error":"bad_signature"}}`, proving the exact `/hub_send` command route and its signature rejection path.
+- A valid signed probe passed signature, timestamp, clinic, and chat-binding checks, then returned `send_failed` at Telegram delivery. A separate bot send test recorded Telegram API `401 Unauthorized`. Therefore TBC's outbound Telegram authorization remains unresolved; no token was revealed or replaced.
 
-The live /hub_send command already expects clinic, timestampMs, chatId, requestId, op, text, optional replyMarkup, and X-Hub-Signature. Its from_clinic_secret must match TELEGRAM_HUB_SEND_SECRET.
+The live `/hub_send` command continues to validate `clinic`, `timestampMs`, `chatId`, `requestId`, `op`, `text`, optional `replyMarkup`, and `X-Hub-Signature`. Its `from_clinic_secret` must match Worker `TELEGRAM_HUB_SEND_SECRET`.
 
-A helper command /tmp_hub_url calls libs.Webhook.getUrlFor("/hub_send"). Its execution was attempted for the configured admin user, but TBC's Telegram API returned 401 Unauthorized while sending the result. Therefore the exact generated URL remains UNKNOWN and must be retrieved after the bot's TBC send authorization is healthy. No live command or setting was saved by this implementation.
+The generated webhook URL must be configured as Cloudflare `TELEGRAM_HUB_SEND_WEBHOOK_URL` when Worker configuration is next addressed. No Cloudflare secret was changed in this task.
 
 ## 5. Timestamp, replay, and delivery guarantees
 

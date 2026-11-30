@@ -32,19 +32,27 @@ Clinic B Script Properties:
 
 The manifest allowlist must include the actual Cloudflare Worker origin. No secret values belong in Git.
 
-## 2. TBC preconditions
+## 2. TBC live configuration — applied
 
-The current live * command has two unsafe legacy behaviors: Direct POC forwarding to Apps Script and default assignment to staging. Before Hub activation, separately authorize and apply a read-before-write edit that:
+The live `~` and `*` commands were updated and syntax-validated:
 
-- Removes the direct Apps Script URL branch.
-- Removes the default clinic fallback.
-- Requires a saved clinic binding or a valid explicit clinic deep-link argument.
-- Rejects an unbound chat without writing a default binding.
-- Sends every accepted event only to the configured clinic Worker /hub.
+- Direct Apps Script POC routing was removed.
+- `HUB_DEFAULT_CLINIC` and the default staging assignment were removed.
+- Inbound events now require a saved configured clinic binding or a valid explicit clinic deep-link.
+- Unbound and unconfigured clinics are rejected before Worker forwarding.
+- The `staging` slug has an explicit Worker `/hub` route. This is routing for an explicitly selected slug, not a default.
+- The `clinic1` entry has no usable secrets and fails closed.
+- The private `.env` command was not revealed or modified.
 
-The current live /hub_send command validates X-Hub-Signature, timestamp, clinic, chat binding, request ID, and reply markup. Its from_clinic_secret must match the Worker and Apps Script secret.
+TBC tests confirmed:
+- TPY syntax passes for `~` and `*`.
+- Missing clinic binding is rejected; staging resolves; unconfigured clinic1 is rejected.
+- No Direct POC or default-clinic identifiers remain in the six live commands.
+- The exact `/hub_send` webhook URL was generated with `libs.Webhook.getUrlFor("/hub_send")` and stored in TBC Bot data without exposing it.
+- Invalid HMAC is rejected by the live endpoint (TBC wrapper: outer `ok=true`, inner `result.ok=false`, `error=bad_signature`).
+- A valid signed probe passed request authentication and clinic/chat ownership checks but failed at Telegram send. A direct send test returned Telegram API `401 Unauthorized`; bot token repair is outside this code-sync task.
 
-The existing /tmp_hub_url helper was executed as the configured admin, but TBC returned Telegram API 401 while sending its output. The generated webhook URL is therefore still unknown. Do not invent it.
+The generated URL still needs to be set as Cloudflare `TELEGRAM_HUB_SEND_WEBHOOK_URL` when Worker configuration is addressed. No Cloudflare secret or Apps Script property was changed.
 
 ## 3. Acceptance sequence
 
