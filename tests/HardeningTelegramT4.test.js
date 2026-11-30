@@ -34,7 +34,7 @@ function createEnv() {
       TELEGRAM_CLINIC_SLUG: CLINIC
     },
     logs: [], sent: [], calls: [], claims: 0, dispatches: 0, waParses: 0,
-    duplicate: false, route: true, sendMode: 'ok'
+    duplicate: false, route: true, sendMode: 'ok', retryCount: 0
   };
   const sandbox = vm.createContext({ console });
   env.sandbox = sandbox;
@@ -74,6 +74,7 @@ function createEnv() {
     fetch: (url, options) => {
       env.calls.push({ url, options });
       if (env.sendMode === 'throw') throw new Error('network down');
+      if (env.sendMode === 'retry' && env.calls.length === 1) return response(502, { ok: false, error: 'TELEGRAM_HUB_UNREACHABLE' });
       if (env.sendMode === 'blocked') return response(403, { ok: false, error: 'bot_blocked' });
       if (env.sendMode === 'badjson') return { getResponseCode: () => 200, getContentText: () => 'not-json' };
       const body = JSON.parse(options.payload);
@@ -246,6 +247,19 @@ test('T4-O2 — outbound configuration is fail-closed and Worker failures are sa
   assert.strictEqual(failed.ok, false);
   assert.strictEqual(failed.error.code, 'TELEGRAM_BOT_BLOCKED');
   assert.strictEqual(JSON.stringify(env2.logs).includes(OUTBOUND_SECRET), false);
+});
+
+test('T4-O3 — transient Worker failure retries the identical signed body and requestId', function() {
+  const env = createEnv();
+  env.sendMode = 'retry';
+  const result = env.sandbox.TelegramAdapter.sendMessage(CHAT, 'retry-safe', null, 'rp_retry_1');
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(env.calls.length, 2);
+  assert.strictEqual(env.calls[0].url, WORKER_URL);
+  assert.strictEqual(env.calls[1].url, WORKER_URL);
+  assert.strictEqual(env.calls[0].options.payload, env.calls[1].options.payload);
+  assert.strictEqual(env.calls[0].options.headers['X-Hub-Signature'], env.calls[1].options.headers['X-Hub-Signature']);
+  assert.strictEqual(JSON.parse(env.calls[1].options.payload).requestId, 'rp_retry_1');
 });
 
 test('T4-S1 — obsolete Hub direct-ingress payload is not accepted by the native envelope parser', function() {
