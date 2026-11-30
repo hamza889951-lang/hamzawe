@@ -32,8 +32,8 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 
 const GATEWAY_SECRET = 'tg-gateway-secret';
-const OUTBOUND_SECRET = 'worker-outbound-secret';
-const WORKER_URL = 'https://telegram-worker.example/send';
+const OUTBOUND_SECRET = 'hub-send-secret';
+const WORKER_URL = 'https://telegram-worker.example/hub_send';
 const BOT_ID = '8962342427';
 const CLINIC = 'clinic1';
 const START_ISO = '2026-09-05T10:00:00.000Z';
@@ -68,7 +68,7 @@ function formatInTimeZone(date, timeZone, fmt) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// Native Telegram Worker transport contract double
+// Hub / Worker outbound transport contract double
 // ═══════════════════════════════════════════════════════════════
 
 function createWorker(env) {
@@ -94,17 +94,17 @@ function createWorker(env) {
     if (worker.mode === 'down') throw new Error('network down');
     const body = JSON.parse(options.payload);
     if (url !== WORKER_URL) return resp(404, JSON.stringify({ ok: false, error: 'NOT_FOUND' }));
-    if (!options.headers || options.headers['X-Hamzawe-Signature'] !== hmacHex(options.payload, OUTBOUND_SECRET)) {
+    if (!options.headers || options.headers['X-Hub-Signature'] !== hmacHex(options.payload, OUTBOUND_SECRET)) {
       return resp(401, JSON.stringify({ ok: false, error: 'INVALID_OUTBOUND_SIGNATURE' }));
     }
     if (worker.owned.indexOf(body.chatId) === -1) return resp(502, JSON.stringify({ ok: false, error: 'TELEGRAM_API_REJECTED' }));
-    if (body.op !== 'sendMessage' || !body.text || !body.requestId || body.requestId.length > 80 || !markupOk(body.replyMarkup)) {
+    if (body.clinic !== CLINIC || body.op !== 'sendMessage' || !body.text || !body.requestId || body.requestId.length > 80 || !markupOk(body.replyMarkup)) {
       return resp(400, JSON.stringify({ ok: false, error: 'INVALID_OUTBOUND_REQUEST' }));
     }
-    if (worker.mode === 'blocked') return resp(502, JSON.stringify({ ok: false, error: 'TELEGRAM_BOT_BLOCKED' }));
+    if (worker.mode === 'blocked') return resp(403, JSON.stringify({ ok: false, error: 'bot_blocked' }));
     if (worker.mode === 'send_failed') return resp(502, JSON.stringify({ ok: false, error: 'TELEGRAM_API_REJECTED' }));
     worker.sent.push({ chatId: body.chatId, text: body.text, markup: body.replyMarkup, requestId: body.requestId });
-    return resp(200, JSON.stringify({ ok: true, telegramMessageId: 1000 + worker.sent.length }));
+    return resp(200, JSON.stringify({ ok: true, duplicate: false, telegramMessageId: 1000 + worker.sent.length }));
   };
   return worker;
 }
@@ -126,8 +126,9 @@ function createEngine() {
       TELEGRAM_ENABLED: 'true',
       TELEGRAM_GATEWAY_SECRET: GATEWAY_SECRET,
       TELEGRAM_EXPECTED_BOT_ID: BOT_ID,
-      TELEGRAM_OUTBOUND_URL: WORKER_URL,
-      TELEGRAM_OUTBOUND_SECRET: OUTBOUND_SECRET,
+      TELEGRAM_HUB_SEND_URL: WORKER_URL,
+      TELEGRAM_HUB_SEND_SECRET: OUTBOUND_SECRET,
+      TELEGRAM_CLINIC_SLUG: CLINIC,
     },
     sheets: Object.create(null),
     calendarEvents: [],
@@ -693,7 +694,7 @@ test('T5-F1 — Worker down for the whole conversation: the booking still comple
   assert.strictEqual(env.wa.text.length + env.wa.templates.length + env.wa.buttons.length, 0, 'a Telegram reply is never re-routed to WhatsApp');
 });
 
-test('T5-F2 — Worker comes back: the patient simply continues from the saved state', function() {
+test('T5-F2 — Hub transport comes back: the patient simply continues from the saved state', function() {
   const env = createEngine();
   env.worker.mode = 'down';
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1]]);
