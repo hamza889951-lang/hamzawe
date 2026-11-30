@@ -14,8 +14,9 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const GATEWAY_SECRET = 'gateway-secret';
-const OUTBOUND_SECRET = 'outbound-secret';
-const WORKER_URL = 'https://telegram-worker.example/send';
+const HUB_SEND_SECRET = 'hub-send-secret';
+const WORKER_URL = 'https://telegram-worker.example/hub_send';
+const CLINIC = 'clinicb';
 const BOT_ID = '8962342427';
 const CHAT = '1222367779';
 const PHONE = '9647857209784';
@@ -28,8 +29,9 @@ function createEnv() {
       TELEGRAM_ENABLED: 'true',
       TELEGRAM_GATEWAY_SECRET: GATEWAY_SECRET,
       TELEGRAM_EXPECTED_BOT_ID: BOT_ID,
-      TELEGRAM_OUTBOUND_URL: WORKER_URL,
-      TELEGRAM_OUTBOUND_SECRET: OUTBOUND_SECRET
+      TELEGRAM_HUB_SEND_URL: WORKER_URL,
+      TELEGRAM_HUB_SEND_SECRET: HUB_SEND_SECRET,
+      TELEGRAM_CLINIC_SLUG: CLINIC
     },
     logs: [], sent: [], calls: [], claims: 0, dispatches: 0, waParses: 0,
     duplicate: false, route: true, sendMode: 'ok'
@@ -72,14 +74,14 @@ function createEnv() {
     fetch: (url, options) => {
       env.calls.push({ url, options });
       if (env.sendMode === 'throw') throw new Error('network down');
-      if (env.sendMode === 'blocked') return response(502, { ok: false, error: 'TELEGRAM_BOT_BLOCKED' });
+      if (env.sendMode === 'blocked') return response(403, { ok: false, error: 'bot_blocked' });
       if (env.sendMode === 'badjson') return { getResponseCode: () => 200, getContentText: () => 'not-json' };
       const body = JSON.parse(options.payload);
-      if (options.headers['X-Hamzawe-Signature'] !== hmacHex(options.payload, OUTBOUND_SECRET)) {
+      if (options.headers['X-Hub-Signature'] !== hmacHex(options.payload, HUB_SEND_SECRET)) {
         return response(401, { ok: false, error: 'INVALID_OUTBOUND_SIGNATURE' });
       }
       env.sent.push(body);
-      return response(200, { ok: true, telegramMessageId: 9001 });
+      return response(200, { ok: true, duplicate: false, telegramMessageId: 9001 });
     }
   };
   function response(status, body) {
@@ -192,6 +194,27 @@ test('T4-I6 — contact ownership is true only when Telegram contact user_id equ
   assert.strictEqual(parse('').contact.ownedBySender, false);
 });
 
+
+test('T4-I7 — bounded opaque callback message IDs and reschedule callback tokens are accepted', function() {
+  const env = createEnv();
+  const validEvent = event({
+    messageId: 'tg_cb_cb-opaque_123',
+    messageType: 'BUTTON',
+    buttonPayload: 'RESCHEDULE_SELECT_DATE:date_20261130'
+  });
+  const valid = env.sandbox.TelegramAdapter.parseIncomingPayload({
+    postData: { contents: JSON.stringify(envelope(validEvent)) }
+  });
+  assert.ok(valid);
+  assert.strictEqual(valid.messageId, 'tg_cb_cb-opaque_123');
+  assert.strictEqual(valid.message, 'RESCHEDULE_SELECT_DATE:date_20261130');
+  const invalidEvent = event({ messageId: 'tg_cb_bad/id', messageType: 'BUTTON', buttonPayload: 'HAMZAWE_CONFIRM' });
+  const invalid = env.sandbox.TelegramAdapter.parseIncomingPayload({
+    postData: { contents: JSON.stringify(envelope(invalidEvent)) }
+  });
+  assert.strictEqual(invalid, null);
+});
+
 test('T4-O1 — outbound request is signed for Worker, contains no Bot Token and keeps one-tap guidance', function() {
   const env = createEnv();
   const adapter = env.sandbox.TelegramAdapter;
@@ -201,9 +224,10 @@ test('T4-O1 — outbound request is signed for Worker, contains no Bot Token and
   assert.strictEqual(env.calls.length, 1, 'no blind retry after an ambiguous network outcome');
   const call = env.calls[0];
   assert.strictEqual(call.url, WORKER_URL);
-  assert.strictEqual(call.options.headers['X-Hamzawe-Signature'], hmacHex(call.options.payload, OUTBOUND_SECRET));
+  assert.strictEqual(call.options.headers['X-Hub-Signature'], hmacHex(call.options.payload, HUB_SEND_SECRET));
   const body = JSON.parse(call.options.payload);
   assert.strictEqual(body.op, 'sendMessage');
+  assert.strictEqual(body.clinic, CLINIC);
   assert.strictEqual(body.chatId, CHAT);
   assert.ok(body.text.includes('الضغط على الزر مرة واحدة فقط'));
   assert.strictEqual(JSON.stringify(body).includes('Bot Token'), false);
@@ -211,7 +235,7 @@ test('T4-O1 — outbound request is signed for Worker, contains no Bot Token and
 
 test('T4-O2 — outbound configuration is fail-closed and Worker failures are sanitized', function() {
   const env = createEnv();
-  delete env.props.TELEGRAM_OUTBOUND_SECRET;
+  delete env.props.TELEGRAM_HUB_SEND_SECRET;
   const missing = env.sandbox.TelegramAdapter.sendMessage(CHAT, 'x', null, 'rp_1');
   assert.strictEqual(missing.ok, false);
   assert.strictEqual(env.calls.length, 0);
@@ -235,10 +259,12 @@ test('T4-S1 — obsolete Hub direct-ingress payload is not accepted by the nativ
   assert.strictEqual(env.sent.length, 0);
 });
 
-test('T4-S2 — TelegramAdapter no longer exposes Telebot Creator configuration or direct Hub parser', function() {
+test('T4-S2 — Adapter uses Worker-mediated Hub properties and has no direct ingress parser', function() {
   const env = createEnv();
   const adapter = env.sandbox.TelegramAdapter;
-  assert.strictEqual(Object.keys(adapter.PROPERTY_KEYS).some(k => /HUB|CLINIC_SLUG/.test(k)), false);
+  assert.strictEqual(adapter.PROPERTY_KEYS.HUB_URL, 'TELEGRAM_HUB_SEND_URL');
+  assert.strictEqual(adapter.PROPERTY_KEYS.HUB_SEND_SECRET, 'TELEGRAM_HUB_SEND_SECRET');
+  assert.strictEqual(adapter.PROPERTY_KEYS.CLINIC_SLUG, 'TELEGRAM_CLINIC_SLUG');
   assert.strictEqual(typeof adapter._parseDirectHubPayload, 'undefined');
 });
 

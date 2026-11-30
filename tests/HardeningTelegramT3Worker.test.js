@@ -19,7 +19,11 @@ const ENV = {
   TELEGRAM_GATEWAY_SECRET: 'gateway-secret',
   TELEGRAM_OUTBOUND_SECRET: 'outbound-secret',
   HAMZAWE_WEBHOOK_URL: 'https://script.google.com/macros/s/ABC123/exec',
-  TELEGRAM_EXPECTED_BOT_ID: '8962342427'
+  TELEGRAM_EXPECTED_BOT_ID: '8962342427',
+  HUB_TO_CLINIC_SECRET: 'hub-inbound-secret',
+  TELEGRAM_CLINIC_SLUG: 'clinicb',
+  TELEGRAM_HUB_SEND_WEBHOOK_URL: 'https://tbc.example/webhook/hub_send',
+  TELEGRAM_HUB_SEND_SECRET: 'hub-send-secret'
 };
 const CHAT = '1222367779';
 const PHONE = '+964 785-720-9784';
@@ -60,7 +64,17 @@ let adapter;
 const originalFetch = globalThis.fetch;
 
 test('T3-C1 — required config and token format are validated without exposing values', async function() {
-  assert.deepStrictEqual(worker.REQUIRED_KEYS.slice().sort(), Object.keys(ENV).sort());
+  assert.deepStrictEqual(worker.REQUIRED_KEYS.slice().sort(), [
+    'TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_GATEWAY_SECRET',
+    'TELEGRAM_OUTBOUND_SECRET', 'HAMZAWE_WEBHOOK_URL', 'TELEGRAM_EXPECTED_BOT_ID'
+  ].sort());
+  assert.deepStrictEqual(worker.HUB_REQUIRED_KEYS.slice().sort(), [
+    'HUB_TO_CLINIC_SECRET', 'TELEGRAM_GATEWAY_SECRET', 'HAMZAWE_WEBHOOK_URL',
+    'TELEGRAM_EXPECTED_BOT_ID', 'TELEGRAM_CLINIC_SLUG'
+  ].sort());
+  assert.deepStrictEqual(worker.HUB_SEND_REQUIRED_KEYS.slice().sort(), [
+    'TELEGRAM_HUB_SEND_WEBHOOK_URL', 'TELEGRAM_HUB_SEND_SECRET', 'TELEGRAM_CLINIC_SLUG'
+  ].sort());
   assert.strictEqual(worker.validBotToken(ENV.TELEGRAM_BOT_TOKEN, '8962342427'), true);
   assert.strictEqual(worker.validBotToken('token-without-bot-id', '8962342427'), false);
   assert.strictEqual(worker.validBotToken('12345:abcdefghijklmnopqrstuvwxyz', '8962342427'), false);
@@ -220,9 +234,131 @@ test('T3-R1 — Apps Script redirects are host-validated and never re-POSTed', a
   assert.strictEqual(calls[0].init.method, 'POST');
 });
 
-test('T3-S1 — Telegram Worker is isolated from WhatsApp and contains no Telebot Creator protocol', function() {
+
+test('T3-H1 — signed Hub message becomes the existing Apps Script gateway envelope', async function() {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (init.method === 'POST') return new Response('', { status: 302, headers: { Location: 'https://script.googleusercontent.com/macros/echo?key=hub' } });
+    return new Response('OK', { status: 200 });
+  };
+  const payload = {
+    hubVersion: 'v1', timestampMs: Date.now(), clinic: ENV.TELEGRAM_CLINIC_SLUG,
+    update: { kind: 'message', chatId: CHAT, fromId: CHAT, messageId: 'tg_' + CHAT + '_91',
+      dateS: Math.floor(Date.now() / 1000), text: 'مرحبا من Hub' }
+  };
+  const raw = JSON.stringify(payload);
+  const signature = hmacHex(raw, ENV.HUB_TO_CLINIC_SECRET);
+  const response = await worker.default.fetch(request('/hub', raw, { 'X-Hub-Signature': signature }), ENV);
+  assert.strictEqual(response.status, 200);
+  assert.strictEqual((await response.json()).forwarded, true);
+  assert.strictEqual(calls.length, 2);
+  const envelope = JSON.parse(calls[0].init.body);
+  assert.strictEqual(envelope.event.messageId, 'tg_' + CHAT + '_91');
+  assert.strictEqual(envelope.event.channel, 'TELEGRAM');
+  assert.strictEqual(envelope.event.text, 'مرحبا من Hub');
+  assert.strictEqual(envelope.signature, hmacHex(JSON.stringify(envelope.event), ENV.TELEGRAM_GATEWAY_SECRET));
+  assert.strictEqual(calls[1].init.method, 'GET');
+});
+
+test('T3-H2 — Hub rejects invalid HMAC, stale timestamp, clinic mismatch, method and body size', async function() {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('OK'); };
+  const base = {
+    hubVersion: 'v1', timestampMs: Date.now(), clinic: ENV.TELEGRAM_CLINIC_SLUG,
+    update: { kind: 'message', chatId: CHAT, fromId: CHAT, messageId: 'tg_' + CHAT + '_92',
+      dateS: Math.floor(Date.now() / 1000), text: 'x' }
+  };
+  const raw = JSON.stringify(base);
+  const badSig = await worker.default.fetch(request('/hub', raw, { 'X-Hub-Signature': '0'.repeat(64) }), ENV);
+  assert.strictEqual(badSig.status, 401);
+  const stalePayload = Object.assign({}, base, { timestampMs: Date.now() - 300001 });
+  const staleRaw = JSON.stringify(stalePayload);
+  const stale = await worker.default.fetch(request('/hub', staleRaw, { 'X-Hub-Signature': hmacHex(staleRaw, ENV.HUB_TO_CLINIC_SECRET) }), ENV);
+  assert.strictEqual(stale.status, 401);
+  const wrongClinicPayload = Object.assign({}, base, { clinic: 'other-clinic' });
+  const wrongClinicRaw = JSON.stringify(wrongClinicPayload);
+  const wrongClinic = await worker.default.fetch(request('/hub', wrongClinicRaw, { 'X-Hub-Signature': hmacHex(wrongClinicRaw, ENV.HUB_TO_CLINIC_SECRET) }), ENV);
+  assert.strictEqual(wrongClinic.status, 403);
+  const wrongMethod = await worker.default.fetch(new Request('https://telegram-worker.example/hub', { method: 'GET' }), ENV);
+  assert.strictEqual(wrongMethod.status, 405);
+  const oversized = await worker.default.fetch(request('/hub', 'x'.repeat(65537), { 'X-Hub-Signature': '0'.repeat(64) }), ENV);
+  assert.strictEqual(oversized.status, 413);
+  assert.strictEqual(calls, 0);
+});
+
+test('T3-H3 — opaque callback IDs and bounded reschedule tokens are accepted; unsafe values fail closed', function() {
+  const normalized = worker.normalizeHubUpdate({
+    kind: 'callback', chatId: CHAT, fromId: CHAT, callbackId: 'cb-opaque_123',
+    messageId: 'tg_cb_cb-opaque_123', callbackData: '/hz RESCHEDULE_SELECT_SLOT:slot_abc-123'
+  }, Date.now(), ENV);
+  assert.strictEqual(normalized.ok, true);
+  assert.strictEqual(normalized.event.messageId, 'tg_cb_cb-opaque_123');
+  assert.strictEqual(normalized.event.buttonPayload, 'RESCHEDULE_SELECT_SLOT:slot_abc-123');
+  const unsafe = worker.normalizeHubUpdate({
+    kind: 'callback', chatId: CHAT, fromId: CHAT, callbackId: 'bad/id',
+    messageId: 'tg_cb_bad/id', callbackData: '/hz HAMZAWE_CONFIRM'
+  }, Date.now(), ENV);
+  assert.strictEqual(unsafe.ok, false);
+  const unknownButton = worker.normalizeHubUpdate({
+    kind: 'callback', chatId: CHAT, fromId: CHAT, callbackId: 'cb-2',
+    messageId: 'tg_cb_cb-2', callbackData: '/hz DOCTOR_APPROVE'
+  }, Date.now(), ENV);
+  assert.strictEqual(unknownButton.ignored, 'CALLBACK_NOT_FOR_CLINIC');
+});
+
+test('T3-H4 — /hub_send relays the exact signed body to TBC and returns duplicate metadata', async function() {
+  let captured;
+  globalThis.fetch = async (url, init) => {
+    captured = { url: String(url), init };
+    return new Response(JSON.stringify({ ok: true, result: { ok: true, duplicate: true, telegramMessageId: null } }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  const payload = {
+    clinic: ENV.TELEGRAM_CLINIC_SLUG, timestampMs: Date.now(), chatId: CHAT,
+    requestId: 'rp_tg_test_1', op: 'sendMessage', text: 'رد تجريبي',
+    replyMarkup: { inline_keyboard: [[{ text: 'تأكيد', callback_data: '/hz HAMZAWE_CONFIRM' }]] }
+  };
+  const raw = JSON.stringify(payload);
+  const signature = hmacHex(raw, ENV.TELEGRAM_HUB_SEND_SECRET);
+  const response = await worker.default.fetch(request('/hub_send', raw, { 'X-Hub-Signature': signature }), ENV);
+  assert.strictEqual(response.status, 200);
+  const answer = await response.json();
+  assert.strictEqual(answer.ok, true);
+  assert.strictEqual(answer.duplicate, true);
+  assert.strictEqual(captured.url, ENV.TELEGRAM_HUB_SEND_WEBHOOK_URL);
+  assert.strictEqual(captured.init.headers['X-Hub-Signature'], signature);
+  assert.strictEqual(new TextDecoder().decode(captured.init.body), raw);
+});
+
+test('T3-H5 — /hub_send rejects unsigned, stale and cross-clinic requests', async function() {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('{}'); };
+  const payload = {
+    clinic: ENV.TELEGRAM_CLINIC_SLUG, timestampMs: Date.now(), chatId: CHAT,
+    requestId: 'rp_tg_test_2', op: 'sendMessage', text: 'x'
+  };
+  const raw = JSON.stringify(payload);
+  const unsigned = await worker.default.fetch(request('/hub_send', raw), ENV);
+  assert.strictEqual(unsigned.status, 401);
+  const stalePayload = Object.assign({}, payload, { timestampMs: Date.now() - 300001 });
+  const staleRaw = JSON.stringify(stalePayload);
+  const stale = await worker.default.fetch(request('/hub_send', staleRaw, { 'X-Hub-Signature': hmacHex(staleRaw, ENV.TELEGRAM_HUB_SEND_SECRET) }), ENV);
+  assert.strictEqual(stale.status, 401);
+  const wrongPayload = Object.assign({}, payload, { clinic: 'other-clinic' });
+  const wrongRaw = JSON.stringify(wrongPayload);
+  const wrong = await worker.default.fetch(request('/hub_send', wrongRaw, { 'X-Hub-Signature': hmacHex(wrongRaw, ENV.TELEGRAM_HUB_SEND_SECRET) }), ENV);
+  assert.strictEqual(wrong.status, 403);
+  assert.strictEqual(calls, 0);
+});
+
+test('T3-S1 — Telegram Worker preserves Native fallback and exposes signed Hub routes', function() {
   const src = fs.readFileSync(path.join(ROOT, 'gateway/telegram-worker.mjs'), 'utf8');
-  assert.strictEqual(/HUB_TO_CLINIC|x-hub-signature|api\.telebotcreator\.com/i.test(src), false);
+  assert.ok(src.includes('HUB_TO_CLINIC_SECRET'));
+  assert.ok(src.includes('TELEGRAM_HUB_SEND_WEBHOOK_URL'));
+  assert.ok(src.includes("url.pathname === '/hub'"));
+  assert.ok(src.includes("url.pathname === '/hub_send'"));
   assert.strictEqual(/gateway\/cloudflare-worker|META_/i.test(src), false);
   assert.ok(src.includes('api.telegram.org'));
   assert.ok(src.includes('x-telegram-bot-api-secret-token'));
@@ -233,8 +369,11 @@ test('T3-S2 — Wrangler declares exactly the native gateway secrets and remains
   const whatsapp = JSON.parse(fs.readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8'));
   assert.strictEqual(telegram.name, 'hamzawe-telegram-gateway');
   assert.strictEqual(telegram.env.staging.name, 'hamzawe-telegram-gateway-staging');
-  assert.deepStrictEqual(telegram.secrets.required.slice().sort(), worker.REQUIRED_KEYS.slice().sort());
-  assert.deepStrictEqual(telegram.env.staging.secrets.required.slice().sort(), worker.REQUIRED_KEYS.slice().sort());
+  const allRequired = Array.from(new Set([
+    ...worker.REQUIRED_KEYS, ...worker.HUB_REQUIRED_KEYS, ...worker.HUB_SEND_REQUIRED_KEYS
+  ])).sort();
+  assert.deepStrictEqual(telegram.secrets.required.slice().sort(), allRequired);
+  assert.deepStrictEqual(telegram.env.staging.secrets.required.slice().sort(), allRequired);
   assert.notStrictEqual(telegram.name, whatsapp.name);
 });
 

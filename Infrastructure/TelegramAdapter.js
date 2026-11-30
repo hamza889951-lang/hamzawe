@@ -30,8 +30,9 @@ const TelegramAdapter = {
     ENABLED: 'TELEGRAM_ENABLED',
     GATEWAY_SECRET: 'TELEGRAM_GATEWAY_SECRET',
     EXPECTED_BOT_ID: 'TELEGRAM_EXPECTED_BOT_ID',
-    OUTBOUND_URL: 'TELEGRAM_OUTBOUND_URL',
-    OUTBOUND_SECRET: 'TELEGRAM_OUTBOUND_SECRET'
+    HUB_URL: 'TELEGRAM_HUB_SEND_URL',
+    HUB_SEND_SECRET: 'TELEGRAM_HUB_SEND_SECRET',
+    CLINIC_SLUG: 'TELEGRAM_CLINIC_SLUG'
   },
 
   MAX_REPLY_LENGTH: 4096,
@@ -132,7 +133,7 @@ const TelegramAdapter = {
       if (!externalId || !fromId || externalId !== fromId) return null;
 
       var messageId = typeof event.messageId === 'string' ? event.messageId : '';
-      if (messageId.length > 80 || !/^tg_(?:cb_)?[0-9]+(?:_[0-9]+)?$/.test(messageId)) return null;
+      if (messageId.length > 80 || !/^(?:tg_[1-9][0-9]{0,19}(?:_[1-9][0-9]{0,19})?|tg_cb_[A-Za-z0-9_-]{1,64})$/.test(messageId)) return null;
 
       var timestampMs = Number(event.timestampMs);
       if (!isFinite(timestampMs) || timestampMs <= 0) return null;
@@ -149,7 +150,7 @@ const TelegramAdapter = {
         buttonPayload = String(event.buttonPayload || '');
         if (Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) {
           canonicalMessage = this.PATIENT_BUTTON_MAP[buttonPayload];
-        } else if (/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(buttonPayload)) {
+        } else if (/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,56}$/.test(buttonPayload)) {
           canonicalMessage = buttonPayload;
         } else {
           return null;
@@ -245,7 +246,7 @@ const TelegramAdapter = {
       var id = entries[i].id;
       if (typeof id !== 'string' ||
           (!Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, id) &&
-           !/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,100}$/.test(id))) {
+           !/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,56}$/.test(id))) {
         continue;
       }
       var title = typeof entries[i].title === 'string' && entries[i].title.trim()
@@ -266,14 +267,15 @@ const TelegramAdapter = {
         typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(requestId)) {
       return Result.fail('INVALID_ARGUMENT', 'A numeric chatId, non-empty text and a requestId are required');
     }
-
     var props = PropertiesService.getScriptProperties();
-    var workerUrl = props.getProperty(this.PROPERTY_KEYS.OUTBOUND_URL);
-    var secret = props.getProperty(this.PROPERTY_KEYS.OUTBOUND_SECRET);
-    if (!workerUrl || !secret) {
-      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Telegram Worker outbound configuration is incomplete');
+    var hubUrl = props.getProperty(this.PROPERTY_KEYS.HUB_URL);
+    var secret = props.getProperty(this.PROPERTY_KEYS.HUB_SEND_SECRET);
+    var clinic = props.getProperty(this.PROPERTY_KEYS.CLINIC_SLUG);
+    if (!hubUrl || !secret || !clinic ||
+        !/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?\/hub_send$/.test(hubUrl) ||
+        !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(clinic)) {
+      return Result.fail('TELEGRAM_NOT_CONFIGURED', 'Hub send configuration is incomplete');
     }
-
     var hasButtons = !!(replyMarkup && (
       (Array.isArray(replyMarkup.inline_keyboard) && replyMarkup.inline_keyboard.length > 0) ||
       (Array.isArray(replyMarkup.keyboard) && replyMarkup.keyboard.length > 0)
@@ -283,8 +285,8 @@ const TelegramAdapter = {
     if (hasButtons && outgoingText.indexOf(oneTapNote) === -1) {
       outgoingText = outgoingText.slice(0, Math.max(0, this.MAX_REPLY_LENGTH - oneTapNote.length - 2)) + '\n\n' + oneTapNote;
     }
-
     var payload = {
+      clinic: clinic,
       timestampMs: Clock.now().getTime(),
       requestId: requestId,
       op: 'sendMessage',
@@ -293,47 +295,68 @@ const TelegramAdapter = {
     };
     if (replyMarkup) payload.replyMarkup = replyMarkup;
 
+    // Retry only with the identical requestId/body. TBC's request ring is
+    // bounded; a send accepted but not persisted by TBC can still be repeated.
     var body = JSON.stringify(payload);
     var signature = this._hmacHex(body, secret);
-    var response;
-    try {
-      response = UrlFetchApp.fetch(workerUrl, {
-        method: 'post',
-        contentType: 'application/json',
-        payload: body,
-        headers: { 'X-Hamzawe-Signature': signature },
-        muteHttpExceptions: true,
-        followRedirects: false
-      });
-    } catch (e) {
-      var exceptionName = e && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.name)
-        ? e.name : 'UnknownError';
-      return Result.fail('TELEGRAM_WORKER_UNREACHABLE', 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_1');
-    }
-
-    var status = response.getResponseCode();
-    var parsed;
-    try { parsed = JSON.parse(response.getContentText()); }
-    catch (e) {
+    var firstFailure = null;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var response;
+      try {
+        response = UrlFetchApp.fetch(hubUrl, {
+          method: 'post', contentType: 'application/json', payload: body,
+          headers: { 'X-Hub-Signature': signature }, muteHttpExceptions: true,
+          followRedirects: false
+        });
+      } catch (e) {
+        var exceptionName = e && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.name)
+          ? e.name : 'UnknownError';
+        if (!firstFailure) firstFailure = {
+          code: 'TELEGRAM_HUB_UNREACHABLE',
+          message: 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_1'
+        };
+        continue;
+      }
+      var status = response.getResponseCode();
+      var answer = null;
+      try { answer = JSON.parse(response.getContentText()); }
+      catch (e) {
+        if (status >= 500) {
+          if (!firstFailure) firstFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'HTTP_STATUS_' + status };
+          continue;
+        }
+        return Result.fail('TELEGRAM_HUB_BAD_RESPONSE',
+          status === 200 ? 'HTTP_200_RESPONSE_NOT_JSON' : 'HTTP_STATUS_' + status);
+      }
+      if (status >= 500) {
+        if (answer && answer.error === 'bot_blocked') {
+          return Result.fail('TELEGRAM_BOT_BLOCKED', 'WORKER_REJECTED_BOT_BLOCKED');
+        }
+        if (!firstFailure) firstFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'HTTP_STATUS_' + status };
+        continue;
+      }
+      if (status !== 200) {
+        var statusError = answer && typeof answer.error === 'string' &&
+          /^[a-z][a-z0-9_]{0,39}$/.test(answer.error) ? answer.error : 'unknown';
+        return Result.fail(
+          statusError === 'bot_blocked' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_HUB_REJECTED',
+          'WORKER_REJECTED_' + statusError.toUpperCase()
+        );
+      }
+      if (answer && answer.ok === true) {
+        return Result.ok({
+          duplicate: answer.duplicate === true,
+          telegramMessageId: answer.telegramMessageId === undefined ? null : answer.telegramMessageId
+        });
+      }
+      var rawError = answer && typeof answer.error === 'string' ? answer.error : 'unknown';
+      var safeError = /^[a-z][a-z0-9_]{0,39}$/.test(rawError) ? rawError : 'unclassified';
       return Result.fail(
-        status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_BAD_RESPONSE',
-        status === 200 ? 'HTTP_200_RESPONSE_NOT_JSON' : 'HTTP_STATUS_' + status
+        safeError === 'bot_blocked' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_HUB_REJECTED',
+        'WORKER_REJECTED_' + safeError.toUpperCase()
       );
     }
-
-    if (status === 200 && parsed && parsed.ok === true) {
-      return Result.ok({
-        duplicate: false,
-        telegramMessageId: parsed.telegramMessageId === undefined ? null : parsed.telegramMessageId
-      });
-    }
-    var rawError = parsed && typeof parsed.error === 'string' ? parsed.error : 'unknown';
-    var safeError = /^[A-Z][A-Z0-9_]{0,39}$/.test(rawError) ? rawError : 'UNCLASSIFIED';
-    return Result.fail(
-      safeError === 'TELEGRAM_BOT_BLOCKED' ? 'TELEGRAM_BOT_BLOCKED' :
-        (status === 502 ? 'TELEGRAM_API_UNREACHABLE' : 'TELEGRAM_WORKER_REJECTED'),
-      'WORKER_REJECTED_' + safeError
-    );
+    return Result.fail(firstFailure.code, firstFailure.message);
   },
 
   _hmacHex: function(data, secret) {
