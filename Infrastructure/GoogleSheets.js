@@ -217,6 +217,45 @@ const GoogleSheets = {
   },
 
   /**
+   * Write one named column for explicit physical row numbers.
+   * Only consecutive rows are grouped; no unrelated columns or rows are
+   * included in a write range. The caller owns synchronization/revalidation.
+   */
+  updateColumnValuesByRowNumbers: function(sheetName, columnName, rowNumbers, value) {
+    if (!rowNumbers || rowNumbers.length === 0) return { updated: 0 };
+    var sheet = this._getSheet(sheetName);
+    var lastRow = sheet.getLastRow();
+    var lastColumn = sheet.getLastColumn();
+    var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+    var columnIndex = headers.indexOf(columnName);
+    if (columnIndex < 0) throw new Error('COLUMN_NOT_FOUND: ' + columnName);
+
+    var sorted = rowNumbers.slice().sort(function(a, b) { return a - b; });
+    for (var i = 0; i < sorted.length; i++) {
+      if (!Number.isInteger(sorted[i]) || sorted[i] < 2 || sorted[i] > lastRow) {
+        throw new Error('INVALID_ROW_NUMBER: ' + sorted[i]);
+      }
+      if (i > 0 && sorted[i] === sorted[i - 1]) {
+        throw new Error('DUPLICATE_ROW_NUMBER: ' + sorted[i]);
+      }
+    }
+
+    var writes = 0;
+    var start = 0;
+    while (start < sorted.length) {
+      var end = start + 1;
+      while (end < sorted.length && sorted[end] === sorted[end - 1] + 1) end++;
+      var count = end - start;
+      var values = [];
+      for (var j = 0; j < count; j++) values.push([value]);
+      sheet.getRange(sorted[start], columnIndex + 1, count, 1).setValues(values);
+      writes++;
+      start = end;
+    }
+    return { updated: sorted.length, writes: writes };
+  },
+
+  /**
    * Update one fresh row located by a point lookup rather than rereading the
    * entire sheet. First-match semantics are preserved.
    */
