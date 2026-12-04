@@ -385,8 +385,24 @@ const BookingService = {
       Config.VOCABULARY.COMMANDS.CONFIRM_RESERVATION,
       { phone: phone, slotId: slotId },
       function() {
+        // One operation-scoped Settings snapshot: avoid repeated Sheets reads
+        // and keep external I/O outside the slot's ScriptLock critical section.
+        var settingsResult = SettingsRepository.getSettingsResult();
+        if (!settingsResult || !settingsResult.ok || !settingsResult.data) {
+          return settingsResult && !settingsResult.ok
+            ? settingsResult
+            : Result.fail('SETTINGS_READ_FAILED', 'Unable to read clinic settings for reservation confirmation');
+        }
+        var settings = settingsResult.data;
+        var workStart = BookingService._parseHourMinuteText(settings.work_start);
+        if (!workStart) {
+          return Result.fail('BOOKING_PRESENTATION_ERROR', 'Invalid work_start in Settings');
+        }
+        var clinicWorkStartDisplay = BookingService._formatArabicClinicTime(workStart.hour, workStart.minute);
+        var slotDurationInfo = SettingsRepository.getSlotDurationInfo(settings);
+        var slotDurationMinutes = slotDurationInfo.minutes;
+
         var confirmedBusNumber = null;
-        var clinicWorkStartDisplay = null;
 
         const updateResult = SlotRepository.atomicUpdate(slotId, function(freshSlot) {
           if (freshSlot.phone !== phone) {
@@ -404,11 +420,8 @@ const BookingService = {
 
           const busResult = BusNumberCalculator.fromSlot(freshSlot);
           if (!busResult.ok) return busResult;
-          const workStartResult = BookingService._getClinicWorkStartDisplay();
-          if (!workStartResult.ok) return workStartResult;
 
           confirmedBusNumber = busResult.data.busNumber;
-          clinicWorkStartDisplay = workStartResult.data;
 
           return Result.ok({ status: Config.VOCABULARY.STATUS.CONFIRMED });
         });
@@ -428,7 +441,7 @@ const BookingService = {
         const startTime = startMs !== null ? DateUtils.fromTimestamp(startMs) : null;
         // ── مدة الفتحة عبر SettingsRepository (مصدر الحقيقة الوحيد) ──
         const endTime = startTime
-          ? DateUtils.addMinutes(startTime, SettingsRepository.getSlotDurationMinutes())
+          ? DateUtils.addMinutes(startTime, slotDurationMinutes)
           : null;
 
         // ── أمر تنفيذ معماري: عرض رقم الباص للعيادة في التقويم ──
