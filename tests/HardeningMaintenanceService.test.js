@@ -29,7 +29,7 @@ function createHarness() {
   sandbox.ConfirmedAppointmentReconciliationService = { run: function() { return state.reconciliationResult; } };
   sandbox.LogRepository = { write: function(entry) { state.logs.push(entry); } };
   const source = fs.readFileSync(path.join(__dirname, '..', 'Application/MaintenanceService.js'), 'utf8');
-  vm.runInContext(source + '\\nthis.MaintenanceService = MaintenanceService;', sandbox, { filename: 'Application/MaintenanceService.js' });
+  vm.runInContext(source + '\nthis.MaintenanceService = MaintenanceService;', sandbox, { filename: 'Application/MaintenanceService.js' });
   return { sandbox: sandbox, state: state };
 }
 
