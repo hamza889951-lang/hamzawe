@@ -235,18 +235,42 @@ const GoogleSheets = {
     );
     if (rowNumber === null) return false;
 
+    // Resolve the requested columns once, then write only contiguous runs.
+    // A whole-row write is deliberately avoided: unrelated cells may contain
+    // formulas or values owned by another operation.
+    var updates = [];
     Object.keys(fields).forEach(function(key) {
       var fieldColIndex = headers.indexOf(key);
       if (fieldColIndex !== -1) {
-        var cell = sheet.getRange(rowNumber, fieldColIndex + 1);
-        // Preserve string storage values; Sheets otherwise may coerce ISO-like
-        // strings into Date values, changing their representation on readback.
-        if (typeof fields[key] === 'string') {
-          cell.setNumberFormat('@');
-        }
-        cell.setValue(fields[key]);
+        updates.push({ column: fieldColIndex + 1, value: fields[key] });
       }
     });
+
+    updates.sort(function(a, b) { return a.column - b.column; });
+
+    var start = 0;
+    while (start < updates.length) {
+      var end = start + 1;
+      while (end < updates.length &&
+             updates[end].column === updates[end - 1].column + 1) {
+        end++;
+      }
+
+      var run = updates.slice(start, end);
+      var values = run.map(function(update) { return update.value; });
+
+      // Keep ISO-like strings as literal text without touching formats in
+      // unrelated cells. Formatting is applied before the single run write.
+      for (var i = 0; i < run.length; i++) {
+        if (typeof run[i].value === 'string') {
+          sheet.getRange(rowNumber, run[i].column).setNumberFormat('@');
+        }
+      }
+
+      sheet.getRange(rowNumber, run[0].column, 1, run.length).setValues([values]);
+      start = end;
+    }
+
     return true;
   },
 
