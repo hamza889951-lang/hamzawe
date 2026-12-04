@@ -54,7 +54,7 @@ function row(id, rowNumber, status, sortKey) {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { expired: 1, writes: 1 });
   assert.strictEqual(h.state.locked, 1, 'operation must own the repository script lock');
   assert.strictEqual(h.state.reads, 1, 'one fresh Availability snapshot is read inside the lock');
-  assert.deepStrictEqual(h.state.writes[0].rows, [2]);
+  assert.deepStrictEqual(Array.from(h.state.writes[0].rows), [2]);
   assert.strictEqual(h.state.writes[0].column, 'status');
   assert.strictEqual(h.state.writes[0].value, 'EXPIRED');
 })();
