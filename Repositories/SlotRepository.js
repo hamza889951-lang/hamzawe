@@ -196,6 +196,69 @@ const SlotRepository = {
     });
   },
 
+  /**
+   * Clean all expired RESERVED holds from one fresh Availability snapshot.
+   * Discovery, identity checks, expiry checks, StateMachine validation and
+   * writes share the script-wide lock. This replaces per-candidate point
+   * reads/lock acquisitions while preserving the final freshness boundary.
+   */
+  cleanupExpiredReservations: function(nowMs) {
+    return Lock.runExclusive('maintenance-reservation-cleanup', function() {
+      var rows;
+      try {
+        rows = GoogleSheets.getAllRows(Config.VOCABULARY.SHEETS.AVAILABILITY);
+      } catch (e) {
+        return Result.fail('RESERVATION_CLEANUP_READ_FAILED',
+          'Failed to read Availability during expired reservation cleanup', { message: e.message });
+      }
+      var seenIds = {};
+      var rowNumbers = [];
+      var skipped = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!row || !row.slot_id || !Number.isInteger(row._rowNumber) || row._rowNumber < 2) {
+          return Result.fail('RESERVATION_CLEANUP_INVALID_ROW',
+            'Availability contains a row without a valid slot identity/row number',
+            { rowNumber: row && row._rowNumber });
+        }
+        var id = String(row.slot_id);
+        if (seenIds[id]) {
+          return Result.fail('RESERVATION_CLEANUP_DUPLICATE_SLOT_ID',
+            'Duplicate slot_id prevents safe reservation cleanup', { slotId: id });
+        }
+        seenIds[id] = true;
+        if (row.status !== Config.VOCABULARY.STATUS.RESERVED) continue;
+        var until = Number(row.reserved_until_unix);
+        if (!isFinite(until)) { skipped++; continue; }
+        if (until >= nowMs) continue;
+        var nextStatus = StateMachine.resolve(row.status, 'CleanupReservation');
+        if (nextStatus !== Config.VOCABULARY.STATUS.FREE) {
+          return Result.fail('RESERVATION_CLEANUP_INVALID_TRANSITION',
+            'StateMachine rejected expired reservation cleanup', { slotId: id, status: row.status });
+        }
+        rowNumbers.push(row._rowNumber);
+      }
+      if (!rowNumbers.length) return Result.ok({ cleaned: 0, skipped: skipped, writes: 0 });
+      try {
+        var write = GoogleSheets.updateRowsFieldsByRowNumbers(
+          Config.VOCABULARY.SHEETS.AVAILABILITY,
+          rowNumbers,
+          {
+            status: Config.VOCABULARY.STATUS.FREE,
+            patient_name: '',
+            phone: '',
+            reserved_until: '',
+            reserved_until_unix: ''
+          }
+        );
+        return Result.ok({ cleaned: write.updated, skipped: skipped, writes: write.writes });
+      } catch (e) {
+        return Result.fail('RESERVATION_CLEANUP_WRITE_FAILED',
+          'Failed to write expired reservation cleanup', { message: e.message, candidateCount: rowNumbers.length });
+      }
+    });
+  },
+
   cleanupExpiredReservation: function(slotId, nowMs) {
     return Lock.runExclusive('maintenance', function() {
       var slot = SlotRepository.findById(slotId);
