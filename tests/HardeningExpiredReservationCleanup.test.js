@@ -33,7 +33,7 @@ function harness(options) {
     }
   };
   const source = fs.readFileSync(path.join(__dirname, '..', 'Repositories/SlotRepository.js'), 'utf8');
-  vm.runInContext(source + '\\nthis.SlotRepository = SlotRepository;', sandbox, { filename: 'Repositories/SlotRepository.js' });
+  vm.runInContext(source + '\nthis.SlotRepository = SlotRepository;', sandbox, { filename: 'Repositories/SlotRepository.js' });
   return { api: sandbox.SlotRepository, state: state };
 }
 function row(id, rowNumber, status, expiry) {
@@ -93,7 +93,7 @@ function row(id, rowNumber, status, expiry) {
   sandbox.StateMachine = { resolve: () => null };
   sandbox.GoogleSheets = { getAllRows: () => [row('A',2,'RESERVED','10')], updateRowsFieldsByRowNumbers: () => { throw new Error('must not write'); } };
   const src = fs.readFileSync(path.join(__dirname, '..', 'Repositories/SlotRepository.js'), 'utf8');
-  vm.runInContext(src + '\\nthis.SlotRepository = SlotRepository;', sandbox);
+  vm.runInContext(src + '\nthis.SlotRepository = SlotRepository;', sandbox);
   const result = sandbox.SlotRepository.cleanupExpiredReservations(100);
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'RESERVATION_CLEANUP_INVALID_TRANSITION');
