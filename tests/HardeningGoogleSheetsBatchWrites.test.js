@@ -132,4 +132,40 @@ function createHarness() {
   assert.strictEqual(h.calls.setValue, 0);
 })();
 
+
+(function columnWritesBatchOnlyTargetedPhysicalRows() {
+  const h = createHarness();
+  h.rows.push(['SLOT-2', 'Name 2', '9647000000002', '=SUM(2,3)', '']);
+  h.rows.push(['SLOT-3', 'Name 3', '9647000000003', '=SUM(3,4)', '']);
+  h.rows.push(['SLOT-4', 'Name 4', '9647000000004', '=SUM(4,5)', '']);
+
+  const result = h.api.updateColumnValuesByRowNumbers('Availability', 'phone', [2, 3, 5], 'EXPIRED');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result)), { updated: 3, writes: 2 });
+  assert.strictEqual(h.calls.setValues.length, 2, 'adjacent physical rows share one column write');
+  assert.deepStrictEqual(h.calls.setValues.map(x => [x.row, x.col, x.rows, x.columns]), [[2, 3, 2, 1], [5, 3, 1, 1]]);
+  assert.strictEqual(h.rows[1][2], 'EXPIRED');
+  assert.strictEqual(h.rows[2][2], 'EXPIRED');
+  assert.strictEqual(h.rows[4][2], 'EXPIRED');
+  assert.strictEqual(h.rows[1][1], 'Old Name', 'non-target columns remain unchanged');
+  assert.strictEqual(h.rows[1][3], '=SUM(1,2)', 'formula-owned column remains unchanged');
+})();
+
+(function columnWritesRejectInvalidAndDuplicateRowsBeforeWriting() {
+  [ [2, 2], [1], [2.5], [99], ['2'] ].forEach(function(rowNumbers) {
+    const h = createHarness();
+    assert.throws(function() {
+      h.api.updateColumnValuesByRowNumbers('Availability', 'phone', rowNumbers, 'X');
+    });
+    assert.strictEqual(h.calls.setValues.length, 0, 'invalid row batch must fail before any write');
+  });
+})();
+
+(function columnWritesRejectMissingColumnBeforeWriting() {
+  const h = createHarness();
+  assert.throws(function() {
+    h.api.updateColumnValuesByRowNumbers('Availability', 'missing_column', [2], 'X');
+  }, /COLUMN_NOT_FOUND/);
+  assert.strictEqual(h.calls.setValues.length, 0);
+})();
+
 console.log('GoogleSheets batch row-write tests passed.');
