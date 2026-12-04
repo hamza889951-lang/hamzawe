@@ -141,6 +141,61 @@ const SlotRepository = {
     return Result.ok(Object.assign({ slotId: slotId }, decision.data));
   },
 
+  /**
+   * Expire open slots as one repository-owned critical section.
+   * Candidate discovery and final state/time validation use the same fresh
+   * snapshot while holding the script-wide lock shared with atomic slot writes.
+   * Only the status column is written; row snapshots are never written back.
+   */
+  expirePassedFreeSlots: function(nowMs) {
+    return Lock.runExclusive('maintenance-expiration', function() {
+      var rows;
+      try {
+        rows = GoogleSheets.getAllRows(Config.VOCABULARY.SHEETS.AVAILABILITY);
+      } catch (e) {
+        return Result.fail('SLOT_EXPIRATION_READ_FAILED',
+          'Failed to read Availability during expiration', { message: e.message });
+      }
+
+      var seenIds = {};
+      var rowNumbers = [];
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!row || !row.slot_id || !Number.isInteger(row._rowNumber)) {
+          return Result.fail('SLOT_EXPIRATION_INVALID_ROW',
+            'Availability contains a row without a valid slot_id/row number',
+            { rowNumber: row && row._rowNumber });
+        }
+        var id = String(row.slot_id);
+        if (seenIds[id]) {
+          return Result.fail('SLOT_EXPIRATION_DUPLICATE_SLOT_ID',
+            'Duplicate slot_id prevents safe expiration',
+            { slotId: id });
+        }
+        seenIds[id] = true;
+
+        if (row.status !== Config.VOCABULARY.STATUS.FREE) continue;
+        var slotTime = LegacySlotTimeParser.toComparableTime(row.sort_key);
+        if (slotTime === null || slotTime >= nowMs) continue;
+        rowNumbers.push(row._rowNumber);
+      }
+
+      if (rowNumbers.length === 0) return Result.ok({ expired: 0, writes: 0 });
+      try {
+        var write = GoogleSheets.updateColumnValuesByRowNumbers(
+          Config.VOCABULARY.SHEETS.AVAILABILITY,
+          'status',
+          rowNumbers,
+          Config.VOCABULARY.STATUS.EXPIRED
+        );
+        return Result.ok({ expired: write.updated, writes: write.writes });
+      } catch (e) {
+        return Result.fail('SLOT_EXPIRATION_WRITE_FAILED',
+          'Failed to write expired slot statuses', { message: e.message });
+      }
+    });
+  },
+
   cleanupExpiredReservation: function(slotId, nowMs) {
     return Lock.runExclusive('maintenance', function() {
       var slot = SlotRepository.findById(slotId);
