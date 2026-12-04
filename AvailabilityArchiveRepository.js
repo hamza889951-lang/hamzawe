@@ -159,6 +159,11 @@ const AvailabilityArchiveRepository = {
   deleteRecords: function(records, cutoffDate) {
     if (!records || records.length === 0) return Result.ok({ deleted: 0 });
 
+    // Row-number snapshots and the final structural delete must share the
+    // same script-wide lock as slot mutations. This prevents a concurrent
+    // lifecycle write or another structural delete from invalidating the
+    // physical row mapping between fresh-read and delete.
+    return Lock.runExclusive('availability-retention-delete', function() {
     var currentRows;
     try {
       currentRows = GoogleSheets.getAllRows(this.SOURCE_SHEET_NAME);
@@ -260,6 +265,7 @@ const AvailabilityArchiveRepository = {
     }
 
     return Result.ok({ deleted: rowNumbers.length });
+    });
   },
 
   _toRecord: function(row) {
