@@ -31,6 +31,9 @@ jobs:
           set -euo pipefail
           node --check Infrastructure/GoogleCalendar.js
           node --check Infrastructure/GoogleSheets.js
+          node --check Repositories/SlotRepository.js
+          node --check Application/MaintenanceService.js
+          node --check tests/HardeningExpiredReservationCleanup.test.js
           node --check Application/BookingService.js
           node --check tests/HardeningBookingConfirmationEfficiency.test.js
           node --check Application/B6LifecycleService.js
@@ -149,6 +152,13 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningSchedulePromotion.test.js
+
+      - name: Targeted batched expired reservation cleanup test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningExpiredReservationCleanup.test.js
+          node tests/HardeningMaintenanceService.test.js
 
       - name: Targeted locked slot expiration test
         shell: bash
