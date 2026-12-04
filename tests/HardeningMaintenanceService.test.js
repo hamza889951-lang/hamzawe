@@ -41,7 +41,8 @@ function createHarness() {
   sandbox.ConfirmedAppointmentReconciliationService = { run: function() { return state.reconciliationResult; } };
   sandbox.LogRepository = { write: function(entry) { state.logs.push(entry); } };
   const source = fs.readFileSync(path.join(__dirname, '..', 'Application/MaintenanceService.js'), 'utf8');
-  vm.runInContext(source + '\nthis.MaintenanceService = MaintenanceService;', sandbox, { filename: 'Application/MaintenanceService.js' });
+  vm.runInContext(source + '
+this.MaintenanceService = MaintenanceService;', sandbox, { filename: 'Application/MaintenanceService.js' });
   return { sandbox: sandbox, state: state };
 }
 
@@ -53,12 +54,12 @@ test('Maintenance cleanup fails closed when candidate query fails', function() {
   assert.strictEqual(result.error.code, 'MAINTENANCE_CLEANUP_QUERY_FAILED');
 });
 
-test('Maintenance expiration fails closed when candidate query fails', function() {
+test('Maintenance expiration fails closed when repository operation fails', function() {
   const h = createHarness();
-  h.state.queryResult = { ok: false, error: { code: 'AVAILABILITY_QUERY_FAILED' } };
+  h.state.expirationResult = { ok: false, error: { code: 'SLOT_EXPIRATION_READ_FAILED' } };
   const result = h.sandbox.MaintenanceService.runExpiration();
   assert.strictEqual(result.ok, false);
-  assert.strictEqual(result.error.code, 'MAINTENANCE_EXPIRATION_QUERY_FAILED');
+  assert.strictEqual(result.error.code, 'MAINTENANCE_EXPIRATION_FAILED');
   assert.strictEqual(h.state.expirationCalls, 1, 'expiration delegates to the repository operation');
   assert.strictEqual(h.state.updateBatchCalls, 0, 'Application must not perform snapshot batch writes');
 });
@@ -66,6 +67,7 @@ test('Maintenance expiration fails closed when candidate query fails', function(
 test('Maintenance aggregate exposes query failures instead of reporting success', function() {
   const h = createHarness();
   h.state.queryResult = { ok: false, error: { code: 'AVAILABILITY_QUERY_FAILED' } };
+  h.state.expirationResult = { ok: false, error: { code: 'SLOT_EXPIRATION_READ_FAILED' } };
   const result = h.sandbox.MaintenanceService.run();
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'MAINTENANCE_PARTIAL_FAILURE');
@@ -74,7 +76,26 @@ test('Maintenance aggregate exposes query failures instead of reporting success'
   assert.ok(h.state.logs.some(entry => entry.command === 'MAINTENANCE_RUN' && entry.success === false));
 });
 
-test('Maintenance expiration propagates repository failure', function() {\n  const h = createHarness();\n  h.state.expirationResult = { ok: false, error: { code: 'SLOT_EXPIRATION_READ_FAILED' } };\n  const result = h.sandbox.MaintenanceService.runExpiration();\n  assert.strictEqual(result.ok, false);\n  assert.strictEqual(result.error.code, 'MAINTENANCE_EXPIRATION_FAILED');\n});\n\ntest('Maintenance expiration delegates one timestamp and reports count', function() {\n  const h = createHarness();\n  h.state.expirationResult = { ok: true, data: { expired: 3, writes: 2 } };\n  const result = h.sandbox.MaintenanceService.runExpiration();\n  assert.strictEqual(result.ok, true);\n  assert.strictEqual(result.data.expired, 3);\n  assert.strictEqual(h.state.expirationCalls, 1);\n  assert.strictEqual(h.state.expirationNowMs, new Date(h.state.nowIso).getTime());\n  assert.strictEqual(h.state.updateBatchCalls, 0);\n});\n\ntest('Maintenance keeps normal empty-query behavior', function() {
+test('Maintenance expiration propagates repository failure', function() {
+  const h = createHarness();
+  h.state.expirationResult = { ok: false, error: { code: 'SLOT_EXPIRATION_READ_FAILED' } };
+  const result = h.sandbox.MaintenanceService.runExpiration();
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'MAINTENANCE_EXPIRATION_FAILED');
+});
+
+test('Maintenance expiration delegates one timestamp and reports count', function() {
+  const h = createHarness();
+  h.state.expirationResult = { ok: true, data: { expired: 3, writes: 2 } };
+  const result = h.sandbox.MaintenanceService.runExpiration();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.expired, 3);
+  assert.strictEqual(h.state.expirationCalls, 1);
+  assert.strictEqual(h.state.expirationNowMs, new Date(h.state.nowIso).getTime());
+  assert.strictEqual(h.state.updateBatchCalls, 0);
+});
+
+test('Maintenance keeps normal empty-query behavior', function() {
   const h = createHarness();
   const result = h.sandbox.MaintenanceService.run();
   assert.strictEqual(result.ok, true);
@@ -88,4 +109,5 @@ tests.forEach(function(entry) {
   catch (error) { failures++; console.error('FAIL:', entry.name); console.error(error.stack || error.message); }
 });
 if (failures > 0) process.exit(1);
-console.log('\\n' + (tests.length - failures) + '/' + tests.length + ' tests passed');
+console.log('\
+' + (tests.length - failures) + '/' + tests.length + ' tests passed');
