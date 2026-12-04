@@ -1656,6 +1656,12 @@ function createBookingSandbox() {
   sb.PropertiesService = { getScriptProperties: function() { return { getProperty: function() { return null; }, setProperty: function() {} }; } };
   sb.SettingsRepository = {
     getAll: function() { return { work_start: '16:00', 'Slot Duration (min)': '30' }; },
+    getSettingsResult: function() {
+      return sb.Result.ok({ work_start: '16:00', 'Slot Duration (min)': '30' });
+    },
+    getSlotDurationInfo: function(settings) {
+      return { minutes: Number(settings['Slot Duration (min)']), source: 'CONFIGURED' };
+    },
     getSlotDurationMinutes: function() { return 30; }
   };
   sb.BusNumberCalculator = { fromSlot: function() { return { ok: true, data: { busNumber: 3 } }; } };
