@@ -2,47 +2,15 @@ const MaintenanceService = {
 
   runCleanup: function() {
     var nowMs = Clock.now().getTime();
-    var candidateQuery = SlotRepository.queryResult(function(row) {
-      if (row.status !== Config.VOCABULARY.STATUS.RESERVED) return false;
-      var until = Number(row.reserved_until_unix);
-      if (isNaN(until)) return false;
-      return until < nowMs;
-    });
-    if (!candidateQuery.ok) {
+    var result = SlotRepository.cleanupExpiredReservations(nowMs);
+    if (!result.ok) {
       return Result.fail(
-        'MAINTENANCE_CLEANUP_QUERY_FAILED',
-        'Failed to read Availability while finding expired reservations',
-        candidateQuery.error
+        'MAINTENANCE_CLEANUP_FAILED',
+        'Failed to safely clean expired reservations',
+        result.error
       );
     }
-    var expiredCandidates = candidateQuery.data;
-
-    if (expiredCandidates.length === 0) {
-      return Result.ok({ cleaned: 0, skipped: 0 });
-    }
-
-    var cleaned = 0;
-    var skipped = 0;
-
-    for (var i = 0; i < expiredCandidates.length; i++) {
-      var candidate = expiredCandidates[i];
-      var result = SlotRepository.cleanupExpiredReservation(candidate.slot_id, nowMs);
-
-      if (!result.ok) {
-        return result;
-      }
-
-      if (result.data && result.data.status === 'CLEANED') {
-        cleaned++;
-      } else if (
-        result.data &&
-        (result.data.status === 'SKIPPED_STATE' || result.data.status === 'SKIPPED_NOT_EXPIRED')
-      ) {
-        skipped++;
-      }
-    }
-
-    return Result.ok({ cleaned: cleaned, skipped: skipped });
+    return Result.ok({ cleaned: result.data.cleaned, skipped: result.data.skipped });
   },
 
   runExpiration: function() {
