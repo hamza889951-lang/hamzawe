@@ -42,6 +42,7 @@ const sandbox = {
   LegacySlotTimeParser: { toComparableTime: function() { return Date.parse('2026-12-05T13:00:00Z'); } },
   DateUtils: {
     fromTimestamp: function(ms) { return new Date(ms); },
+    normalizeTime: function(value) { return value; },
     addMinutes: function(date, minutes) { durationUsed = minutes; return new Date(date.getTime() + minutes * 60000); },
     formatTimeDisplay: function(date) { return '15:00'; }
   },
