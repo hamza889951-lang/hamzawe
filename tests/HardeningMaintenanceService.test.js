@@ -15,6 +15,8 @@ function createHarness() {
     cleanupResult: { ok: true, data: { status: 'SKIPPED_STATE' } },
     updateBatchResult: { ok: true, data: { updated: 0 } },
     updateBatchCalls: 0,
+    expirationCalls: 0,
+    expirationResult: { ok: true, data: { expired: 0, writes: 0 } },
     logs: [],
     reconciliationResult: { ok: true, data: { scanned: 0, expiredCandidates: 0, resetCount: 0, clearedWithoutActiveRow: 0, skippedActiveBooking: 0, skippedInvalidDate: 0, skippedNotBooked: 0, skippedOversizedHistory: 0, deferred: 0, durationMs: 0, cursorPosition: 2 } }
   };
@@ -30,7 +32,8 @@ function createHarness() {
   sandbox.LegacySlotTimeParser = { toComparableTime: function(value) { return value === 'valid-past' ? 1 : null; } };
   sandbox.SlotRepository = {
     queryResult: function() { return state.queryResult; },
-    cleanupExpiredReservation: function() { return state.cleanupResult; }
+    cleanupExpiredReservation: function() { return state.cleanupResult; },
+    expirePassedFreeSlots: function(nowMs) { state.expirationCalls++; state.expirationNowMs = nowMs; return state.expirationResult; }
   };
   sandbox.GoogleSheets = {
     updateBatch: function() { state.updateBatchCalls++; return state.updateBatchResult; }
@@ -56,7 +59,8 @@ test('Maintenance expiration fails closed when candidate query fails', function(
   const result = h.sandbox.MaintenanceService.runExpiration();
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'MAINTENANCE_EXPIRATION_QUERY_FAILED');
-  assert.strictEqual(h.state.updateBatchCalls, 0, 'no expiration write is allowed after a failed read');
+  assert.strictEqual(h.state.expirationCalls, 1, 'expiration delegates to the repository operation');
+  assert.strictEqual(h.state.updateBatchCalls, 0, 'Application must not perform snapshot batch writes');
 });
 
 test('Maintenance aggregate exposes query failures instead of reporting success', function() {
@@ -70,7 +74,7 @@ test('Maintenance aggregate exposes query failures instead of reporting success'
   assert.ok(h.state.logs.some(entry => entry.command === 'MAINTENANCE_RUN' && entry.success === false));
 });
 
-test('Maintenance keeps normal empty-query behavior', function() {
+test('Maintenance expiration propagates repository failure', function() {\n  const h = createHarness();\n  h.state.expirationResult = { ok: false, error: { code: 'SLOT_EXPIRATION_READ_FAILED' } };\n  const result = h.sandbox.MaintenanceService.runExpiration();\n  assert.strictEqual(result.ok, false);\n  assert.strictEqual(result.error.code, 'MAINTENANCE_EXPIRATION_FAILED');\n});\n\ntest('Maintenance expiration delegates one timestamp and reports count', function() {\n  const h = createHarness();\n  h.state.expirationResult = { ok: true, data: { expired: 3, writes: 2 } };\n  const result = h.sandbox.MaintenanceService.runExpiration();\n  assert.strictEqual(result.ok, true);\n  assert.strictEqual(result.data.expired, 3);\n  assert.strictEqual(h.state.expirationCalls, 1);\n  assert.strictEqual(h.state.expirationNowMs, new Date(h.state.nowIso).getTime());\n  assert.strictEqual(h.state.updateBatchCalls, 0);\n});\n\ntest('Maintenance keeps normal empty-query behavior', function() {
   const h = createHarness();
   const result = h.sandbox.MaintenanceService.run();
   assert.strictEqual(result.ok, true);
