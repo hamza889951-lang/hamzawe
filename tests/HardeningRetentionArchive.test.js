@@ -35,7 +35,8 @@ function makeSandbox() {
   sandbox.PropertiesService = { getScriptProperties: function() { return { getProperty: function(k) { return state.props[k] || null; }, setProperty: function(k, v) { state.props[k] = String(v); } }; } };
   sandbox.Utilities = { formatDate: function(date) { var p = function(n) { return String(n).padStart(2, '0'); }; return date.getFullYear() + '-' + p(date.getMonth() + 1) + '-' + p(date.getDate()); } };
   sandbox.Session = { getScriptTimeZone: function() { return 'Asia/Baghdad'; } };
-  sandbox.LogRepository = { write: function(e) { state.logs.push(clone(e)); return true; } };\n  sandbox.Lock = { runExclusive: function(key, fn) { state.lockDepth++; try { return fn(); } finally { state.lockDepth--; } } };
+  sandbox.LogRepository = { write: function(e) { state.logs.push(clone(e)); return true; } }; 
+  sandbox.Lock = { runExclusive: function(key, fn) { state.lockDepth++; try { return fn(); } finally { state.lockDepth--; } } };
 
   sandbox.GoogleSheets = {
     getAllRows: function(name) { guardRead(name); return state.sheets[name].rows.map(function(row, i) { var copy = clone(row); copy._rowNumber = i + 2; return copy; }); },
