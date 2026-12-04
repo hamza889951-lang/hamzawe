@@ -32,6 +32,7 @@ jobs:
           node --check Infrastructure/GoogleCalendar.js
           node --check Infrastructure/GoogleSheets.js
           node --check Application/BookingService.js
+          node --check tests/HardeningBookingConfirmationEfficiency.test.js
           node --check Application/B6LifecycleService.js
           node --check AvailabilityArchiveRepository.js
           node --check RetentionService.js
@@ -70,6 +71,12 @@ jobs:
           node --check Utils/DateUtils.js
           node --check Utils/IdGenerator.js
           node --check tests/HardeningPatientRescheduleService.test.js
+
+      - name: Targeted Booking confirmation operation-efficiency test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningBookingConfirmationEfficiency.test.js
 
       - name: Targeted Calendar verification test
         shell: bash
