@@ -47,27 +47,16 @@ const MaintenanceService = {
 
   runExpiration: function() {
     var nowMs = Clock.now().getTime();
-    var passedQuery = SlotRepository.queryResult(function(row) {
-      if (row.status !== Config.VOCABULARY.STATUS.FREE) return false;
-      var slotTime = LegacySlotTimeParser.toComparableTime(row.sort_key);
-      if (slotTime === null) return false;
-      return slotTime < nowMs;
-    });
-    if (!passedQuery.ok) {
+    var result = SlotRepository.expirePassedFreeSlots(nowMs);
+    if (!result.ok) {
       return Result.fail(
-        'MAINTENANCE_EXPIRATION_QUERY_FAILED',
-        'Failed to read Availability while finding expired slots',
-        passedQuery.error
+        'MAINTENANCE_EXPIRATION_FAILED',
+        'Failed to safely expire passed FREE slots',
+        result.error
       );
     }
-    var passedSlots = passedQuery.data;
-    if (passedSlots.length === 0) return Result.ok({ expired: 0 });
-    var updates = passedSlots.map(function(slot) {
-      return { columnName: 'slot_id', value: slot.slot_id, fields: { status: Config.VOCABULARY.STATUS.EXPIRED } };
-    });
-    var result = GoogleSheets.updateBatch(Config.VOCABULARY.SHEETS.AVAILABILITY, updates);
-    if (!result.ok) return result;
-    return Result.ok({ expired: result.data.updated });
+    return Result.ok({ expired: result.data.expired });
+
   },
 
   run: function() {
