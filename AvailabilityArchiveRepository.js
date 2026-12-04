@@ -163,10 +163,11 @@ const AvailabilityArchiveRepository = {
     // same script-wide lock as slot mutations. This prevents a concurrent
     // lifecycle write or another structural delete from invalidating the
     // physical row mapping between fresh-read and delete.
+    var repository = this;
     return Lock.runExclusive('availability-retention-delete', function() {
     var currentRows;
     try {
-      currentRows = GoogleSheets.getAllRows(this.SOURCE_SHEET_NAME);
+      currentRows = GoogleSheets.getAllRows(repository.SOURCE_SHEET_NAME);
     } catch (e) {
       return Result.fail('AVAILABILITY_DELETE_REVALIDATION_FAILED',
         'Failed to reread Availability before delete', { message: e.message });
@@ -193,7 +194,7 @@ const AvailabilityArchiveRepository = {
       }
 
       var fresh = sameSlot[0];
-      if (!this._recordsEqual(fresh, record)) {
+      if (!repository._recordsEqual(fresh, record)) {
         return Result.fail('AVAILABILITY_SNAPSHOT_CHANGED',
           'Availability row changed after archive; delete blocked', {
             slotId: record.slot_id
@@ -236,7 +237,7 @@ const AvailabilityArchiveRepository = {
 
     var deleteResult;
     try {
-      deleteResult = GoogleSheets.deleteRowsByNumbers(this.SOURCE_SHEET_NAME, rowNumbers);
+      deleteResult = GoogleSheets.deleteRowsByNumbers(repository.SOURCE_SHEET_NAME, rowNumbers);
     } catch (e) {
       return Result.fail('AVAILABILITY_DELETE_FAILED',
         'Failed to delete archived Availability rows', { message: e.message });
@@ -250,9 +251,9 @@ const AvailabilityArchiveRepository = {
     // with the same slot_id but different contents does not invalidate this;
     // the archived snapshot itself must simply no longer be present.
     try {
-      var remaining = GoogleSheets.getAllRows(this.SOURCE_SHEET_NAME);
+      var remaining = GoogleSheets.getAllRows(repository.SOURCE_SHEET_NAME);
       for (var p = 0; p < records.length; p++) {
-        if (this._findExactMatches(remaining, records[p]).length > 0) {
+        if (repository._findExactMatches(remaining, records[p]).length > 0) {
           return Result.fail('AVAILABILITY_DELETE_VERIFY_FAILED',
             'Deleted Availability snapshot is still present after delete', {
               slotId: records[p].slot_id
