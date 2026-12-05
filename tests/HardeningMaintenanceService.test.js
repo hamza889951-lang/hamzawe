@@ -11,7 +11,7 @@ function test(name, fn) { tests.push({ name: name, fn: fn }); }
 function createHarness() {
   const state = {
     nowIso: '2026-10-12T08:00:00.000Z', cleanupCalls: 0,
-    cleanupResult: { ok: true, data: { cleaned: 0, skipped: 0, writes: 0 } },
+    cleanupResult: { ok: true, data: { cleaned: 0, skipped: 0, writes: 0, staleExpiryMarkersCleared: 0 } },
     expirationCalls: 0, expirationResult: { ok: true, data: { expired: 0, writes: 0 } },
     logs: [], reconciliationResult: { ok: true, data: { scanned: 0, expiredCandidates: 0, resetCount: 0, clearedWithoutActiveRow: 0, skippedActiveBooking: 0, skippedInvalidDate: 0, skippedNotBooked: 0, skippedOversizedHistory: 0, deferred: 0, durationMs: 0, cursorPosition: 2 } }
   };
@@ -35,12 +35,20 @@ function createHarness() {
 
 test('Maintenance cleanup delegates one timestamp to the repository operation', function() {
   const h = createHarness();
-  h.state.cleanupResult = { ok: true, data: { cleaned: 4, skipped: 2, writes: 1 } };
+  h.state.cleanupResult = { ok: true, data: { cleaned: 4, skipped: 2, writes: 5, staleExpiryMarkersCleared: 3 } };
   const result = h.sandbox.MaintenanceService.runCleanup();
   assert.strictEqual(result.ok, true);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 4, skipped: 2 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 4, skipped: 2, staleExpiryMarkersCleared: 3 });
   assert.strictEqual(h.state.cleanupCalls, 1);
   assert.strictEqual(h.state.cleanupNowMs, new Date(h.state.nowIso).getTime());
+});
+
+test('Maintenance cleanup exposes stale expiry marker reconciliation count', function() {
+  const h = createHarness();
+  h.state.cleanupResult = { ok: true, data: { cleaned: 0, skipped: 0, writes: 1, staleExpiryMarkersCleared: 1 } };
+  const result = h.sandbox.MaintenanceService.runCleanup();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.staleExpiryMarkersCleared, 1);
 });
 
 test('Maintenance cleanup fails closed when repository read or write fails', function() {
