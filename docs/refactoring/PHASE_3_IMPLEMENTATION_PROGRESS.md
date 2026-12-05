@@ -289,3 +289,48 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47548568393` (#1329) passed syntax and all prior targeted transport suites, then the explicit parity suite failed to parse due a malformed newline-escaped source concatenation in its VM loader.
 - Replaced the concatenated loader with direct VM evaluation and explicit retrieval of the global map/adapters. This removes string-escaping ambiguity from the test harness.
 - Fresh CI is required on the updated HEAD.
+
+
+## Latest verified checkpoint — 2026-12-05
+
+**HEAD tested:** `c48c7862b72c0594c88768a93b646dcd5195cd81`  
+**CI:** Run `47548705399` (#1333) — SUCCESS  
+**Workflow:** Hardening Regression  
+**PR #105:** OPEN / DRAFT / NOT MERGED
+
+Focused Phase 3 suites on this HEAD:
+- Conversation persistence: 6/6 PASS.
+- Doctor session coherent-read / mutation: 7/7 PASS.
+- Telegram proactive fallback policy: 6/6 PASS.
+- Shared patient intent parity: all 15 shared patient IDs PASS; WhatsApp-only doctor controls preserved.
+- Patient reschedule repository: 9/9 PASS.
+- Existing Telegram T3/T4 and WhatsApp doctor interactive transport suites PASS.
+- Full Hardening Regression PASS, including M4F-56, updated T5-X3, and existing booking/channel regressions.
+
+### Phase package status
+
+| Package | Status | Evidence / limitation |
+|---|---|---|
+| P3-1 Conversation transition persistence | VERIFIED | Results propagated through ordinary and disruption state writers; failure paths covered |
+| P3-2 Doctor UX coherent read | VERIFIED | One explicit schema read + one conversation point-read; same row snapshot |
+| P3-3 Doctor UX mutation serialization | VERIFIED WITH LIMITATION | Global ScriptLock critical section; no true per-phone mutex in current Lock primitive |
+| P3-4 Router / BookingService lookup consolidation | DEFERRED | Duplicate read retained as a freshness guard; removing it would trust stale state |
+| P3-5 WhatsApp inbound privacy | VERIFIED | Raw malformed payload no longer logged; sentinel test passes |
+| P3-6 Telegram proactive outcome | VERIFIED | Ambiguous outcomes suppress WhatsApp fallback; explicit rejection/no-attempt can fall back |
+| P3-7 Reschedule operation reduction | VERIFIED | One schema check + one fresh row snapshot + retained read-back; lock/lifecycle unchanged |
+| P3-8 Shared patient intent seam | VERIFIED | 15 immutable shared mappings; Telegram doctor/admin remains rejected |
+
+### Residual technical debt / untested risks
+
+1. P3-4 duplicate Router → BookingService lookup remains intentionally. No safe snapshot/freshness handoff was demonstrated.
+2. P3-3 uses the global Apps Script ScriptLock, not a per-phone lock. It can briefly contend with unrelated operations that use ScriptLock. No keyed lock emulation was introduced.
+3. Real parallel Apps Script executions were not run. Lock behavior is covered by deterministic repository tests, not a live multi-execution staging test.
+4. Google Sheets multi-range writes are not transactional; the conversation Result contract reports failures but cannot roll back a partially completed range write.
+5. Telegram delivery is not exactly-once. Unknown provider outcomes are now surfaced and cross-channel fallback is suppressed, but retries at later application/provider layers may still require idempotency design.
+6. No live WhatsApp, Telegram, Apps Script, Sheets, Calendar, Worker, Meta, or Hub integration test was performed in this phase.
+
+### Phase verdict
+
+**PHASE 3 PARTIALLY COMPLETED**
+
+The implemented packages P3-1, P3-2, P3-3 (with global-lock limitation), P3-5, P3-6, P3-7, and P3-8 pass the full CI regression on the exact HEAD above. P3-4 remains deferred for a documented freshness/concurrency reason. Do not label Phase 3 COMPLETED until P3-4 is either safely implemented or explicitly removed from the acceptance scope by an approved contract revision.
