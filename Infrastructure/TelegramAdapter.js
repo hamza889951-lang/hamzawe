@@ -325,13 +325,28 @@ const TelegramAdapter = {
           if (!firstFailure) firstFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'HTTP_STATUS_' + status };
           continue;
         }
-        return Result.fail('TELEGRAM_HUB_BAD_RESPONSE',
-          status === 200 ? 'HTTP_200_RESPONSE_NOT_JSON' : 'HTTP_STATUS_' + status);
+        if (status >= 400) {
+          return Result.fail('TELEGRAM_HUB_REJECTED', 'HTTP_STATUS_' + status);
+        }
+        return Result.fail('TELEGRAM_HUB_BAD_RESPONSE', 'HTTP_200_RESPONSE_NOT_JSON');
       }
       if (status >= 500) {
         if (answer && answer.error === 'bot_blocked') {
           return Result.fail('TELEGRAM_BOT_BLOCKED', 'WORKER_REJECTED_BOT_BLOCKED');
         }
+        // These Worker responses are emitted before the upstream Hub send.
+        // They prove no Telegram delivery attempt was made.
+        if (answer && (
+          answer.error === 'HUB_SEND_NOT_CONFIGURED' ||
+          answer.error === 'HUB_WEBHOOK_URL_INVALID'
+        )) {
+          return Result.fail('TELEGRAM_NOT_CONFIGURED', 'WORKER_REJECTED_CONFIGURATION');
+        }
+        if (answer && answer.error === 'TELEGRAM_HUB_REDIRECT_REJECTED') {
+          return Result.fail('TELEGRAM_HUB_REJECTED', 'WORKER_REJECTED_REDIRECT');
+        }
+        // A timeout, upstream 5xx, or malformed upstream response is
+        // ambiguous: the Hub may already have accepted the message.
         if (!firstFailure) firstFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'HTTP_STATUS_' + status };
         continue;
       }
