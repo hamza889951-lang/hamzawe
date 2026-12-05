@@ -197,7 +197,8 @@ const BookingService = {
   },
 
   _handleMenuMain(phone) {
-    ConversationRepository.moveToWaitingName(phone);
+    const transitionResult = ConversationRepository.moveToWaitingName(phone);
+    if (!transitionResult || !transitionResult.ok) return transitionResult || Result.fail('CONVERSATION_STATE_WRITE_FAILED', 'Conversation state transition returned no Result');
     return Result.ok({
       reply: 'الرجاء إرسال اسمك الثلاثي لإكمال الحجز.',
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME
@@ -260,9 +261,16 @@ const BookingService = {
       return commandResult;
     }
 
-    ConversationRepository.moveToWaitingConfirmation(
+    const transitionResult = ConversationRepository.moveToWaitingConfirmation(
       phone, patientName, commandResult.data.slotId
     );
+    if (!transitionResult || !transitionResult.ok) {
+      return Result.fail(
+        'CONVERSATION_STATE_AFTER_RESERVATION_FAILED',
+        'Reservation was created but WAITING_CONFIRMATION was not persisted',
+        { slotId: commandResult.data.slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
+      );
+    }
 
     // ── قرار مالك المشروع: التاريخ يبقى ظاهرًا دائمًا مع رقم الباص ──
     // (رقم الباص وحده لا يخبر المريض بأي يوم هو الموعد)
@@ -306,7 +314,8 @@ const BookingService = {
 
     const slotId = conversation.slot_id;
     if (!slotId) {
-      ConversationRepository.resetToMenuMain(phone);
+      const resetResult = ConversationRepository.resetToMenuMain(phone);
+      if (!resetResult || !resetResult.ok) return resetResult || Result.fail('CONVERSATION_RESET_FAILED', 'Conversation reset returned no Result');
       return Result.ok({
         reply: 'حدث خطأ في بيانات الحجز، تم إعادة الضبط. أرسل أي رسالة للبدء من جديد.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
@@ -326,7 +335,14 @@ const BookingService = {
       });
     }
 
-    ConversationRepository.moveToBooked(phone);
+    const transitionResult = ConversationRepository.moveToBooked(phone);
+    if (!transitionResult || !transitionResult.ok) {
+      return Result.fail(
+        'CONFIRMED_BOOKING_CONVERSATION_SYNC_FAILED',
+        'Appointment is confirmed but BOOKED conversation state was not persisted',
+        { slotId: slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
+      );
+    }
 
     const confirmedDisplay = 'بتاريخ ' + DateUtils.formatDateDisplay(commandResult.data.date) +
       '\nرقم الباص: ' + commandResult.data.busNumber +
@@ -503,7 +519,8 @@ const BookingService = {
   },
 
   _handleUnknownState(phone) {
-    ConversationRepository.resetToMenuMain(phone);
+    const resetResult = ConversationRepository.resetToMenuMain(phone);
+    if (!resetResult || !resetResult.ok) return resetResult || Result.fail('CONVERSATION_RESET_FAILED', 'Conversation reset returned no Result');
     return Result.ok({
       reply: 'حدث خطأ غير متوقع، تم إعادة ضبط محادثتك. أرسل أي رسالة للبدء من جديد.',
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
