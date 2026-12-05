@@ -258,67 +258,108 @@ const ConversationRepository = {
    * @param {Object} draft — subset of DOCTOR_SESSION_FIELDS
    * @returns {Result}
    */
-  getDoctorControlUxSession(phone) {
-    var base = this.getDoctorControlSession(phone);
-    if (!base.ok) return base;
-    var schema = this._doctorUxSchemaCheck();
-    if (!schema.ok) return schema;
+  /**
+   * One coherent doctor UX snapshot: validate the union schema once and read
+   * the Conversations row once. The row is retained only for repository-
+   * internal read/modify/write operations; public callers receive the DTO.
+   */
+  _getDoctorControlUxSessionSnapshot(phone) {
     try {
-      var row = this.findByPhone(phone);
-      var ux = {};
-      this.DOCTOR_UX_SESSION_FIELDS.forEach(function(field) {
-        var value = row && row[field];
-        ux[field] = value === undefined || value === null ? '' : String(value);
+      const headers = GoogleSheets.getHeaders(Config.VOCABULARY.SHEETS.CONVERSATIONS);
+      const missingBase = this.DOCTOR_SESSION_FIELDS.filter(function(field) {
+        return headers.indexOf(field) === -1;
+      });
+      if (missingBase.length) {
+        return Result.fail(
+          'DOCTOR_CONTROL_SCHEMA_MISSING',
+          'Conversations sheet is missing doctor session columns: ' + missingBase.join(', '),
+          { missing: missingBase }
+        );
+      }
+      const missingUx = this.DOCTOR_UX_SESSION_FIELDS.filter(function(field) {
+        return headers.indexOf(field) === -1;
+      });
+      if (missingUx.length) {
+        return Result.fail(
+          'DOCTOR_CONTROL_UX_SCHEMA_MISSING',
+          'Conversations sheet is missing Doctor UX columns: ' + missingUx.join(', '),
+          { missing: missingUx }
+        );
+      }
+
+      const row = this.findByPhone(phone);
+      const draft = {};
+      this.DOCTOR_SESSION_FIELDS.concat(this.DOCTOR_UX_SESSION_FIELDS).forEach(function(field) {
+        const value = row && row[field];
+        draft[field] = value === undefined || value === null ? '' : String(value);
       });
       return Result.ok({
-        exists: base.data.exists,
-        state: base.data.state,
-        draft: Object.assign({}, base.data.draft || {}, ux)
+        exists: !!row,
+        state: row ? row.state : null,
+        draft: draft,
+        row: row
       });
     } catch (e) {
       return Result.fail('DOCTOR_SESSION_READ_FAILED', e.message, e.stack);
     }
   },
 
-  setDoctorControlUxSession(phone, doctorState, draft) {
+  getDoctorControlUxSession(phone) {
+    return Lock.runExclusive(
+      'doctor-session:' + phone,
+      function() {
+        const snapshot = ConversationRepository._getDoctorControlUxSessionSnapshot(phone);
+        if (!snapshot.ok) return snapshot;
+        return Result.ok({
+          exists: snapshot.data.exists,
+          state: snapshot.data.state,
+          draft: snapshot.data.draft
+        });
+      },
+      5000
+    );
+  },
+
+  /**
+   * Internal writer. Caller must already hold the shared doctor-session lock
+   * and provide the row read inside that same critical section.
+   */
+  _writeDoctorControlUxSessionUnlocked(phone, doctorState, draft, existingRow) {
     if (this.DOCTOR_STATES.indexOf(doctorState) === -1) {
       return Result.fail('INVALID_DOCTOR_SESSION_STATE', 'Unknown doctor control state: ' + doctorState);
     }
-    var input = draft || {};
-    var unknown = Object.keys(input).filter(function(key) {
+    const input = draft || {};
+    const unknown = Object.keys(input).filter(function(key) {
       return ConversationRepository.DOCTOR_SESSION_FIELDS.indexOf(key) === -1 &&
              ConversationRepository.DOCTOR_UX_SESSION_FIELDS.indexOf(key) === -1;
     });
-    if (unknown.length) return Result.fail('INVALID_DOCTOR_SESSION_FIELD', 'Doctor UX fields outside the bounded schema: ' + unknown.join(', '));
-    var schema = this._doctorUxSchemaCheck();
-    if (!schema.ok) return schema;
-    var fields = {};
-    this.DOCTOR_UX_SESSION_FIELDS.forEach(function(field) {
-      var value = input[field];
+    if (unknown.length) {
+      return Result.fail('INVALID_DOCTOR_SESSION_FIELD', 'Doctor UX fields outside the bounded schema: ' + unknown.join(', '));
+    }
+
+    const fields = {};
+    this.DOCTOR_SESSION_FIELDS.concat(this.DOCTOR_UX_SESSION_FIELDS).forEach(function(field) {
+      const value = input[field];
       fields[field] = value === undefined || value === null ? '' : String(value);
     });
-    var baseFields = {};
-    this.DOCTOR_SESSION_FIELDS.forEach(function(field) {
-      var value = input[field];
-      baseFields[field] = value === undefined || value === null ? '' : String(value);
-    });
+
     try {
-      var existing = this.findByPhone(phone);
-      var all = Object.assign({}, baseFields, fields);
-      if (!existing) {
-        var record = Object.assign({
+      if (!existingRow) {
+        const record = Object.assign({
           conversation_id: IdGenerator.generateConversationId(),
           phone: phone,
           state: doctorState,
           temp_name: '',
           slot_id: '',
           updated_at: Clock.now()
-        }, all);
+        }, fields);
         GoogleSheets.appendRow(Config.VOCABULARY.SHEETS.CONVERSATIONS, record);
       } else {
-        var updated = GoogleSheets.updateRowByColumn(
-          Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone,
-          Object.assign({ state: doctorState, updated_at: Clock.now() }, all)
+        const updated = GoogleSheets.updateRowByColumn(
+          Config.VOCABULARY.SHEETS.CONVERSATIONS,
+          'phone',
+          phone,
+          Object.assign({ state: doctorState, updated_at: Clock.now() }, fields)
         );
         if (!updated) {
           return Result.fail(
@@ -327,23 +368,55 @@ const ConversationRepository = {
           );
         }
       }
-      var verified = this._verifyDoctorSessionPersisted(phone, doctorState, all);
+
+      const verified = this._verifyDoctorSessionPersisted(phone, doctorState, fields);
       if (!verified.ok) return verified;
-      return Result.ok(Object.assign({ phone: phone, state: doctorState }, all));
+      return Result.ok(Object.assign({ phone: phone, state: doctorState }, fields));
     } catch (e) {
       return Result.fail('DOCTOR_SESSION_WRITE_FAILED', e.message, e.stack);
     }
   },
 
+  setDoctorControlUxSession(phone, doctorState, draft) {
+    return Lock.runExclusive(
+      'doctor-session:' + phone,
+      function() {
+        const snapshot = ConversationRepository._getDoctorControlUxSessionSnapshot(phone);
+        if (!snapshot.ok) return snapshot;
+        return ConversationRepository._writeDoctorControlUxSessionUnlocked(
+          phone, doctorState, draft, snapshot.data.row
+        );
+      },
+      5000
+    );
+  },
+
   updateDoctorControlUxSession(phone, doctorState, patch) {
-    var current = this.getDoctorControlUxSession(phone);
-    if (!current.ok) return current;
-    return this.setDoctorControlUxSession(
-      phone, doctorState, Object.assign({}, current.data.draft || {}, patch || {})
+    return Lock.runExclusive(
+      'doctor-session:' + phone,
+      function() {
+        const snapshot = ConversationRepository._getDoctorControlUxSessionSnapshot(phone);
+        if (!snapshot.ok) return snapshot;
+        const merged = Object.assign({}, snapshot.data.draft || {}, patch || {});
+        return ConversationRepository._writeDoctorControlUxSessionUnlocked(
+          phone, doctorState, merged, snapshot.data.row
+        );
+      },
+      5000
     );
   },
 
   setDoctorControlSession(phone, doctorState, draft) {
+    return Lock.runExclusive(
+      'doctor-session:' + phone,
+      function() {
+        return ConversationRepository._setDoctorControlSessionUnlocked(phone, doctorState, draft);
+      },
+      5000
+    );
+  },
+
+  _setDoctorControlSessionUnlocked(phone, doctorState, draft) {
     if (this.DOCTOR_STATES.indexOf(doctorState) === -1) {
       return Result.fail(
         'INVALID_DOCTOR_SESSION_STATE',
