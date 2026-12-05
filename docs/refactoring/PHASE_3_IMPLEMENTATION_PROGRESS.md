@@ -218,3 +218,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47547808546` (#1309) exposed a test-only VM global visibility issue in the parity suite; the test now explicitly exposes the top-level catalog.
 - Run `47547919186` (#1312) and follow-up run `47547936332` (#1313) exposed the dynamic reschedule callback regression caused by the new static decoder. The button branch now initializes unresolved values to `undefined` before the existing bounded dynamic callback checks.
 - Current verified branch HEAD is `ddd584ac66dd5139dc30fb50cb99b37e1b2896e4`; Hardening Regression run `47548047126` (#1316) is IN_PROGRESS. No final result is claimed yet.
+
+
+### P3-8 doctor mapping test contract correction
+
+- Run `47548047126` (#1316) passed all targeted steps but the full regression found a stale structural assertion in `HardeningDoctorReportInteraction.test.js`: it expected a duplicated literal inbound doctor map, while the adapter derives inbound doctor intents from its existing outbound provider-neutral map through `_doctorIntentFromMetaId()`.
+- Updated the assertion to verify the reverse-derived mapping and preserve the explicit `DOCTOR_DONE_DAYS` compatibility alias. The doctor transport behavior remains WhatsApp-only; this is a test contract alignment with the existing single-source implementation.
+- Fresh CI is required on the updated HEAD.
