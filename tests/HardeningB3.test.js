@@ -450,7 +450,7 @@ test('G1 — public workflow: MaintenanceService.runCleanup batches expired rows
   assert.strictEqual(availabilityRows[2].status, sandbox.Config.VOCABULARY.STATUS.RESERVED);
   assert.strictEqual(availabilityRows[3].status, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
   assert.strictEqual(batchWriteCalls.length, 1);
-  assert.deepStrictEqual(batchWriteCalls[0].rowNumbers, [2, 3]);
+  assert.strictEqual(JSON.stringify(batchWriteCalls[0].rowNumbers), '[2,3]');
   assert.strictEqual(updateBatchCalls.length, 0);
 });
 
