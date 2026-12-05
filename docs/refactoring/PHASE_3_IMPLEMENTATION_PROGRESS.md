@@ -174,3 +174,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Provider-specific parsing, Telegram callback syntax, WhatsApp doctor controls, labels, rendering, contact ownership, and transport errors remain in their respective adapters.
 - Added `tests/HardeningPatientInteractiveIntentMap.test.js` for all shared patient mappings and WhatsApp-only doctor-control behavior; updated adapter test harnesses to load the shared catalog.
 
+
+
+### P3-7 / P3-8 CI iteration
+
+- Run `47547698558` (#1307) passed syntax and all earlier targeted checks, including WhatsApp doctor interactive transport. The targeted Telegram Worker transport suite then failed T3-I4 because its isolated test VM loaded `TelegramAdapter.js` without the newly extracted shared patient intent catalog; the adapter correctly resolves that catalog lazily at parse time.
+- Updated `HardeningTelegramT3Worker.test.js` to load `Domain/PatientInteractiveIntentMap.js` before the adapter. This is a test harness dependency correction; Worker behavior and production transport contracts were unchanged.
+- Fresh CI is required on the updated HEAD.
