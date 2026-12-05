@@ -94,6 +94,7 @@ function createEnv() {
     ok: data => ({ ok: true, data: data }),
     fail: (code, message) => ({ ok: false, error: { code: code, message: message } })
   };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'Domain/PatientInteractiveIntentMap.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'Infrastructure/TelegramAdapter.js'), 'utf8') + '\nthis.TelegramAdapter = TelegramAdapter;', sandbox);
   sandbox.MessagingPolicyService = {
     sendReply: (phone, reply, options, context) =>
