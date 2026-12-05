@@ -25,6 +25,7 @@ function load(relativePath, globalName) {
 // Load core dependencies
 load('Result.js', 'Result');
 load('Config.js', 'Config');
+load('StateMachine.js', 'StateMachine');
 
 // ── Clock seam ──
 var currentTimeMs = NOW_MS;
