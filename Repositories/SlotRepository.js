@@ -241,6 +241,7 @@ const SlotRepository = {
           if (rawUntil !== '' && rawUntil !== null && rawUntil !== undefined &&
               !(typeof rawUntil === 'string' && rawUntil.trim() === '')) {
             staleExpiryMarkerRowNumbers.push(row._rowNumber);
+            if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
           } else if (targetSlotId) {
             targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
           }
@@ -344,7 +345,7 @@ const SlotRepository = {
         skipped: skipped,
         writes: completedWrites,
         staleExpiryMarkersCleared: staleExpiryMarkerRowNumbers.length,
-        status: targetSlotId ? 'CLEANED' : undefined,
+        status: targetSlotId ? (rowNumbers.length ? 'CLEANED' : (targetOutcome ? targetOutcome.status : 'SKIPPED_STATE')) : undefined,
         slotId: targetSlotId || undefined
       });
     });
