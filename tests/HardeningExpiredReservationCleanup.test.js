@@ -58,6 +58,19 @@ function row(id, rowNumber, status, expiry) {
   });
 })();
 
+(function emptyAndMissingExpiryTimestampsAreNeverTreatedAsEpochZero() {
+  const h = harness({ rows: [
+    row('EMPTY', 2, 'RESERVED', ''),
+    row('NULL', 3, 'RESERVED', null),
+    row('INVALID', 4, 'RESERVED', 'not-a-timestamp')
+  ] });
+  const result = h.api.cleanupExpiredReservations(100);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.cleaned, 0);
+  assert.strictEqual(result.data.skipped, 3);
+  assert.strictEqual(h.state.writes.length, 0);
+})();
+
 (function readFailureDoesNotWrite() {
   const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], readError: true });
   const result = h.api.cleanupExpiredReservations(100);
