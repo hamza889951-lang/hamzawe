@@ -103,11 +103,14 @@ function load(rel, sandbox, name) {
     'REPORT_RUN_WEEKLY_SUMMARY', 'REPORT_RUN_WEEKLY_FULL',
     'REPORT_RUN_MONTHLY_SUMMARY', 'REPORT_RUN_MONTHLY_FULL'
   ];
+  assert.ok(source.indexOf('_doctorIntentFromMetaId: function(metaId)') !== -1);
+  assert.ok(source.indexOf("if (metaId === 'DOCTOR_DONE_DAYS') return 'DONE_DAYS';") !== -1,
+    'legacy DONE_DAYS inbound alias remains explicit');
   ids.forEach(function(id) {
     assert.ok(source.indexOf(id + ": 'DOCTOR_" + id + "'") !== -1,
       'missing outbound Meta mapping for ' + id);
-    assert.ok(source.indexOf('DOCTOR_' + id + ": '" + id + "'") !== -1,
-      'missing inbound mapping for ' + id);
+    assert.ok(source.indexOf("this.DOCTOR_INTERACTIVE_INTENT_TO_META_ID[intents[i]] === metaId") !== -1,
+      'missing reverse-derived inbound mapping for ' + id);
   });
   assert.ok(interaction.indexOf("id: 'REPORT_PERIOD_DAILY'") !== -1);
   assert.ok(interaction.indexOf("id: 'REPORT_RUN_' + reportType + '_SUMMARY'") !== -1);
