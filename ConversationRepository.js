@@ -581,13 +581,13 @@ const ConversationRepository = {
 
   RESCHEDULE_SOURCE_STATUSES: ['RESERVED', 'CONFIRMED'],
 
-  /** @returns {Result} ok({exists,state,session}) | fail(...) */
-  getPatientRescheduleSession(phone) {
+  /** @returns {Result} internal snapshot including row for locked repository operations */
+  _getPatientRescheduleSessionSnapshot(phone) {
     const schema = this._rescheduleSchemaCheck();
     if (!schema.ok) return schema;
     try {
       const row = this.findByPhone(phone);
-      if (!row) return Result.ok({ exists: false, state: null, session: null });
+      if (!row) return Result.ok({ exists: false, state: null, session: null, row: null });
       const session = {};
       this.RESCHEDULE_FIELDS.forEach(function(field) {
         const value = row[field];
@@ -598,17 +598,28 @@ const ConversationRepository = {
         return Result.fail('RESCHEDULE_SESSION_STATE_MISMATCH',
           'Conversation state does not match the persisted rescheduling phase');
       }
-      return Result.ok({ exists: true, state: row.state, session: session });
+      return Result.ok({ exists: true, state: row.state, session: session, row: row });
     } catch (e) {
       return Result.fail('RESCHEDULE_SESSION_READ_FAILED', e.message, e.stack);
     }
+  },
+
+  /** @returns {Result} ok({exists,state,session}) | fail(...) */
+  getPatientRescheduleSession(phone) {
+    const snapshot = this._getPatientRescheduleSessionSnapshot(phone);
+    if (!snapshot.ok) return snapshot;
+    return Result.ok({
+      exists: snapshot.data.exists,
+      state: snapshot.data.state,
+      session: snapshot.data.session
+    });
   },
 
   /**
    * Replaces the complete bounded session under the script lock.
    * Candidate IDs are encoded only in their dedicated bounded column.
    */
-  _preparePatientRescheduleSession(phase, input) {
+  _preparePatientRescheduleSession(phase, input, schemaAlreadyValidated) {
     if (this.RESCHEDULE_STATES.indexOf(phase) === -1) {
       return Result.fail('INVALID_RESCHEDULE_PHASE', 'Unknown patient rescheduling phase: ' + String(phase));
     }
@@ -650,8 +661,10 @@ const ConversationRepository = {
         'Selected slot must belong to the persisted candidate set');
     }
 
-    const schema = this._rescheduleSchemaCheck();
-    if (!schema.ok) return schema;
+    if (schemaAlreadyValidated !== true) {
+      const schema = this._rescheduleSchemaCheck();
+      if (!schema.ok) return schema;
+    }
     const fields = {};
     this.RESCHEDULE_FIELDS.forEach(function(field) {
       if (field === 'reschedule_phase') return;
@@ -664,9 +677,9 @@ const ConversationRepository = {
     return Result.ok({ fields: fields });
   },
 
-  _persistPatientRescheduleSessionUnlocked(phone, phase, fields) {
+  _persistPatientRescheduleSessionUnlocked(phone, phase, fields, existingRow) {
     try {
-      const existing = this.findByPhone(phone);
+      const existing = existingRow === undefined ? this.findByPhone(phone) : existingRow;
       if (!existing) return Result.fail('CONVERSATION_NOT_FOUND',
         'Patient conversation must exist before rescheduling session can be persisted');
       const updated = GoogleSheets.updateRowByColumn(
@@ -697,7 +710,10 @@ const ConversationRepository = {
 
   updatePatientRescheduleSession(phone, phase, patch) {
     return Lock.runExclusive('patient-reschedule:' + phone, function() {
-      const current = ConversationRepository.getPatientRescheduleSession(phone);
+      // The fresh row and schema were already read under this lock. Reuse that
+      // exact snapshot for merge and write targeting instead of re-reading the
+      // same phone row and schema in the same critical section.
+      const current = ConversationRepository._getPatientRescheduleSessionSnapshot(phone);
       if (!current.ok) return current;
       if (!current.data.exists || !current.data.session) {
         return Result.fail('RESCHEDULE_SESSION_NOT_FOUND', 'No active patient rescheduling session exists');
@@ -714,10 +730,10 @@ const ConversationRepository = {
         reschedule_candidate_ids: candidateIds
       }, patch || {});
       delete merged.reschedule_phase;
-      const prepared = ConversationRepository._preparePatientRescheduleSession(phase, merged);
+      const prepared = ConversationRepository._preparePatientRescheduleSession(phase, merged, true);
       if (!prepared.ok) return prepared;
       return ConversationRepository._persistPatientRescheduleSessionUnlocked(
-        phone, phase, prepared.data.fields
+        phone, phase, prepared.data.fields, current.data.row
       );
     }, 5000);
   },
