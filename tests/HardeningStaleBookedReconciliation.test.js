@@ -48,9 +48,11 @@ sandbox.ConversationRepository = {
   },
   resetToMenuMain: function() {
     resetCount += 1;
-    if (!resetWriteFailure) {
-      conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN;
+    if (resetWriteFailure) {
+      return sandbox.Result.fail('CONVERSATION_NOT_FOUND', 'injected reset failure');
     }
+    conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN;
+    return sandbox.Result.ok({ state: conversationState });
   }
 };
 
