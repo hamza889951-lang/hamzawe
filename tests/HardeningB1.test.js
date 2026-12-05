@@ -134,6 +134,7 @@ function runPublicBookingWorkflow() {
     },
     moveToWaitingConfirmation: function(phone, patientName, slotId) {
       movedToSlotId = slotId;
+      return sandbox.Result.ok({ phone: phone, state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION });
     }
   };
 
