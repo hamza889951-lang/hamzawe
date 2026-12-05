@@ -281,3 +281,10 @@ It does **not** authorize:
 
 **Phase 3B: FROZEN.**  
 **Phase 3C: authorized to proceed within the scope above.**
+
+
+## Contract clarification — P3-1 internal state-writer propagation (2026-12-05)
+
+The P3-1 implementation exposed two additional callers of the shared `_updateState()` helper inside `ConversationRepository`: `setDisruptionSession()` and `clearDisruptionSession()`. They previously ignored the helper's outcome and returned their own success Result. Because M4-F depends on a failed proposal write being visible to `PatientDisruptionService` so it can release the uncommitted candidate and report recovery, this was a verified integrity defect within the same persistence contract.
+
+P3-1 therefore includes propagating the helper's failed Result from both methods, mapped to their existing public error codes. This does not change M4-F lifecycle semantics; it restores the failure signal required by the already-frozen M4-F cleanup path. The full M4F-56 regression is a mandatory acceptance test for this clarification.
