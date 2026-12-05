@@ -121,7 +121,7 @@ function row(id, rowNumber, status, expiry) {
   const result = h.api.cleanupExpiredReservations(100);
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
-  assert.strictEqual(result.error.details.stage, 'CLEAR_OWNERSHIP_FIELDS');
+  assert.strictEqual(result.error.details.stage, 'CLEAR_NON_OWNER_FIELDS');
   assert.strictEqual(result.error.details.retryable, true);
 })();
 
