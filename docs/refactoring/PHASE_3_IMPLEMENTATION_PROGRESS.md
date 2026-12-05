@@ -150,3 +150,27 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - `HardeningMessagingPolicyTelegramFallback.test.js`: 6/6 PASS.
 - No exactly-once delivery claim; ambiguous Telegram outcomes no longer cause automatic WhatsApp fallback.
 
+
+
+## Package P3-7 — Patient reschedule session operation reduction
+
+**Status:** IMPLEMENTED — TARGETED TEST UPDATED — CI PENDING
+
+- Added an internal fresh reschedule snapshot that carries the row read under the existing `patient-reschedule:<phone>` lock.
+- `updatePatientRescheduleSession()` now reuses that snapshot for patch merge and phone-keyed write targeting.
+- The same operation skips its second schema-header check because the union reschedule schema was validated in the same locked snapshot.
+- The existing write-result check and `_verifyRescheduleSessionPersisted()` read-back remain.
+- The rescheduling state lifecycle, old-slot ownership, candidate validation, and lock boundary are unchanged.
+- Updated `tests/HardeningPatientRescheduleSessionRepository.test.js` to assert one schema read, one initial point-read plus one read-back, and one consolidated write for an update.
+- This is a reduction in repository operations, not a claim of a transactional Sheets write.
+
+## Package P3-8 — Shared patient interactive intent seam
+
+**Status:** IMPLEMENTED — PARITY TEST ADDED — CI PENDING
+
+- Added immutable `Domain/PatientInteractiveIntentMap.js` as the single source of truth for the 15 patient button IDs mapped to canonical application inputs.
+- WhatsApp composes the shared patient map with its separate WhatsApp-only doctor-control mapping.
+- Telegram resolves the shared map lazily (preserving Apps Script cross-file load-order independence) and continues to reject doctor/admin button IDs.
+- Provider-specific parsing, Telegram callback syntax, WhatsApp doctor controls, labels, rendering, contact ownership, and transport errors remain in their respective adapters.
+- Added `tests/HardeningPatientInteractiveIntentMap.test.js` for all shared patient mappings and WhatsApp-only doctor-control behavior; updated adapter test harnesses to load the shared catalog.
+
