@@ -7,7 +7,7 @@ const vm = require('vm');
 
 function harness(options) {
   options = options || {};
-  const state = { rows: options.rows || [], reads: 0, locks: 0, writes: [], lockHeld: false };
+  const state = { rows: options.rows || [], reads: 0, locks: 0, writes: [], lockHeld: false, writeAttempt: 0 };
   const sandbox = vm.createContext({});
   sandbox.Config = { VOCABULARY: { SHEETS: { AVAILABILITY: 'Availability' }, STATUS: { FREE: 'FREE', RESERVED: 'RESERVED', EXPIRED: 'EXPIRED' } } };
   sandbox.Result = {
@@ -27,8 +27,9 @@ function harness(options) {
     getAllRows: function() { assert.strictEqual(state.lockHeld, true, 'fresh snapshot must be read under lock'); state.reads++; if (options.readError) throw new Error('read failed'); return state.rows; },
     updateRowsFieldsByRowNumbers: function(sheet, rowNumbers, fields) {
       assert.strictEqual(state.lockHeld, true, 'write must remain under lock');
+      state.writeAttempt++;
       state.writes.push({ sheet: sheet, rows: rowNumbers.slice(), fields: Object.assign({}, fields) });
-      if (options.writeError) throw new Error('write failed');
+      if (options.failWriteAt === state.writeAttempt || options.writeError) throw new Error('write failed at stage ' + state.writeAttempt);
       return { updated: rowNumbers.length, writes: 1 };
     }
   };
@@ -48,14 +49,16 @@ function row(id, rowNumber, status, expiry) {
   ] });
   const result = h.api.cleanupExpiredReservations(100);
   assert.strictEqual(result.ok, true);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 2, skipped: 1, writes: 1 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 2, skipped: 1, writes: 3 });
   assert.strictEqual(h.state.reads, 1);
   assert.strictEqual(h.state.locks, 1);
-  assert.strictEqual(h.state.writes.length, 1);
+  assert.strictEqual(h.state.writes.length, 3);
   assert.deepStrictEqual(Array.from(h.state.writes[0].rows), [2, 3]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[0].fields)), {
-    status: 'FREE', patient_name: '', phone: '', reserved_until: '', reserved_until_unix: ''
+    patient_name: '', phone: '', reserved_until: ''
   });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[1].fields)), { status: 'FREE' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[2].fields)), { reserved_until_unix: '' });
 })();
 
 (function emptyAndMissingExpiryTimestampsAreNeverTreatedAsEpochZero() {
@@ -113,10 +116,24 @@ function row(id, rowNumber, status, expiry) {
 })();
 
 (function writeFailureIsVisible() {
-  const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], writeError: true });
+  const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], failWriteAt: 1 });
   const result = h.api.cleanupExpiredReservations(100);
   assert.strictEqual(result.ok, false);
-  assert.strictEqual(result.error.code, 'RESERVATION_CLEANUP_WRITE_FAILED');
+  assert.strictEqual(result.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
+  assert.strictEqual(result.error.details.stage, 'CLEAR_OWNERSHIP_FIELDS');
+  assert.strictEqual(result.error.details.retryable, true);
+})();
+
+
+(function failureAfterOwnershipClearNeverPublishesFreeAndCanBeRetried() {
+  const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], failWriteAt: 2 });
+  const failed = h.api.cleanupExpiredReservations(100);
+  assert.strictEqual(failed.ok, false);
+  assert.strictEqual(failed.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
+  assert.strictEqual(failed.error.details.stage, 'RELEASE_RESERVATION');
+  assert.strictEqual(failed.error.details.completedWrites, 1);
+  assert.strictEqual(h.state.writes[0].fields.phone, '');
+  assert.strictEqual(h.state.writes[1].fields.status, 'FREE');
 })();
 
 console.log('Expired reservation cleanup repository tests passed.');
