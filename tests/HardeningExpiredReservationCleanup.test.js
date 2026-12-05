@@ -30,6 +30,11 @@ function harness(options) {
       state.writeAttempt++;
       state.writes.push({ sheet: sheet, rows: rowNumbers.slice(), fields: Object.assign({}, fields) });
       if (options.failWriteAt === state.writeAttempt || options.writeError) throw new Error('write failed at stage ' + state.writeAttempt);
+      rowNumbers.forEach(function(rowNumber) {
+        var target = state.rows.find(function(item) { return item._rowNumber === rowNumber; });
+        if (!target) throw new Error('missing row ' + rowNumber);
+        Object.keys(fields).forEach(function(key) { target[key] = fields[key]; });
+      });
       return { updated: rowNumbers.length, writes: 1 };
     }
   };
@@ -126,16 +131,64 @@ function row(id, rowNumber, status, expiry) {
 })();
 
 
-(function failureAfterOwnershipClearNeverPublishesFreeAndCanBeRetried() {
-  const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], failWriteAt: 3 });
-  const failed = h.api.cleanupExpiredReservations(100);
-  assert.strictEqual(failed.ok, false);
-  assert.strictEqual(failed.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
-  assert.strictEqual(failed.error.details.stage, 'RELEASE_RESERVATION');
-  assert.strictEqual(failed.error.details.completedWrites, 2);
-  assert.strictEqual(h.state.writes[0].fields.phone, undefined, 'owner phone remains intact through the first clearing stage');
-  assert.strictEqual(h.state.writes[1].fields.phone, '');
-  assert.strictEqual(h.state.writes[2].fields.status, 'FREE');
+(function eachStageFailureCanBeRetriedAgainstPersistedRows() {
+  for (var failedStage = 1; failedStage <= 4; failedStage++) {
+    var patient = row('A', 2, 'RESERVED', '10');
+    var h = harness({ rows: [patient], failWriteAt: failedStage });
+    var failed = h.api.cleanupExpiredReservations(100);
+    assert.strictEqual(failed.ok, false, 'stage ' + failedStage + ' must surface its failure');
+    assert.strictEqual(failed.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
+    assert.strictEqual(failed.error.details.stage, [
+      'CLEAR_NON_OWNER_FIELDS', 'CLEAR_OWNER_PHONE',
+      'RELEASE_RESERVATION', 'CLEAR_EXPIRY_MARKER'
+    ][failedStage - 1]);
+
+    if (failedStage <= 2) {
+      assert.strictEqual(patient.status, 'RESERVED', 'slot remains RESERVED before release');
+      assert.strictEqual(patient.phone, '9647', 'owner key remains until its dedicated stage succeeds');
+    } else if (failedStage === 3) {
+      assert.strictEqual(patient.status, 'RESERVED', 'failed release must not publish FREE');
+      assert.strictEqual(patient.phone, '', 'phone may be cleared only after non-owner fields');
+    } else {
+      assert.strictEqual(patient.status, 'FREE', 'release succeeded before marker failure');
+      assert.strictEqual(patient.reserved_until_unix, '10', 'failed final stage leaves marker for reconciliation');
+    }
+
+    // A new invocation obtains a fresh snapshot from the mutated persisted
+    // mock rows. No call-history-only assertion is used as retry evidence.
+    h.api.cleanupExpiredReservations = h.api.cleanupExpiredReservations.bind(h.api);
+    h.state.writeAttempt = 0;
+    h.state.failWriteAt = null;
+    // Disable the injected one-time failure and retry the exact same operation.
+    var original = h.api.cleanupExpiredReservations;
+    var retryHarness = h;
+    retryHarness.state.rows = [patient];
+    var retryResult = original(100);
+    assert.strictEqual(retryResult.ok, true, 'retry must complete after stage ' + failedStage);
+    assert.strictEqual(patient.status, 'FREE');
+    assert.strictEqual(patient.patient_name, '');
+    assert.strictEqual(patient.phone, '');
+    assert.strictEqual(patient.reserved_until, '');
+    assert.strictEqual(patient.reserved_until_unix, '');
+    if (failedStage === 4) {
+      assert.strictEqual(retryResult.data.cleaned, 0, 'already released slot is not cleaned twice');
+      assert.strictEqual(retryResult.data.staleExpiryMarkersCleared, 1);
+    } else {
+      assert.strictEqual(retryResult.data.cleaned, 1);
+    }
+  }
+})();
+
+(function staleExpiryMarkerOnFreeSlotIsReconciledOnNextRun() {
+  var freeSlot = row('FREE-STALE', 2, 'FREE', '10');
+  var h = harness({ rows: [freeSlot] });
+  var result = h.api.cleanupExpiredReservations(100);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.cleaned, 0);
+  assert.strictEqual(result.data.staleExpiryMarkersCleared, 1);
+  assert.strictEqual(freeSlot.status, 'FREE');
+  assert.strictEqual(freeSlot.reserved_until_unix, '');
+  assert.strictEqual(freeSlot.phone, '9647', 'reconciliation must not alter unrelated ownership fields');
 })();
 
 console.log('Expired reservation cleanup repository tests passed.');
