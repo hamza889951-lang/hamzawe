@@ -188,4 +188,30 @@ function createHarness(options) {
   });
 })();
 
+(function nonContiguousPhysicalRowsNeverExpandIntoUntargetedRows() {
+  const h = createHarness();
+  h.rows.push(
+    ['SLOT-2', 'Keep Row 3', '9647000000002', '=SUM(2,3)', 'keep-3'],
+    ['SLOT-3', 'Old Row 4', '9647000000003', '=SUM(3,4)', 'keep-4']
+  );
+  const result = h.api.updateRowsFieldsByRowNumbers('Availability', [2, 4], {
+    patient_name: 'Updated',
+    phone: '9647999999999'
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result)), { updated: 2, writes: 2 });
+  assert.strictEqual(h.calls.setValues.length, 2, 'non-contiguous rows must use two exact physical ranges');
+  assert.deepStrictEqual(h.calls.setValues.map(x => [x.row, x.rows, x.col, x.columns]), [
+    [2, 1, 2, 2],
+    [4, 1, 2, 2]
+  ]);
+  assert.strictEqual(h.rows[1][1], 'Updated');
+  assert.strictEqual(h.rows[3][1], 'Updated');
+  assert.strictEqual(h.rows[2][1], 'Keep Row 3', 'untargeted physical row 3 must remain unchanged');
+  assert.strictEqual(h.rows[2][2], '9647000000002');
+  assert.strictEqual(h.rows[1][3], '=SUM(1,2)', 'formula-owned cell remains untouched');
+  assert.strictEqual(h.rows[3][3], '=SUM(3,4)', 'formula-owned cell remains untouched on row 4');
+  assert.strictEqual(h.rows[2][4], 'keep-3');
+  assert.strictEqual(h.rows[3][4], 'keep-4');
+})();
+
 console.log('GoogleSheets batch row-write tests passed.');
