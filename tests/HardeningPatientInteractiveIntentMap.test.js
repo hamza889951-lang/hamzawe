@@ -24,7 +24,7 @@ sandbox.PropertiesService = {
 };
 vm.runInContext(
   fs.readFileSync(path.join(ROOT, 'Domain/PatientInteractiveIntentMap.js'), 'utf8') +
-    '\\nthis.PatientInteractiveIntentMap = PatientInteractiveIntentMap;',
+    '\nthis.PatientInteractiveIntentMap = PatientInteractiveIntentMap;',
   sandbox
 );
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'Infrastructure/WhatsAppAdapter.js'), 'utf8') + '\nthis.wa = WhatsAppAdapter;', sandbox);
