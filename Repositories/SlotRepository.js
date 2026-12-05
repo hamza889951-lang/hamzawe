@@ -247,23 +247,57 @@ const SlotRepository = {
         rowNumbers.push(row._rowNumber);
       }
       if (!rowNumbers.length) return Result.ok({ cleaned: 0, skipped: skipped, writes: 0 });
-      try {
-        var write = GoogleSheets.updateRowsFieldsByRowNumbers(
-          Config.VOCABULARY.SHEETS.AVAILABILITY,
-          rowNumbers,
-          {
-            status: Config.VOCABULARY.STATUS.FREE,
-            patient_name: '',
-            phone: '',
-            reserved_until: '',
-            reserved_until_unix: ''
-          }
-        );
-        return Result.ok({ cleaned: write.updated, skipped: skipped, writes: write.writes });
-      } catch (e) {
-        return Result.fail('RESERVATION_CLEANUP_WRITE_FAILED',
-          'Failed to write expired reservation cleanup', { message: e.message, candidateCount: rowNumbers.length });
+      // Sheets does not provide a transaction across multiple setValues calls.
+      // Keep the expiry marker and RESERVED state until patient ownership fields
+      // are cleared; publish FREE only after that succeeds. Clear the expiry
+      // marker last, so a failed final write leaves a harmless stale marker on
+      // an already-FREE row rather than an apparently-live expired reservation.
+      var completedWrites = 0;
+      var completedRows = 0;
+      function writeStage(fields, stage) {
+        try {
+          var result = GoogleSheets.updateRowsFieldsByRowNumbers(
+            Config.VOCABULARY.SHEETS.AVAILABILITY, rowNumbers, fields
+          );
+          completedWrites += result.writes || 0;
+          completedRows = Math.max(completedRows, result.updated || 0);
+          return null;
+        } catch (error) {
+          return Result.fail('RESERVATION_CLEANUP_PARTIAL_WRITE',
+            'Expired reservation cleanup stopped during ' + stage,
+            {
+              stage: stage,
+              message: error.message,
+              candidateCount: rowNumbers.length,
+              completedRows: completedRows,
+              completedWrites: completedWrites,
+              retryable: true
+            });
+        }
       }
+
+      var failure = writeStage({
+        patient_name: '',
+        phone: '',
+        reserved_until: ''
+      }, 'CLEAR_OWNERSHIP_FIELDS');
+      if (failure) return failure;
+
+      failure = writeStage({
+        status: Config.VOCABULARY.STATUS.FREE
+      }, 'RELEASE_RESERVATION');
+      if (failure) return failure;
+
+      failure = writeStage({
+        reserved_until_unix: ''
+      }, 'CLEAR_EXPIRY_MARKER');
+      if (failure) return failure;
+
+      return Result.ok({
+        cleaned: rowNumbers.length,
+        skipped: skipped,
+        writes: completedWrites
+      });
     });
   },
 
