@@ -1,0 +1,65 @@
+# Phase 3 — Implementation Progress
+
+**Status:** IN PROGRESS  
+**Branch:** `refactor/operation-centric-cleanup`  
+**PR:** #105 — OPEN / DRAFT / NOT MERGED  
+**Frozen contract:** `PHASE_3_IMPLEMENTATION_CONTRACT.md`
+
+This is an execution log. It does not alter the frozen implementation contract.
+
+## Package P3-5 — WhatsApp inbound diagnostic privacy
+
+**Status:** IMPLEMENTED — REGRESSION VERIFIED ON PRIOR PACKAGE HEAD
+
+- `Webhook.js` no longer stores `e.postData.contents` when WhatsApp payload parsing fails.
+- The log now records the bounded diagnostic `INVALID_OR_UNVERIFIED_ENVELOPE`.
+- `tests/HardeningTelegramT1.test.js` includes a sentinel payload test asserting that the raw body and phone-like sentinel do not appear in emitted logs.
+- Hardening Regression run `47545057953` (#1266) completed SUCCESS on package head `6b2f7ca109e992b24afa54d22ac074ee26969432`.
+- This run predates the P3-1 commits below; it is not evidence for the current branch HEAD.
+
+## Package P3-1 — Conversation transition persistence integrity
+
+**Status:** IMPLEMENTED — TARGETED TESTS ADDED — FINAL CI NOT YET VERIFIED
+
+### Source changes
+
+- `ConversationRepository.js`
+  - All four named patient transition operations now return the underlying `Result`.
+  - `_updateState()` validates the phone and state.
+  - It validates that every requested transition field exists in the explicit Conversations schema before writing. This prevents the Sheets adapter's silent unknown-column omission from being treated as success.
+  - It maps a missing row (`updateRowByColumn() === false`) to `CONVERSATION_NOT_FOUND`.
+  - It maps thrown persistence errors to `CONVERSATION_STATE_WRITE_FAILED`.
+  - It returns `Result.ok({ phone, state })` only after the update call reports completion.
+- `Application/BookingService.js`
+  - MENU_MAIN, WAITING_CONFIRMATION, BOOKED, and reset paths now stop instead of returning a successful state progression when persistence fails.
+  - If reservation succeeded but the conversation transition failed, the result identifies the already-reserved `slotId`; no unsafe slot release or booking lifecycle change is attempted.
+  - If appointment confirmation succeeded but BOOKED persistence failed, the operation returns an explicit synchronization failure with the `slotId`; it does not falsely claim the conversation transition succeeded.
+- `Changeservice.js`
+  - A successful replacement reservation followed by failed WAITING_CONFIRMATION persistence now returns an explicit failure and identifies the replacement `slotId`.
+- `Application/CancelService.js`
+  - A completed cancellation followed by failed MENU_MAIN persistence is surfaced distinctly; cancellation lifecycle behavior is not rewritten.
+- `Application/ActiveAppointmentReconciliationService.js`
+  - Stale BOOKED reconciliation now checks the reset Result before its existing read-back verification.
+
+### Tests added / updated
+
+- New `tests/HardeningConversationStatePersistence.test.js` covers successful transition, missing row, thrown write, missing schema columns, invalid phone, and propagation through all four named operations.
+- `tests/HardeningB1.test.js` now asserts that a reservation is not reported as WAITING_CONFIRMATION when the conversation write fails.
+- `tests/HardeningLiveReservationCanonicalTime.test.js` mock now honors the Result contract.
+- `tests/HardeningStaleBookedReconciliation.test.js` mock now returns explicit success/failure Results and preserves the reset-failure regression.
+
+### Important limitation
+
+Google Sheets is not transactional. If `updateRowByColumn()` writes one discontiguous range and a later range throws, this operation reports failure but cannot roll back the already-written range. This package prevents false success; it does not claim atomic multi-range transactions. A later recovery contract may be needed if partial state writes are observed.
+
+### CI
+
+The last completed CI run available is `47545057953` (#1266), SUCCESS on `6b2f7ca109e992b24afa54d22ac074ee26969432`. It predates P3-1. No CI run has yet been observed for the current P3-1 HEAD; do not treat local/source-level test additions as CI evidence.
+
+## Remaining packages
+
+P3-2 through P3-8 have not been implemented. Phase 3 is not complete.
+
+## Operational limits honored
+
+No merge, deploy, Apps Script execution, clasp operation, production Sheets/Calendar access, secret/configuration change, Worker deployment, Meta/Telegram webhook change, or Phase 4 work was performed.
