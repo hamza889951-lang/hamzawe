@@ -306,4 +306,5 @@ function createHarness(options) {
     'the failed range can have changed despite throwing');
   assert.strictEqual(h.rows[5][2], '9647999999999');
 })();
-\nconsole.log('GoogleSheets batch row-write tests passed.');
+
+console.log('GoogleSheets batch row-write tests passed.');
