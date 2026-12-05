@@ -87,9 +87,16 @@ The last completed CI run available is `47545057953` (#1266), SUCCESS on `6b2f7c
 - Important infrastructure fact: `Infrastructure/Lock.js` uses the global Apps Script `ScriptLock`; its key is diagnostic only, not a true per-phone lock. The implementation therefore uses stronger script-wide serialization, held only around Sheets read/write/verify and never network I/O. This creates brief contention with unrelated operations that use ScriptLock. A real keyed lock is deferred; no unsafe PropertiesService lock emulation was added.
 - The frozen contract now records this constraint explicitly. Do not describe P3-3 as per-phone locking.
 
-## Remaining packages
+## Package status snapshot
 
-P3-2 through P3-8 have not been implemented. Phase 3 is not complete.
+- P3-1: implemented; covered by full hardening regressions.
+- P3-2 / P3-3: implemented; verified in run #1286.
+- P3-4: intentionally deferred because the second BookingService lookup is a freshness guard.
+- P3-5: implemented; verified by run #1266 and later regressions.
+- P3-6: implemented; verified by run #1292.
+- P3-7: implemented; fresh-snapshot reuse and operation-count assertions added; current full CI pending.
+- P3-8: shared patient intent catalog already existed. This follow-up derives WhatsApp doctor decoding from the outbound map and rejects inherited object keys; current full CI pending.
+- Phase 3 remains IN PROGRESS until current-head CI and package review are complete.
 
 ## Operational limits honored
 
@@ -195,3 +202,19 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47547936332` (#1313) passed syntax but the targeted WhatsApp doctor transport suite exposed a real regression: when a patient button ID was not in the shared static map, the parser retained its initial empty-string canonical value, so the existing dynamic `RESCHEDULE_SELECT_DATE:<date>` / slot callback validation was skipped.
 - Fixed the adapter to set the unresolved mapping to `undefined` before the bounded dynamic callback checks. This preserves the existing dynamic reschedule callback contract; no Telegram capability was widened.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3-7 / P3-8 current implementation notes
+
+- P3-7 update path now performs one explicit reschedule schema validation, one locked fresh conversation point-read, one consolidated write, and the existing read-back verification. This is an operation-count reduction only; it does not make Sheets transactional.
+- P3-8 refinement removes the second manually maintained WhatsApp doctor intent decoding table. Inbound WhatsApp doctor transport IDs are decoded by reversing the outbound intent map; the legacy `DOCTOR_DONE_DAYS` ID remains an explicit compatibility alias.
+- WhatsApp static intent resolution now uses own-property checks. This rejects inherited keys such as `constructor`, `__proto__`, and `toString` rather than treating object prototype members as valid intents.
+- The shared patient catalog remains the only patient intent catalog; Telegram continues to accept patient IDs only. WhatsApp-only doctor control remains isolated in WhatsAppAdapter.
+- Dynamic `RESCHEDULE_SELECT_DATE:<date>` and `RESCHEDULE_SELECT_SLOT:<id>` parsing remains after static map lookup and is unchanged semantically.
+
+### P3-7 / P3-8 CI history and current status
+
+- Run `47547698558` (#1307) exposed the Telegram T3 test VM missing the shared patient catalog; the fixture was corrected.
+- Run `47547808546` (#1309) exposed a test-only VM global visibility issue in the parity suite; the test now explicitly exposes the top-level catalog.
+- Run `47547919186` (#1312) and follow-up run `47547936332` (#1313) exposed the dynamic reschedule callback regression caused by the new static decoder. The button branch now initializes unresolved values to `undefined` before the existing bounded dynamic callback checks.
+- Current verified branch HEAD is `ddd584ac66dd5139dc30fb50cb99b37e1b2896e4`; Hardening Regression run `47548047126` (#1316) is IN_PROGRESS. No final result is claimed yet.
