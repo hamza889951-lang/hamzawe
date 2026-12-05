@@ -218,4 +218,58 @@ function createHarness(options) {
   assert.strictEqual(h.rows[3][4], 'keep-4');
 })();
 
+
+(function partialFailureCountsOnlyFullyCompletedRowsWithinTheFailingStage() {
+  const h = createHarness({ failSetValuesAt: 3 });
+  h.rows.push(
+    ['SLOT-2', 'Old 2', '9647000000002', '=SUM(2,3)', ''],
+    ['SLOT-3', 'Old 3', '9647000000003', '=SUM(3,4)', ''],
+    ['SLOT-4', 'Old 4', '9647000000004', '=SUM(4,5)', ''],
+    ['SLOT-5', 'Old 5', '9647000000005', '=SUM(5,6)', ''],
+    ['SLOT-6', 'Old 6', '9647000000006', '=SUM(6,7)', '']
+  );
+
+  assert.throws(function() {
+    h.api.updateRowsFieldsByRowNumbers('Availability', [2, 4, 6], {
+      patient_name: 'Updated',
+      phone: '9647999999999'
+    });
+  }, function(error) {
+    assert.strictEqual(error.code, 'BATCH_ROW_WRITE_FAILED');
+    assert.strictEqual(error.details.completedWrites, 2);
+    assert.strictEqual(error.details.completedRows, 2);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(error.details.failedRange)), {
+      startRow: 6, rowCount: 1, startColumn: 2, columnCount: 2
+    });
+    return true;
+  });
+
+  // Earlier physical ranges persisted; the failed third range did not.
+  assert.strictEqual(h.rows[1][1], 'Updated');
+  assert.strictEqual(h.rows[3][1], 'Updated');
+  assert.strictEqual(h.rows[5][1], 'Old 5');
+  assert.strictEqual(h.rows[5][2], '9647000000006');
+})();
+
+(function partialColumnCompletionDoesNotCountRowsAsComplete() {
+  const h = createHarness({ failSetValuesAt: 2 });
+  h.rows.push(['SLOT-2', 'Old 2', '9647000000002', '=SUM(2,3)', '']);
+  assert.throws(function() {
+    h.api.updateRowsFieldsByRowNumbers('Availability', [2, 3], {
+      patient_name: 'Updated',
+      reserved_until: '2026-12-05T10:00'
+    });
+  }, function(error) {
+    assert.strictEqual(error.details.completedWrites, 1);
+    assert.strictEqual(error.details.completedRows, 0,
+      'rows with only a subset of requested field ranges are not complete');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(error.details.failedRange)), {
+      startRow: 2, rowCount: 2, startColumn: 5, columnCount: 1
+    });
+    return true;
+  });
+  assert.strictEqual(h.rows[1][1], 'Updated', 'the first field range may have persisted');
+  assert.strictEqual(h.rows[1][4], '', 'the failed field range remains unchanged in this mock');
+})();
+
 console.log('GoogleSheets batch row-write tests passed.');
