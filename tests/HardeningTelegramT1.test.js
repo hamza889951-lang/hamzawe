@@ -95,7 +95,7 @@ function resetRouter() {
 // Webhook sandbox — real Webhook.js over recording mocks
 // ═══════════════════════════════════════════════════════════════
 
-function runWebhook(parsed) {
+function runWebhook(parsed, rawBody) {
   const state = {
     claims: [], dispatched: [], inbound: [], replies: [], logs: []
   };
@@ -130,7 +130,7 @@ function runWebhook(parsed) {
     ContentService: { createTextOutput: function(value) { return { value: value }; } }
   };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'Webhook.js'), 'utf8'), context);
-  const response = context.doPost({ postData: { contents: '{}' } });
+  const response = context.doPost({ postData: { contents: rawBody === undefined ? '{}' : rawBody } });
   return { response: response, state: state };
 }
 
@@ -292,6 +292,16 @@ test('T1-W6 — STATUS events and parse failures behave exactly as before', func
   const failed = runWebhook(null);
   assert.strictEqual(failed.response.value, 'IGNORED');
   assert.strictEqual(failed.state.logs[0].command, 'WEBHOOK_PARSE_FAILED');
+});
+
+test('T1-W6b — malformed WhatsApp payload diagnostics never persist raw patient data', function() {
+  const sentinel = 'PATIENT-SECRET-9647001234567';
+  const out = runWebhook(null, sentinel);
+  assert.strictEqual(out.response.value, 'IGNORED');
+  assert.strictEqual(out.state.logs.length, 1);
+  assert.strictEqual(out.state.logs[0].error, 'INVALID_OR_UNVERIFIED_ENVELOPE');
+  assert.strictEqual(JSON.stringify(out.state.logs).indexOf(sentinel), -1);
+  assert.strictEqual(JSON.stringify(out.state.logs).indexOf('9647001234567'), -1);
 });
 
 test('T1-W7 — unsupported WhatsApp message types still hit the existing allowlist, unchanged', function() {
