@@ -286,6 +286,9 @@ const GoogleSheets = {
       }
     }
     var writes = 0;
+    // A row is complete only after every requested column range for its
+    // contiguous row group has completed successfully.
+    var completedRows = 0;
     var rowStart = 0;
     while (rowStart < sorted.length) {
       var rowEnd = rowStart + 1;
@@ -313,6 +316,9 @@ const GoogleSheets = {
           partial.code = 'BATCH_ROW_WRITE_FAILED';
           partial.details = {
             completedWrites: writes,
+            // Excludes the failed range: a thrown setValues does not prove
+            // whether any of its cells changed.
+            completedRows: completedRows,
             failedRange: {
               startRow: sorted[rowStart],
               rowCount: rowCount,
@@ -325,9 +331,10 @@ const GoogleSheets = {
         }
         colStart = colEnd;
       }
+      completedRows += rowCount;
       rowStart = rowEnd;
     }
-    return { updated: sorted.length, writes: writes };
+    return { updated: sorted.length, writes: writes, completedRows: completedRows };
   },
 
   /**
