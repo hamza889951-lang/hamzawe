@@ -862,7 +862,14 @@ const ConversationRepository = {
         GoogleSheets.appendRow(Config.VOCABULARY.SHEETS.CONVERSATIONS, record);
         return Result.ok(Object.assign({ phone: phone, state: nextState }, fields));
       }
-      this._updateState(phone, nextState, fields);
+      const updateResult = this._updateState(phone, nextState, fields);
+      if (!updateResult.ok) {
+        return Result.fail(
+          'M4F_PROPOSAL_PERSIST_FAILED',
+          'Disruption proposal state was not persisted',
+          updateResult.error
+        );
+      }
       return Result.ok(Object.assign({ phone: phone, state: nextState }, fields));
     } catch (e) {
       return Result.fail('M4F_PROPOSAL_PERSIST_FAILED', e.message, e.stack);
@@ -893,7 +900,14 @@ const ConversationRepository = {
       fields[field] = '';
     });
     try {
-      this._updateState(phone, nextState, fields);
+      const updateResult = this._updateState(phone, nextState, fields);
+      if (!updateResult.ok) {
+        return Result.fail(
+          'DISRUPTION_SESSION_WRITE_FAILED',
+          'Disruption session could not be cleared',
+          updateResult.error
+        );
+      }
       return Result.ok({ phone: phone, state: nextState, cleared: true });
     } catch (e) {
       return Result.fail('DISRUPTION_SESSION_WRITE_FAILED', e.message, e.stack);
