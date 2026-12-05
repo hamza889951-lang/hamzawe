@@ -51,6 +51,7 @@ sandbox.LegacySlotTimeParser = {
 // ── Lock mock (controllable) ──
 var lockShouldFail = false;
 var lockKeyUsed = null;
+var batchWriteCalls = [];
 
 function makeDefaultLock() {
   return {
@@ -80,6 +81,7 @@ function resetStorage() {
   availabilityRows = [];
   updateRowCalls = [];
   updateBatchCalls = [];
+  batchWriteCalls = [];
   shouldFailUpdateRow = false;
   lockShouldFail = false;
   lockKeyUsed = null;
@@ -89,6 +91,16 @@ function resetStorage() {
 
 function makeGoogleSheets() {
   return {
+    getAllRows: function(sheetName) {
+      if (sheetName !== sandbox.Config.VOCABULARY.SHEETS.AVAILABILITY) return [];
+      return availabilityRows.map(function(r, i) { var copy = Object.assign({}, r); copy._rowNumber = i + 2; return copy; });
+    },
+    updateRowsFieldsByRowNumbers: function(sheetName, rowNumbers, fields) {
+      batchWriteCalls.push({ sheetName: sheetName, rowNumbers: rowNumbers.slice(), fields: Object.assign({}, fields) });
+      if (shouldFailUpdateRow) throw new Error('WRITE_FAILED');
+      rowNumbers.forEach(function(n) { Object.assign(availabilityRows[n - 2], fields); });
+      return { updated: rowNumbers.length, writes: 1 };
+    },
     findRowByColumn: function(sheetName, columnName, value) {
       if (sheetName === sandbox.Config.VOCABULARY.SHEETS.AVAILABILITY) {
         var found = availabilityRows.find(function(r) { return r[columnName] === value; });
@@ -420,85 +432,71 @@ test('F — regression proof: old blind updateBatch destroys confirmed appointme
 // ═══════════════════════════════════════
 // G — PUBLIC WORKFLOW PROOF: MaintenanceService.runCleanup() (Section 17)
 // ═══════════════════════════════════════
-test('G1 — public workflow: MaintenanceService.runCleanup cleans expired, skips active, and aggregates results', function() {
+test('G1 — public workflow: MaintenanceService.runCleanup batches expired rows and preserves active/confirmed rows', function() {
   resetStorage();
-
-  var s1 = createSlot('SLOT-EXP-1', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 50000, '9647001111111', 'P1');
-  var s2 = createSlot('SLOT-EXP-2', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 20000, '9647002222222', 'P2');
-  var s3 = createSlot('SLOT-ACTIVE', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS + 60000, '9647003333333', 'P3');
-  var s4 = createSlot('SLOT-CONFIRMED', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, NOW_MS - 10000, '9647004444444', 'P4');
-
-  availabilityRows.push(s1, s2, s3, s4);
-
+  availabilityRows.push(
+    createSlot('SLOT-EXP-1', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 50000, '9647001111111', 'P1'),
+    createSlot('SLOT-EXP-2', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 20000, '9647002222222', 'P2'),
+    createSlot('SLOT-ACTIVE', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS + 60000, '9647003333333', 'P3'),
+    createSlot('SLOT-CONFIRMED', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, NOW_MS - 10000, '9647004444444', 'P4')
+  );
   var cleanupResult = sandbox.MaintenanceService.runCleanup();
-
   assert.strictEqual(cleanupResult.ok, true);
   assert.strictEqual(cleanupResult.data.cleaned, 2);
   assert.strictEqual(cleanupResult.data.skipped, 0);
-
-  // Assert s1 and s2 became FREE
-  assert.strictEqual(availabilityRows.find(function(r) { return r.slot_id === 'SLOT-EXP-1'; }).status, sandbox.Config.VOCABULARY.STATUS.FREE);
-  assert.strictEqual(availabilityRows.find(function(r) { return r.slot_id === 'SLOT-EXP-2'; }).status, sandbox.Config.VOCABULARY.STATUS.FREE);
-
-  // Assert s3 (active) and s4 (confirmed) remained untouched
-  assert.strictEqual(availabilityRows.find(function(r) { return r.slot_id === 'SLOT-ACTIVE'; }).status, sandbox.Config.VOCABULARY.STATUS.RESERVED);
-  assert.strictEqual(availabilityRows.find(function(r) { return r.slot_id === 'SLOT-CONFIRMED'; }).status, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
-
-  // Assert NO direct calls to updateBatch from runCleanup
+  assert.strictEqual(availabilityRows[0].status, sandbox.Config.VOCABULARY.STATUS.FREE);
+  assert.strictEqual(availabilityRows[1].status, sandbox.Config.VOCABULARY.STATUS.FREE);
+  assert.strictEqual(availabilityRows[2].status, sandbox.Config.VOCABULARY.STATUS.RESERVED);
+  assert.strictEqual(availabilityRows[3].status, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
+  assert.strictEqual(batchWriteCalls.length, 1);
+  assert.deepStrictEqual(batchWriteCalls[0].rowNumbers, [2, 3]);
   assert.strictEqual(updateBatchCalls.length, 0);
 });
 
-test('G2 — public workflow: MaintenanceService.runCleanup returns cleaned: 0 when no candidates', function() {
+test('G2 — public workflow: runCleanup returns zero when no expired candidates exist', function() {
   resetStorage();
   availabilityRows.push(
     createSlot('SLOT-ACTIVE', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS + 60000, '9647003333333', 'P3'),
     createSlot('SLOT-CONFIRMED', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, NOW_MS - 10000, '9647004444444', 'P4')
   );
-
   var cleanupResult = sandbox.MaintenanceService.runCleanup();
-
   assert.strictEqual(cleanupResult.ok, true);
   assert.strictEqual(cleanupResult.data.cleaned, 0);
   assert.strictEqual(cleanupResult.data.skipped, 0);
-  assert.strictEqual(updateRowCalls.length, 0);
+  assert.strictEqual(batchWriteCalls.length, 0);
 });
 
-test('G3 — public workflow: MaintenanceService.runCleanup handles mid-batch confirmation', function() {
+test('G3 — public workflow: fresh snapshot and batch mutation share one exclusive lock', function() {
   resetStorage();
-
-  var s1 = createSlot('SLOT-1', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 50000, '9647001111111', 'P1');
-  var s2 = createSlot('SLOT-2', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 20000, '9647002222222', 'P2');
-  availabilityRows.push(s1, s2);
-
-  // Intercept second slot cleanup to simulate concurrent confirmation right before it runs
-  var originalCleanup = sandbox.SlotRepository.cleanupExpiredReservation;
-  sandbox.SlotRepository.cleanupExpiredReservation = function(slotId, nowMs) {
-    if (slotId === 'SLOT-2') {
-      availabilityRows.find(function(r) { return r.slot_id === 'SLOT-2'; }).status = sandbox.Config.VOCABULARY.STATUS.CONFIRMED;
-    }
-    return originalCleanup.call(sandbox.SlotRepository, slotId, nowMs);
-  };
-
+  availabilityRows.push(
+    createSlot('SLOT-1', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 50000, '9647001111111', 'P1'),
+    createSlot('SLOT-2', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 20000, '9647002222222', 'P2')
+  );
+  var originalLock = sandbox.Lock;
+  var observedInsideLock = false;
+  sandbox.Lock = { runExclusive: function(key, fn) {
+    return originalLock.runExclusive(key, function() {
+      observedInsideLock = true;
+      return fn();
+    });
+  }};
   var cleanupResult = sandbox.MaintenanceService.runCleanup();
-
   assert.strictEqual(cleanupResult.ok, true);
-  assert.strictEqual(cleanupResult.data.cleaned, 1);
-  assert.strictEqual(cleanupResult.data.skipped, 1);
-
-  assert.strictEqual(availabilityRows.find(function(r) { return r.slot_id === 'SLOT-1'; }).status, sandbox.Config.VOCABULARY.STATUS.FREE);
-  assert.strictEqual(availabilityRows.find(function(r) { return r.slot_id === 'SLOT-2'; }).status, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
+  assert.strictEqual(observedInsideLock, true);
+  assert.strictEqual(batchWriteCalls.length, 1);
+  assert.deepStrictEqual(batchWriteCalls[0].rowNumbers, [2, 3]);
+  assert.strictEqual(availabilityRows[0].status, sandbox.Config.VOCABULARY.STATUS.FREE);
+  assert.strictEqual(availabilityRows[1].status, sandbox.Config.VOCABULARY.STATUS.FREE);
 });
 
-test('G4 — public workflow: operational error in repository stops runCleanup and propagates failure', function() {
+test('G4 — public workflow: lock failure is surfaced as maintenance cleanup failure', function() {
   resetStorage();
-  var s1 = createSlot('SLOT-1', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 50000, '9647001111111', 'P1');
-  availabilityRows.push(s1);
+  availabilityRows.push(createSlot('SLOT-1', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 50000, '9647001111111', 'P1'));
   lockShouldFail = true;
-
   var cleanupResult = sandbox.MaintenanceService.runCleanup();
-
   assert.strictEqual(cleanupResult.ok, false);
-  assert.strictEqual(cleanupResult.error.code, 'LOCK_TIMEOUT');
+  assert.strictEqual(cleanupResult.error.code, 'MAINTENANCE_CLEANUP_FAILED');
+  assert.strictEqual(batchWriteCalls.length, 0);
 });
 
 // ═══════════════════════════════════════
