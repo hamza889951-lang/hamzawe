@@ -181,7 +181,15 @@ sandbox.DateUtils = {
   }
 };
 sandbox.LegacySlotTimeParser = { toComparableTime: function(value) { return typeof value === 'number' ? value : null; } };
+let settingsReadCount = 0;
 sandbox.SettingsRepository = {
+  getSettingsResult: function() {
+    settingsReadCount++;
+    return sandbox.Result.ok({ work_start: '08:00', slot_duration_minutes: 30 });
+  },
+  getSlotDurationInfo: function(settings) {
+    return { minutes: Number(settings.slot_duration_minutes), source: 'CONFIGURED' };
+  },
   getSlotDurationMinutes: function() { return 30; },
   getAll: function() { return { work_start: '08:00' }; }
 };
@@ -241,6 +249,7 @@ load('Application/CancelService.js', 'CancelService');
 load('Core/Router.js', 'Router');
 
 function reset() {
+  settingsReadCount = 0;
   nowMs = NOW_MS;
   ulidCounter = 0;
   properties = {};
@@ -288,6 +297,7 @@ test('B6-1 — normal CHANGE owns full lifecycle, proves terminal state, then re
   assert.strictEqual(events.OLD_EVENT, undefined);
   assert.strictEqual(Object.keys(events).length, 1);
   assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+  assert.strictEqual(settingsReadCount, 1, 'confirmed change reuses one Settings snapshot for display and Calendar duration');
 });
 
 test('B6-2 — normal CANCEL owns full lifecycle, proves terminal state, then releases', function() {
