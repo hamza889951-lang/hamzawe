@@ -188,3 +188,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47547808546` (#1309) passed syntax and all targeted workflow steps, including Telegram T3/T4 and WhatsApp doctor transport. The full regression then marked the new parity test as `SUITE_ERROR`.
 - Root cause: the shared catalog is a top-level `const` in the VM context (correct for production), but the test attempted to read it as a sandbox object property. Exposed it explicitly from the test VM; production code was unchanged.
 - Fresh full regression is required on the updated HEAD.
+
+
+### P3-8 dynamic callback regression correction
+
+- Run `47547936332` (#1313) passed syntax but the targeted WhatsApp doctor transport suite exposed a real regression: when a patient button ID was not in the shared static map, the parser retained its initial empty-string canonical value, so the existing dynamic `RESCHEDULE_SELECT_DATE:<date>` / slot callback validation was skipped.
+- Fixed the adapter to set the unresolved mapping to `undefined` before the bounded dynamic callback checks. This preserves the existing dynamic reschedule callback contract; no Telegram capability was widened.
+- Fresh CI is required on the updated HEAD.
