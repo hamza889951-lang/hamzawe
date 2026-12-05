@@ -232,3 +232,11 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47548153231` (#1319) passed all workflow-targeted steps but the full regression still classified `HardeningPatientInteractiveIntentMap.test.js` as `SUITE_ERROR`, without surfacing the underlying exception in the M4F aggregate output.
 - Added the Phase 3 focused suites (conversation persistence, doctor session, Telegram fallback, patient intent parity, and reschedule repository) as explicit CI steps. This makes any fixture/runtime failure directly visible and keeps those tests independently gated.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3-8 parity suite VM fixture correction
+
+- Run `47548153231` (#1319) passed all targeted workflow steps, including WhatsApp doctor transport, then the full regression reported `HardeningPatientInteractiveIntentMap.test.js :: SUITE_ERROR`.
+- Inspection found the test VM exposure string used a literal backslash+n instead of a newline before `this.PatientInteractiveIntentMap = PatientInteractiveIntentMap;`, making the appended JavaScript invalid. Corrected the fixture to use an actual newline escape.
+- This is test-only. Adapter behavior and the WhatsApp-only doctor / Telegram patient-only boundary are unchanged.
+- Fresh full regression is required on the new HEAD.
