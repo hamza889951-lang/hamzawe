@@ -300,13 +300,29 @@ const GoogleSheets = {
         for (var r = 0; r < rowCount; r++) {
           values.push(run.map(function(update) { return update.value; }));
         }
-        for (var c = 0; c < run.length; c++) {
-          if (typeof run[c].value === 'string') {
-            sheet.getRange(sorted[rowStart], run[c].column, rowCount, 1).setNumberFormat('@');
+        try {
+          for (var c = 0; c < run.length; c++) {
+            if (typeof run[c].value === 'string') {
+              sheet.getRange(sorted[rowStart], run[c].column, rowCount, 1).setNumberFormat('@');
+            }
           }
+          sheet.getRange(sorted[rowStart], run[0].column, rowCount, run.length).setValues(values);
+          writes++;
+        } catch (error) {
+          var partial = new Error('BATCH_ROW_WRITE_FAILED: ' + error.message);
+          partial.code = 'BATCH_ROW_WRITE_FAILED';
+          partial.details = {
+            completedWrites: writes,
+            failedRange: {
+              startRow: sorted[rowStart],
+              rowCount: rowCount,
+              startColumn: run[0].column,
+              columnCount: run.length
+            },
+            message: error.message
+          };
+          throw partial;
         }
-        sheet.getRange(sorted[rowStart], run[0].column, rowCount, run.length).setValues(values);
-        writes++;
         colStart = colEnd;
       }
       rowStart = rowEnd;
