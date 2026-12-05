@@ -270,7 +270,8 @@ const SlotRepository = {
               message: error.message,
               candidateCount: rowNumbers.length,
               completedRows: completedRows,
-              completedWrites: completedWrites,
+              completedWrites: completedWrites + (error.details && error.details.completedWrites || 0),
+              failedRange: error.details && error.details.failedRange || null,
               retryable: true
             });
         }
