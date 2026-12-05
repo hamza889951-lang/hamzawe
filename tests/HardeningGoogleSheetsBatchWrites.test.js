@@ -202,7 +202,7 @@ function createHarness(options) {
     patient_name: 'Updated',
     phone: '9647999999999'
   });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(result)), { updated: 2, writes: 2 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result)), { updated: 2, writes: 2, completedRows: 2 });
   assert.strictEqual(h.calls.setValues.length, 2, 'non-contiguous rows must use two exact physical ranges');
   assert.deepStrictEqual(h.calls.setValues.map(x => [x.row, x.rows, x.col, x.columns]), [
     [2, 1, 2, 2],
