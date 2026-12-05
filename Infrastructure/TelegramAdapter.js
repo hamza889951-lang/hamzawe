@@ -230,10 +230,11 @@ const TelegramAdapter = {
       : null;
 
     var rows = [];
+    var patientButtonMap = this._patientButtonMap();
     for (i = 0; i < entries.length && rows.length < this.MAX_INLINE_BUTTONS; i++) {
       var id = entries[i].id;
       if (typeof id !== 'string' ||
-          (!Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, id) &&
+          (!Object.prototype.hasOwnProperty.call(patientButtonMap, id) &&
            !/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,56}$/.test(id))) {
         continue;
       }
