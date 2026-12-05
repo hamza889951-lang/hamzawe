@@ -202,8 +202,8 @@ const SlotRepository = {
    * writes share the script-wide lock. This replaces per-candidate point
    * reads/lock acquisitions while preserving the final freshness boundary.
    */
-  cleanupExpiredReservations: function(nowMs, targetSlotId) {
-    return Lock.runExclusive('maintenance-reservation-cleanup', function() {
+  cleanupExpiredReservations: function(nowMs, targetSlotId, lockKey) {
+    return Lock.runExclusive(lockKey || 'maintenance-reservation-cleanup', function() {
       var rows;
       try {
         rows = GoogleSheets.getAllRows(Config.VOCABULARY.SHEETS.AVAILABILITY);
@@ -355,7 +355,7 @@ const SlotRepository = {
   // same locked, fresh-snapshot, StateMachine-validated, staged cleanup path
   // instead of maintaining a second single-row mutation implementation.
   cleanupExpiredReservation: function(slotId, nowMs) {
-    var result = SlotRepository.cleanupExpiredReservations(nowMs, slotId);
+    var result = SlotRepository.cleanupExpiredReservations(nowMs, slotId, 'maintenance');
     if (!result.ok) return result;
     return Result.ok({
       status: result.data.status || (result.data.cleaned > 0 ? 'CLEANED' : 'SKIPPED_STATE'),
