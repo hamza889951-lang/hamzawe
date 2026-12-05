@@ -50,8 +50,12 @@ const context = {
   console: console
 };
 
+const intentMapSource = fs.readFileSync(
+  path.resolve(__dirname, '../Domain/PatientInteractiveIntentMap.js'),
+  'utf8'
+);
 vm.runInNewContext(
-  source + '\nthis.__adapter = WhatsAppAdapter;',
+  intentMapSource + '\n' + source + '\nthis.__adapter = WhatsAppAdapter;',
   context
 );
 
