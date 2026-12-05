@@ -54,7 +54,7 @@ function row(id, rowNumber, status, expiry) {
   ] });
   const result = h.api.cleanupExpiredReservations(100);
   assert.strictEqual(result.ok, true);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 2, skipped: 1, writes: 4 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 2, skipped: 1, writes: 4, staleExpiryMarkersCleared: 0 });
   assert.strictEqual(h.state.reads, 1);
   assert.strictEqual(h.state.locks, 1);
   assert.strictEqual(h.state.writes.length, 4);
