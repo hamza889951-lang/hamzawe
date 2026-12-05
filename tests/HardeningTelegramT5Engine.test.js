@@ -176,7 +176,11 @@ function createEngine() {
   sandbox.GoogleSheets = {
     getAllRows: function(name) {
       if (name === sandbox.Config.VOCABULARY.SHEETS.SETTINGS) return [Object.assign({}, settings)];
-      return sheet(name).rows.map(function(row) { return Object.assign({}, row); });
+      return sheet(name).rows.map(function(row, index) {
+        var copy = Object.assign({}, row);
+        if (name === sandbox.Config.VOCABULARY.SHEETS.AVAILABILITY) copy._rowNumber = index + 2;
+        return copy;
+      });
     },
     queryRows: function(name, predicate) { return sandbox.GoogleSheets.getAllRows(name).filter(predicate); },
     getHeaders: function(name) { return sheet(name).headers.slice(); },
@@ -192,6 +196,13 @@ function createEngine() {
       target.headers.forEach(function(h) { row[h] = Object.prototype.hasOwnProperty.call(rowObject, h) ? rowObject[h] : ''; });
       target.rows.push(row);
       return true;
+    },
+    updateRowsFieldsByRowNumbers: function(name, rowNumbers, fields) {
+      if (env.sheetUpdateFail && name === 'Availability') throw new Error('SHEETS_UPDATE_FAILED');
+      rowNumbers.forEach(function(rowNumber) {
+        Object.assign(sheet(name).rows[rowNumber - 2], fields);
+      });
+      return { updated: rowNumbers.length, writes: 1 };
     },
     updateRowByColumn: function(name, column, value, fields) {
       if (env.sheetUpdateFail && name === 'Availability') throw new Error('SHEETS_UPDATE_FAILED');
