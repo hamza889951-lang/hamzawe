@@ -94,3 +94,9 @@ P3-2 through P3-8 have not been implemented. Phase 3 is not complete.
 ## Operational limits honored
 
 No merge, deploy, Apps Script execution, clasp operation, production Sheets/Calendar access, secret/configuration change, Worker deployment, Meta/Telegram webhook change, or Phase 4 work was performed.
+
+
+### P3-2 / P3-3 CI iteration
+
+- Run `47546470317` (#1284) passed all targeted workflow steps but the full suite failed in the newly added `HardeningConversationDoctorSession.test.js` fixture: the Config stub omitted `CONVERSATION_STATE` vocabulary required by repository initialization/setup.
+- Added the explicit conversation-state vocabulary to the test fixture. This was a test harness correction; production source was unchanged. A fresh CI run is required on the updated HEAD.
