@@ -101,6 +101,11 @@ function reset(rows) {
   sandbox.SlotRepository.queryFailure = null;
   sandbox.SlotRepository.markBehavior = null;
   sandbox.SlotRepository.revalidationFailure = null;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    if (this.revalidationFailure) return this.revalidationFailure;
+    const row = this.rows.find(function(item) { return item.slot_id === slotId; });
+    return sandbox.Result.ok(row || null);
+  };
   logEntries.length = 0;
 }
 
