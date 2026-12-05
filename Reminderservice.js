@@ -67,10 +67,44 @@ const ReminderService = {
     var sent = 0;
     var sendFailed = 0;
     var markFailed = 0;
+    var skipped = 0;
     var failures = [];
 
     for (var i = 0; i < jobs.length; i++) {
       var job = jobs[i];
+
+      // Candidate discovery is only a snapshot. Re-read the canonical slot
+      // immediately before delivery so a cancellation, operational closure,
+      // prior reminder, or deleted row observed after collection is not sent.
+      var freshResult;
+      try {
+        freshResult = SlotRepository.findByIdResult(job.slotId);
+      } catch (readError) {
+        freshResult = Result.fail('REMINDER_SLOT_REVALIDATION_FAILED',
+          readError && readError.message ? readError.message : String(readError));
+      }
+      if (!freshResult || freshResult.ok !== true) {
+        sendFailed++;
+        var revalidationError = freshResult && freshResult.error ? freshResult.error : {};
+        var revalidationFailure = {
+          slotId: job.slotId || null,
+          phase: 'REVALIDATE',
+          code: revalidationError.code || 'REMINDER_SLOT_REVALIDATION_FAILED',
+          message: revalidationError.message || 'Unable to revalidate reminder candidate'
+        };
+        failures.push(revalidationFailure);
+        this._writeFailureLog(revalidationFailure);
+        continue;
+      }
+      var freshSlot = freshResult.data;
+      if (!freshSlot ||
+          freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
+          !SlotRepository.isOperationallyAvailable(freshSlot.is_available) ||
+          ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent)) {
+        skipped++;
+        continue;
+      }
+
       var sendResult;
       try {
         sendResult = sendFn(job.phone, job.message, job.deliveryOptions);
@@ -135,7 +169,8 @@ const ReminderService = {
       total: jobs.length,
       sendFailed: sendFailed,
       markFailed: markFailed,
-      failed: sendFailed + markFailed
+      failed: sendFailed + markFailed,
+      skipped: skipped
     };
 
     if (summary.failed > 0) {
@@ -150,6 +185,16 @@ const ReminderService = {
 
   markReminderSent: function(slotId) {
     return SlotRepository.atomicUpdate(slotId, function(freshSlot) {
+      if (!freshSlot ||
+          freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
+          !SlotRepository.isOperationallyAvailable(freshSlot.is_available)) {
+        return Result.fail('REMINDER_SLOT_NOT_ELIGIBLE',
+          'Reminder marker requires a currently confirmed and operationally available slot',
+          { slotId: slotId, status: freshSlot && freshSlot.status });
+      }
+      if (ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent)) {
+        return Result.ok({});
+      }
       return Result.ok({ Reminder_sent: 'TRUE' });
     });
   },
