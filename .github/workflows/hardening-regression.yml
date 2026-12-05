@@ -140,6 +140,11 @@ jobs:
           node tests/HardeningWebhookInteractiveList.test.js
           node tests/HardeningTelegramT3Worker.test.js
           node tests/HardeningTelegramT4.test.js
+          node tests/HardeningPatientInteractiveIntentMap.test.js
+          node tests/HardeningConversationStatePersistence.test.js
+          node tests/HardeningConversationDoctorSession.test.js
+          node tests/HardeningMessagingPolicyTelegramFallback.test.js
+          node tests/HardeningPatientRescheduleSessionRepository.test.js
 
       - name: Targeted Schedule Promotion Ledger repository schema test
         shell: bash
