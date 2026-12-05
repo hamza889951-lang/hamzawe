@@ -189,6 +189,7 @@ Coverage includes:
 - `47523677152`: caught a legacy TD01 test harness that did not model row numbers/batch writes; corrected.
 - `47523827403`: TD01 compatibility assertion exposed the legacy lock-label contract; preserved through the compatibility wrapper.
 - `47523916243`: **Hardening Regression PASS** on implementation HEAD `2b75ca7f3056af76ed466480ecb5fa67772232d1`. Syntax checks, all targeted workflow steps, and the full `tests/Hardening*.test.js` regression completed successfully.
+- `47524110122`: **Hardening Regression PASS** on the Phase 2 closure/report HEAD `ad004412113125e4bd254861f25924908745730b`. This is the latest PR-head validation, including the final report and PR metadata state.
 
 Failed runs above are recorded as resolved defects/test-harness drift, not hidden or relabelled as passes.
 
