@@ -238,6 +238,7 @@ function createEngine() {
     ['ProcessedMessagesRepository.js', 'ProcessedMessagesRepository'], ['ProcessedMessagesService.js', 'ProcessedMessagesService'],
     ['Application/MessagingPolicyService.js', 'MessagingPolicyService'],
     ['Repositories/ChannelBindingRepository.js', 'ChannelBindingRepository'],
+    ['Domain/PatientInteractiveIntentMap.js', 'PatientInteractiveIntentMap'],
     ['Infrastructure/TelegramAdapter.js', 'TelegramAdapter'], ['Application/ChannelIdentityService.js', 'ChannelIdentityService'],
     ['TelegramWebhook.js', 'TelegramWebhook']
   ].forEach(function(pair) { load(pair[0], pair[1]); });
