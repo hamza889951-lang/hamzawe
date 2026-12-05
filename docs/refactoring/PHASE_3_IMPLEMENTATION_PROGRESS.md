@@ -62,6 +62,8 @@ The last completed CI run available is `47545057953` (#1266), SUCCESS on `6b2f7c
 - Production behavior was not the cause of those two failures. Updated both test doubles to return `Result.ok(...)`.
 - The next run must validate the corrected fixtures and all P3-1 changes on its exact HEAD.
 
+- Second P3-1 regression run `47545806281` (#1275) passed all targeted workflow steps and reached the full suite, but exposed a second set of legacy test doubles: ChangeService stubs in B1 and the B6 CancelService fixture still returned `undefined` for transition/reset operations. Updated these fixtures to return the production `Result` shape. No booking/B6 production semantics were changed. Fresh CI is required on the resulting HEAD.
+
 ## Remaining packages
 
 P3-2 through P3-8 have not been implemented. Phase 3 is not complete.
