@@ -293,7 +293,6 @@ const SlotRepository = {
       // stage also includes FREE rows left with stale metadata by an earlier
       // partial failure, making the last stage safely retryable on a later run.
       var completedWrites = 0;
-      var completedRows = 0;
       function writeStage(targetRows, fields, stage) {
         if (!targetRows.length) return null;
         try {
@@ -301,18 +300,22 @@ const SlotRepository = {
             Config.VOCABULARY.SHEETS.AVAILABILITY, targetRows, fields
           );
           completedWrites += result.writes || 0;
-          completedRows = Math.max(completedRows, result.updated || 0);
           return null;
         } catch (error) {
+          var writeDetails = error.details || {};
+          completedWrites += writeDetails.completedWrites || 0;
           return Result.fail('RESERVATION_CLEANUP_PARTIAL_WRITE',
             'Expired reservation cleanup stopped during ' + stage,
             {
               stage: stage,
               message: error.message,
               candidateCount: targetRows.length,
-              completedRows: completedRows,
-              completedWrites: completedWrites + (error.details && error.details.completedWrites || 0),
-              failedRange: error.details && error.details.failedRange || null,
+              // Number of rows whose complete field set for THIS stage was
+              // confirmed by successful range writes. The failed range is
+              // excluded because its persisted effects are unknown.
+              completedRows: writeDetails.completedRows || 0,
+              completedWrites: completedWrites,
+              failedRange: writeDetails.failedRange || null,
               retryable: true
             });
         }
