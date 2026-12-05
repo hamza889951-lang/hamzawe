@@ -131,3 +131,10 @@ No merge, deploy, Apps Script execution, clasp operation, production Sheets/Cale
 
 The duplicate lookup is real, but the Router lookup is used to select special conversation routes (reschedule/disruption/BOOKED/doctor), while BookingService's later lookup is a freshness check at the business boundary. The existing Sheets/Lock infrastructure has no safe way to hand off an immutable row snapshot with a freshness guarantee without either another read or holding the global ScriptLock across booking work (which can nest with slot operations and cause contention). Removing the second read now would trust stale state under concurrent inbound requests. No read was removed; the duplicate is intentionally retained until a safe dispatch-context/locking contract can be proven.
 
+
+
+### P3-6 regression contract update
+
+- Run `47546910905` (#1290) passed syntax and all targeted workflow steps, but full regression correctly rejected the old T5-X3 expectation that an ambiguous Telegram Worker outage should fall back to a WhatsApp template.
+- Updated T5-X3 to assert the new frozen behavior: `TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN`, no WhatsApp template/text send, and explicit diagnostic logging. This is a deliberate behavior-contract correction, not suppression of a legitimate failure.
+- Fresh CI is required on the updated HEAD.
