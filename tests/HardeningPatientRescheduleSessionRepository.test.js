@@ -16,6 +16,9 @@ let row = { phone: '9647000000000', state: 'BOOKED', temp_name: 'Patient', slot_
 let updateFails = false;
 let readFails = false;
 let corruptReadback = false;
+let headerReads = 0;
+let pointReads = 0;
+let writes = 0;
 const context = {
   Result: {
     ok: data => ({ ok: true, data: data }),
@@ -32,19 +35,21 @@ const context = {
     }
   },
   GoogleSheets: {
-    getHeaders: () => headers.slice(),
+    getHeaders: () => { headerReads++; return headers.slice(); },
     findRowByColumn: () => {
+      pointReads++;
       if (readFails) throw new Error('read failure');
       return row ? Object.assign({}, row) : null;
     },
     updateRowByColumn: (sheet, column, value, patch) => {
+      writes++;
       if (updateFails) return false;
       if (!row || row.phone !== value) return false;
       Object.assign(row, patch);
       if (corruptReadback) row.reschedule_operation_id = 'CORRUPTED';
       return true;
     },
-    appendRow: () => {},
+    appendRow: () => { writes++; },
     queryRows: () => []
   },
   Lock: { runExclusive: (key, fn) => fn() },
@@ -73,6 +78,7 @@ function reset() {
   headers = ['phone', 'state', 'updated_at'].concat(fields);
   row = { phone: '9647000000000', state: 'BOOKED', temp_name: 'Patient', slot_id: 'SOURCE-1' };
   updateFails = false; readFails = false; corruptReadback = false;
+  headerReads = 0; pointReads = 0; writes = 0;
 }
 
 reset();
@@ -138,7 +144,10 @@ assert.strictEqual(updated.ok, true);
 assert.strictEqual(row.state, 'RESCHEDULE_CONFIRMATION');
 assert.strictEqual(row.reschedule_selected_slot_id, 'CAND-2');
 assert.strictEqual(row.reschedule_source_slot_id, 'SOURCE-1');
-console.log('PASS: read-modify-write transition is serialized and preserves source identity');
+assert.strictEqual(headerReads, 1, 'update validates the schema once');
+assert.strictEqual(pointReads, 2, 'one locked source snapshot plus one persistence read-back');
+assert.strictEqual(writes, 1, 'one consolidated row update');
+console.log('PASS: read-modify-write reuses one locked source snapshot and preserves source identity');
 
 reset();
 assert.strictEqual(repo.setPatientRescheduleSession(row.phone, 'RESCHEDULE_MENU',
