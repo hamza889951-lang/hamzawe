@@ -115,7 +115,7 @@ function reserveWithBookingService() {
   );
 }
 
-function runPublicBookingWorkflow() {
+function runPublicBookingWorkflow(transitionResult) {
   let movedToSlotId = null;
 
   sandbox.PhoneUtils = { normalize: function(value) { return value; } };
@@ -134,7 +134,7 @@ function runPublicBookingWorkflow() {
     },
     moveToWaitingConfirmation: function(phone, patientName, slotId) {
       movedToSlotId = slotId;
-      return sandbox.Result.ok({ phone: phone, state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION });
+      return transitionResult || sandbox.Result.ok({ phone: phone, state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION });
     }
   };
 
@@ -277,6 +277,17 @@ test('A — public BookingService workflow reserves the nearest candidate once',
   assert.strictEqual(workflow.result.ok, true);
   assert.strictEqual(workflow.movedToSlotId, 'A');
   assert.deepStrictEqual(attempts, ['A']);
+});
+
+test('A2 — public booking does not report WAITING_CONFIRMATION when its conversation write fails', function() {
+  const slotA = candidate('A', 120);
+  configureReservation([slotA], { A: ['SUCCESS'] });
+  const failedTransition = sandbox.Result.fail('CONVERSATION_NOT_FOUND', 'injected state write failure');
+  const workflow = runPublicBookingWorkflow(failedTransition);
+
+  assert.strictEqual(workflow.result.ok, false);
+  assert.strictEqual(workflow.result.error.code, 'CONVERSATION_STATE_AFTER_RESERVATION_FAILED');
+  assert.strictEqual(workflow.movedToSlotId, 'A');
 });
 
 test('B — public BookingService retries a race loss and reserves B', function() {
