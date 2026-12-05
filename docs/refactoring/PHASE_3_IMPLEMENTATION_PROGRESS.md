@@ -244,9 +244,9 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 
 ## P3-7 / P3-8 — Final CI verification
 
-**Status:** VERIFIED ON CURRENT PR HEAD `cd51b42d700b8a20227885505f22b5e9d46d17ac`
+**Status:** VERIFIED ON IMPLEMENTATION HEAD `a658b286f79f8f52f47a8254639477d4bcf84d6e`
 
-- Hardening Regression run `47548357776` (#1323): **SUCCESS**.
+- Earlier Hardening Regression run `47548357776` (#1323) passed on `cd51b42d700b8a20227885505f22b5e9d46d17ac`; the final current-code verification is run #1330 below.
 - All targeted workflow steps: PASS.
 - Full `tests/Hardening*.test.js` regression: PASS.
 - Patient reschedule repository operation test: 9/9 PASS, including the one-schema-read / one-fresh-point-read / one-write / existing-read-back contract.
@@ -271,3 +271,14 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47548463993` (#1326) passed syntax and earlier transport tests, then the newly explicit patient intent parity test failed at parse time because the previous VM-loader simplification left a duplicate `sandbox);` fragment.
 - Removed the stray fragment. This is test-file syntax only; production map and adapters were unchanged.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3-7 / P3-8 — Current implementation HEAD verification
+
+**Status:** VERIFIED
+
+- Hardening Regression run `47548589992` (#1330) on `a658b286f79f8f52f47a8254639477d4bcf84d6e`: **SUCCESS**.
+- Syntax checks, every targeted workflow step, and the full `tests/Hardening*.test.js` regression: PASS.
+- The explicit Phase 3 focused-test group also passed: Conversation persistence 6/6; doctor session 7/7; Telegram fallback 6/6; patient intent parity 15 shared IDs; patient reschedule repository 9/9.
+- WhatsApp doctor report interaction symmetry, WhatsApp interactive transport, Telegram T3/T4, dynamic reschedule callbacks, and M4F-56 recovery proof: PASS.
+- Current PR remains OPEN / DRAFT / NOT MERGED. No merge, Apps Script/clasp operation, live Sheets/Calendar access, Cloudflare deployment, or production configuration change was performed.
