@@ -10,7 +10,7 @@ const MaintenanceService = {
         result.error
       );
     }
-    return Result.ok({ cleaned: result.data.cleaned, skipped: result.data.skipped });
+    return Result.ok({ cleaned: result.data.cleaned, skipped: result.data.skipped, staleExpiryMarkersCleared: result.data.staleExpiryMarkersCleared || 0 });
   },
 
   runExpiration: function() {
