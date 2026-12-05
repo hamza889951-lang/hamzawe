@@ -264,3 +264,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47548272415` (#1321) exposed the parity fixture's remaining VM source-append problem before the new focused suite could run. Changed the shared catalog declaration to a single global `var` (still immutable via `Object.freeze`) and simplified the test loader to use that exported VM global directly.
 - The catalog remains a single source of truth and is lazily consumed by the Telegram adapter, so cross-file evaluation order remains safe.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3-8 focused test syntax correction
+
+- Run `47548463993` (#1326) passed syntax and earlier transport tests, then the newly explicit patient intent parity test failed at parse time because the previous VM-loader simplification left a duplicate `sandbox);` fragment.
+- Removed the stray fragment. This is test-file syntax only; production map and adapters were unchanged.
+- Fresh CI is required on the updated HEAD.
