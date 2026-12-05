@@ -295,3 +295,14 @@ P3-1 therefore includes propagating the helper's failed Result from both methods
 The repository's frozen `Infrastructure/Lock.js` explicitly documents that `Lock.runExclusive(key, ...)` uses `LockService.getScriptLock()`; the key is diagnostic only and does **not** provide a true per-phone mutex. P3-3 therefore uses the existing ScriptLock for the complete doctor-session read → merge → write → read-back critical section, and all three doctor-session writers (`setDoctorControlSession`, `setDoctorControlUxSession`, `updateDoctorControlUxSession`) share that boundary. Doctor UX reads use the same boundary to avoid observing an in-progress multi-range write. No network I/O occurs while held.
 
 This is deliberately stronger serialization than a per-phone lock but has a known contention cost: doctor-session reads/writes can briefly contend with unrelated script operations that use the same ScriptLock. The implementation and tests must not describe this as per-phone locking. A true keyed lock is deferred until the infrastructure provides a safe keyed primitive; no PropertiesService pseudo-lock or unsafe lease protocol is introduced in this phase.
+
+
+## Contract clarification — P3-7 reschedule snapshot reuse (2026-12-05)
+
+Within `updatePatientRescheduleSession()`, the existing `patient-reschedule:<phone>` ScriptLock critical section already protects the fresh session read, merge, write, and read-back. The operation now carries the row snapshot returned by that fresh read into the writer and marks the schema as already validated, avoiding a second `findByPhone()` and second schema-header check in the same critical section. The write still targets by the normalized phone key, checks the write result, and performs the existing persistence read-back. The lock boundary and rescheduling lifecycle are unchanged.
+
+The repository primitive is still a global ScriptLock despite the phone-labelled key; this package does not claim a true per-phone lock. The reduction is accepted only with the read-back and existing lock retained.
+
+## Contract clarification — P3-8 patient intent catalog (2026-12-05)
+
+The duplicated patient interactive button-ID → canonical-input mapping is moved into an immutable, provider-neutral `Domain/PatientInteractiveIntentMap.js`. WhatsApp composes that patient map with its own WhatsApp-only doctor intent map. Telegram consumes only the shared patient map and continues to reject doctor/admin identifiers. Provider parsing, callback syntax, contact ownership, button labels, rendering, and transport capabilities remain in their respective adapters.
