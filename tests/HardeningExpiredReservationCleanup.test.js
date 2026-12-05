@@ -191,4 +191,30 @@ function row(id, rowNumber, status, expiry) {
   assert.strictEqual(freeSlot.phone, '9647', 'reconciliation must not alter unrelated ownership fields');
 })();
 
+(function legacySingleSlotAPIDelegatesToTheSameStagedCleanup() {
+  var expired = row('LEGACY-A', 2, 'RESERVED', '10');
+  var h = harness({ rows: [expired] });
+  var result = h.api.cleanupExpiredReservation('LEGACY-A', 100);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.status, 'CLEANED');
+  assert.strictEqual(h.state.reads, 1);
+  assert.strictEqual(h.state.locks, 1);
+  assert.strictEqual(h.state.writes.length, 4);
+  assert.strictEqual(expired.status, 'FREE');
+  assert.strictEqual(expired.patient_name, '');
+  assert.strictEqual(expired.phone, '');
+  assert.strictEqual(expired.reserved_until, '');
+  assert.strictEqual(expired.reserved_until_unix, '');
+})();
+
+(function legacySingleSlotAPIDoesNotMutateNonReservedRows() {
+  var confirmed = row('LEGACY-CONFIRMED', 2, 'CONFIRMED', '10');
+  var h = harness({ rows: [confirmed] });
+  var result = h.api.cleanupExpiredReservation('LEGACY-CONFIRMED', 100);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.status, 'SKIPPED_STATE');
+  assert.strictEqual(confirmed.status, 'CONFIRMED');
+  assert.strictEqual(h.state.writes.length, 0);
+})();
+
 console.log('Expired reservation cleanup repository tests passed.');
