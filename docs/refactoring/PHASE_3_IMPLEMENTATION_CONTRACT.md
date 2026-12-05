@@ -288,3 +288,10 @@ It does **not** authorize:
 The P3-1 implementation exposed two additional callers of the shared `_updateState()` helper inside `ConversationRepository`: `setDisruptionSession()` and `clearDisruptionSession()`. They previously ignored the helper's outcome and returned their own success Result. Because M4-F depends on a failed proposal write being visible to `PatientDisruptionService` so it can release the uncommitted candidate and report recovery, this was a verified integrity defect within the same persistence contract.
 
 P3-1 therefore includes propagating the helper's failed Result from both methods, mapped to their existing public error codes. This does not change M4-F lifecycle semantics; it restores the failure signal required by the already-frozen M4-F cleanup path. The full M4F-56 regression is a mandatory acceptance test for this clarification.
+
+
+## Contract clarification — Doctor session serialization primitive (2026-12-05)
+
+The repository's frozen `Infrastructure/Lock.js` explicitly documents that `Lock.runExclusive(key, ...)` uses `LockService.getScriptLock()`; the key is diagnostic only and does **not** provide a true per-phone mutex. P3-3 therefore uses the existing ScriptLock for the complete doctor-session read → merge → write → read-back critical section, and all three doctor-session writers (`setDoctorControlSession`, `setDoctorControlUxSession`, `updateDoctorControlUxSession`) share that boundary. Doctor UX reads use the same boundary to avoid observing an in-progress multi-range write. No network I/O occurs while held.
+
+This is deliberately stronger serialization than a per-phone lock but has a known contention cost: doctor-session reads/writes can briefly contend with unrelated script operations that use the same ScriptLock. The implementation and tests must not describe this as per-phone locking. A true keyed lock is deferred until the infrastructure provides a safe keyed primitive; no PropertiesService pseudo-lock or unsafe lease protocol is introduced in this phase.
