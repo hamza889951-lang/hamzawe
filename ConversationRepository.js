@@ -42,7 +42,7 @@ const ConversationRepository = {
   },
 
   moveToWaitingName(phone) {
-    this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME, {});
+    return this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME, {});
   },
 
   /**
@@ -51,36 +51,75 @@ const ConversationRepository = {
    * @param {string} slotId
    */
   moveToWaitingConfirmation(phone, patientName, slotId) {
-    this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION, {
+    return this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION, {
       temp_name: patientName,
       slot_id: slotId
     });
   },
 
   moveToBooked(phone) {
-    this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED, {});
+    return this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED, {});
   },
 
   /** إعادة ضبط كاملة عند حدوث خطأ أو حالة غير معروفة */
   resetToMenuMain(phone) {
-    this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN, {
+    return this._updateState(phone, Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN, {
       temp_name: '',
       slot_id: ''
     });
   },
 
   /**
-   * دالة داخلية عامة — لا تُستدعى من خارج هذا الملف (راجع Checklist في
-   * GoogleSheets.gs بخصوص دوال "_").
+   * Persist one named conversation transition and report only verified write
+   * completion. GoogleSheets.updateRowByColumn returns false when the target
+   * row is absent; it also silently skips unknown fields, so validate the
+   * explicit transition columns before issuing the write.
+   *
+   * @returns {Result} ok({ phone, state }) | fail(...)
    */
   _updateState(phone, newState, extraFields) {
+    if (typeof phone !== 'string' || !phone.trim()) {
+      return Result.fail('INVALID_CONVERSATION_PHONE', 'A normalized conversation phone is required');
+    }
+    if (!newState || typeof newState !== 'string') {
+      return Result.fail('INVALID_CONVERSATION_STATE', 'A conversation state is required');
+    }
+
     const fields = Object.assign(
       { state: newState, updated_at: Clock.now() },
       extraFields || {}
     );
-    GoogleSheets.updateRowByColumn(
-      Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone, fields
-    );
+    try {
+      const headers = GoogleSheets.getHeaders(Config.VOCABULARY.SHEETS.CONVERSATIONS);
+      const missing = Object.keys(fields).filter(function(field) {
+        return headers.indexOf(field) === -1;
+      });
+      if (missing.length) {
+        return Result.fail(
+          'CONVERSATION_SCHEMA_MISSING',
+          'Conversations sheet is missing transition columns: ' + missing.join(', '),
+          { missing: missing }
+        );
+      }
+
+      const updated = GoogleSheets.updateRowByColumn(
+        Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone, fields
+      );
+      if (!updated) {
+        return Result.fail(
+          'CONVERSATION_NOT_FOUND',
+          'Conversation row was not found for the requested state transition',
+          { phone: phone, state: newState }
+        );
+      }
+      return Result.ok({ phone: phone, state: newState });
+    } catch (e) {
+      return Result.fail(
+        'CONVERSATION_STATE_WRITE_FAILED',
+        'Unable to persist conversation state transition',
+        { message: e && e.message ? String(e.message) : 'Unknown write failure' }
+      );
+    }
   },
 
   INBOUND_MESSAGE_FIELDS: [
