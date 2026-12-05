@@ -222,7 +222,70 @@ Google Sheets and Calendar remain separate non-transactional systems. The code r
 
 These are documented operational limits, not unhandled Phase 2 implementation failures.
 
-## 9. Git / PR state and decision
+## 9. Residual Technical Debt Remediation
+
+This section records the follow-up audit initiated after the Phase 2 closure. It is deliberately separate from the original completion decision: Phase 2 remains closed as a business-operation cleanup, while residual debt is tracked independently.
+
+### 9.1 Verified debt register
+
+| Debt | Evidence / impact | Classification | Decision |
+|---|---|---|---|
+| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | Code correction and targeted tests added; awaiting final-head CI. |
+| Reminder duplicate delivery | `Reminderservice.js` collects candidates, calls the external send function, then writes `Reminder_sent`. A successful send followed by marker-write failure leaves the next Scheduler run eligible to send again. Two concurrent runs can also collect the same candidate before either marker is persisted. | VERIFIED | PARTIALLY MITIGATED only by existing failure reporting/logging; no exactly-once or concurrent-send exclusion claim. |
+| Availability snapshot cost | `cleanupExpiredReservations()` calls `GoogleSheets.getAllRows()` inside the ScriptLock. `getAllRows()` reads `getDataRange()`, i.e. all used columns and rows, although cleanup currently consumes only slot identity, row number, status, and expiry marker. | VERIFIED | Deferred pending a safe narrow-read design and representative synthetic benchmark. Do not move freshness validation outside the lock. |
+| Sheets partial failure | Multiple `setValues()` ranges are independent writes. A later range may fail after earlier ranges persisted; the failed range's persisted effect cannot be inferred from a thrown call. | VERIFIED | Helper now reports successful writes and fully completed row groups separately; failed range is excluded from completedRows. Final CI still required. |
+| Calendar create / event-ID persistence | Booking confirmation transitions the slot to CONFIRMED, creates a Calendar event, then persists `calendar_event_id`. If persistence fails after create, the external event may exist without a stored ID. The normal booking path does not use B6's change/cancel recovery journal for this create boundary. | VERIFIED | Deferred: requires a safe correlation/recovery contract; do not invent a parallel lifecycle or claim automatic repair. |
+| Calendar delete / Sheets state | Cancellation and rescheduling cross Sheets/Calendar boundaries. B6 checkpoints, terminal proof, Recovery Audit, and existing Calendar verification tests provide recovery evidence for the lifecycle paths reviewed. | VERIFIED | Existing mechanisms retained; no cross-system atomicity claim. Additional live provider failure injection is out of scope. |
+| Other residual debt | Legacy `SlotRepository.insert()` remains as an unused/compatibility surface; no removal is justified by this audit. | VERIFIED | Deferred; removal is not necessary to close the identified failure modes. |
+
+### 9.2 Implemented correction: batch progress accuracy
+
+The batch writer now returns `completedRows` on success and includes it in partial-failure details. Its meaning is intentionally strict:
+
+- `completedWrites`: number of `setValues()` range calls that returned successfully.
+- `completedRows`: rows in fully completed contiguous row groups for which every requested column-range write in the current helper invocation succeeded.
+- `failedRange`: exact row/column rectangle whose `setValues()` call threw.
+- The failed range is not counted, because a thrown Sheets call does not prove whether zero, some, or all of its cells were persisted.
+- In cleanup's error result, `completedWrites` is cumulative across successful earlier stages and successful ranges in the failing stage; `completedRows` describes only fully completed rows in the failing stage. `candidateCount` and `stage` identify the current stage scope. `retryable` remains true because the next invocation obtains a fresh snapshot and retries from persisted state.
+
+The cleanup operation remains explicitly non-transactional. The result does not claim that a failed range had no effects. Retry safety continues to depend on the staged, idempotent field updates and fresh snapshot.
+
+### 9.3 New tests and CI status
+
+Added/updated in this follow-up:
+- `tests/HardeningGoogleSheetsBatchWrites.test.js`: two successful disjoint row ranges followed by a third failing range; verifies actual persisted mock-row mutations, completedWrites, completedRows, failedRange, and exclusion of the failed range.
+- Same test: an earlier column-range write succeeds but a later column-range write for the same row group fails; completedRows remains zero because the rows' requested field set is incomplete.
+- Existing success-shape assertion updated for the additional `completedRows` field.
+
+Commits:
+- `6c06b2e33fdbad19a631bea8a059850d09735377` — precise row-group completion tracking in GoogleSheets.
+- `749818eb31a0d9cf5e608ddea7eba7245a59ffa5` — propagate cleanup partial progress.
+- `f35cd838a9e0e606425a138bf8ffbd5d6ba0d15b` — behavioral partial-range tests.
+- `b73db80831e6566db2e58c247bd94b99a6ee9fa6` — align the existing successful-result assertion.
+
+Intermediate CI run `47539605605` failed in the full regression because an existing success-shape assertion still expected only `updated` and `writes`; syntax and all targeted workflow steps passed. The assertion was corrected in the subsequent commit. No successful Hardening Regression result has yet been verified on the follow-up HEAD. This is an explicit validation blocker, not a pass.
+
+### 9.4 Reminder delivery guarantee
+
+The provider send and Sheets marker write cannot participate in one atomic transaction. The existing behavior is at-least-once: it reports marker persistence failure and logs the failure, but a later run may resend. No provider idempotency key or durable delivery-attempt/outbox contract has been established in this repository review. Exactly-once delivery is not claimed. Any stronger claim requires provider support or a separately reviewed durable claim/recovery protocol that does not silently lose reminders.
+
+### 9.5 Availability cost and synthetic benchmark boundary
+
+The current cleanup snapshot is one read inside the ScriptLock and includes the full used data range. No representative row-count profile or runtime benchmark is available in this source/CI audit. A narrow-read change is not made without proving the required fields, row identity, and freshness are preserved under the same lock. Any future benchmark must be labelled synthetic and must not be presented as Apps Script or Google Sheets production latency/quota evidence.
+
+### 9.6 Calendar and external-system boundary
+
+The repository's Sheets and Calendar operations remain non-atomic. Existing B6 checkpoints and Recovery Audit cover the reviewed Change/Cancel recovery paths, but ordinary initial booking has a residual create-then-persist ambiguity. The follow-up does not add a new booking lifecycle, compensating delete, or speculative event search. That gap remains deferred until a correlation and operator-recovery contract can be proven with local mocks and reviewed against the existing ADRs.
+
+### 9.7 Scope and remaining validation
+
+- No Apps Script execution, clasp operation, live Sheets/Calendar access, or production failure injection was performed.
+- No deployment, merge, secret/configuration change, or Cloudflare operation was performed.
+- Source-level and mock-based work is in scope; live provider verification remains outside scope.
+- Phase 3 was not started.
+- Follow-up status: **PARTIALLY MITIGATED**. Do not describe residual debt as closed until a successful full regression is recorded on the final HEAD and the deferred Reminder / Calendar / Availability items have explicit accepted dispositions.
+
+## 10. Git / PR state and decision
 
 At the implementation validation point:
 - Branch: `refactor/operation-centric-cleanup`
