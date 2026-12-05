@@ -202,7 +202,7 @@ const SlotRepository = {
    * writes share the script-wide lock. This replaces per-candidate point
    * reads/lock acquisitions while preserving the final freshness boundary.
    */
-  cleanupExpiredReservations: function(nowMs) {
+  cleanupExpiredReservations: function(nowMs, targetSlotId) {
     return Lock.runExclusive('maintenance-reservation-cleanup', function() {
       var rows;
       try {
@@ -215,6 +215,8 @@ const SlotRepository = {
       var rowNumbers = [];
       var staleExpiryMarkerRowNumbers = [];
       var skipped = 0;
+      var targetRow = null;
+      var targetOutcome = null;
       for (var i = 0; i < rows.length; i++) {
         var row = rows[i];
         if (!row || !row.slot_id || !Number.isInteger(row._rowNumber) || row._rowNumber < 2) {
@@ -228,6 +230,8 @@ const SlotRepository = {
             'Duplicate slot_id prevents safe reservation cleanup', { slotId: id });
         }
         seenIds[id] = true;
+        if (targetSlotId && id === String(targetSlotId)) targetRow = row;
+        if (targetSlotId && id !== String(targetSlotId)) continue;
         var rawUntil = row.reserved_until_unix;
         // A prior run may have released the slot but failed while clearing
         // reserved_until_unix. FREE rows with a remaining marker are safe,
@@ -237,20 +241,33 @@ const SlotRepository = {
           if (rawUntil !== '' && rawUntil !== null && rawUntil !== undefined &&
               !(typeof rawUntil === 'string' && rawUntil.trim() === '')) {
             staleExpiryMarkerRowNumbers.push(row._rowNumber);
+          } else if (targetSlotId) {
+            targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
           }
           continue;
         }
-        if (row.status !== Config.VOCABULARY.STATUS.RESERVED) continue;
+        if (row.status !== Config.VOCABULARY.STATUS.RESERVED) {
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
+          continue;
+        }
         // Empty/missing timestamps are not epoch zero. Fail closed by
         // leaving the reservation untouched and reporting it as skipped.
         if (rawUntil === '' || rawUntil === null || rawUntil === undefined ||
             (typeof rawUntil === 'string' && rawUntil.trim() === '')) {
           skipped++;
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', reason: 'INVALID_EXPIRY' };
           continue;
         }
         var until = Number(rawUntil);
-        if (!isFinite(until)) { skipped++; continue; }
-        if (until >= nowMs) continue;
+        if (!isFinite(until)) {
+          skipped++;
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', reason: 'INVALID_EXPIRY' };
+          continue;
+        }
+        if (until >= nowMs) {
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_NOT_EXPIRED', reservedUntilUnix: until };
+          continue;
+        }
         var nextStatus = StateMachine.resolve(row.status, 'CleanupReservation');
         if (nextStatus !== Config.VOCABULARY.STATUS.FREE) {
           return Result.fail('RESERVATION_CLEANUP_INVALID_TRANSITION',
@@ -258,8 +275,16 @@ const SlotRepository = {
         }
         rowNumbers.push(row._rowNumber);
       }
+      if (targetSlotId && !targetRow) {
+        return Result.fail('NOT_FOUND', 'Slot ' + targetSlotId + ' does not exist');
+      }
       if (!rowNumbers.length && !staleExpiryMarkerRowNumbers.length) {
-        return Result.ok({ cleaned: 0, skipped: skipped, writes: 0, staleExpiryMarkersCleared: 0 });
+        return Result.ok(Object.assign({
+          cleaned: 0,
+          skipped: targetSlotId && targetOutcome ? 1 : skipped,
+          writes: 0,
+          staleExpiryMarkersCleared: 0
+        }, targetSlotId ? targetOutcome || { status: 'SKIPPED_STATE', currentStatus: targetRow.status } : {}));
       }
       // Sheets does not provide a transaction across multiple setValues calls.
       // Keep the expiry marker and RESERVED state until patient ownership fields
@@ -318,68 +343,26 @@ const SlotRepository = {
         cleaned: rowNumbers.length,
         skipped: skipped,
         writes: completedWrites,
-        staleExpiryMarkersCleared: staleExpiryMarkerRowNumbers.length
+        staleExpiryMarkersCleared: staleExpiryMarkerRowNumbers.length,
+        status: targetSlotId ? 'CLEANED' : undefined,
+        slotId: targetSlotId || undefined
       });
     });
   },
 
+  // Compatibility API retained for existing callers. It delegates to the
+  // same locked, fresh-snapshot, StateMachine-validated, staged cleanup path
+  // instead of maintaining a second single-row mutation implementation.
   cleanupExpiredReservation: function(slotId, nowMs) {
-    return Lock.runExclusive('maintenance', function() {
-      var slot = SlotRepository.findById(slotId);
-      if (!slot) {
-        return Result.fail('NOT_FOUND', 'Slot ' + slotId + ' does not exist');
-      }
-
-      if (slot.status !== Config.VOCABULARY.STATUS.RESERVED) {
-        return Result.ok({
-          status: 'SKIPPED_STATE',
-          slotId: slotId,
-          currentStatus: slot.status
-        });
-      }
-
-      var until = Number(slot.reserved_until_unix);
-      if (isNaN(until)) {
-        return Result.ok({
-          status: 'SKIPPED_STATE',
-          slotId: slotId,
-          reason: 'INVALID_EXPIRY'
-        });
-      }
-
-      if (until >= nowMs) {
-        return Result.ok({
-          status: 'SKIPPED_NOT_EXPIRED',
-          slotId: slotId,
-          reservedUntilUnix: until
-        });
-      }
-
-      var updated = GoogleSheets.updateRowByColumn(
-        Config.VOCABULARY.SHEETS.AVAILABILITY,
-        'slot_id',
-        slotId,
-        {
-          status: Config.VOCABULARY.STATUS.FREE,
-          patient_name: '',
-          phone: '',
-          reserved_until: '',
-          reserved_until_unix: ''
-        }
-      );
-
-      if (!updated) {
-        return Result.fail(
-          'UPDATE_FAILED',
-          'Failed to update slot ' + slotId + ' during cleanup',
-          { slotId: slotId }
-        );
-      }
-
-      return Result.ok({
-        status: 'CLEANED',
-        slotId: slotId
-      });
+    var result = SlotRepository.cleanupExpiredReservations(nowMs, slotId);
+    if (!result.ok) return result;
+    return Result.ok({
+      status: result.data.status || (result.data.cleaned > 0 ? 'CLEANED' : 'SKIPPED_STATE'),
+      slotId: slotId,
+      currentStatus: result.data.currentStatus,
+      reason: result.data.reason,
+      reservedUntilUnix: result.data.reservedUntilUnix,
+      staleExpiryMarkersCleared: result.data.staleExpiryMarkersCleared || 0
     });
   },
 
