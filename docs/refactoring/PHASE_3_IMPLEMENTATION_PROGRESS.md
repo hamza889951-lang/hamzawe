@@ -138,3 +138,15 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47546910905` (#1290) passed syntax and all targeted workflow steps, but full regression correctly rejected the old T5-X3 expectation that an ambiguous Telegram Worker outage should fall back to a WhatsApp template.
 - Updated T5-X3 to assert the new frozen behavior: `TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN`, no WhatsApp template/text send, and explicit diagnostic logging. This is a deliberate behavior-contract correction, not suppression of a legitimate failure.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3-6 CI verification
+
+**Status:** VERIFIED
+
+- CI run `47547041570` (#1292) SUCCESS on `4136bd117e00aa6d9def4ac6d583e804fe6b54e7`.
+- Full Hardening Regression passed, including updated T5-X3.
+- T4-O4 verifies explicit pre-upstream configuration/redirect rejection is typed separately from ambiguous Worker response.
+- `HardeningMessagingPolicyTelegramFallback.test.js`: 6/6 PASS.
+- No exactly-once delivery claim; ambiguous Telegram outcomes no longer cause automatic WhatsApp fallback.
+
