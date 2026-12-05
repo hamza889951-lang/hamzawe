@@ -105,9 +105,14 @@ const ReminderService = {
         continue;
       }
 
+      if (typeof freshSlot.phone !== 'string' || !freshSlot.phone.trim()) {
+        skipped++;
+        continue;
+      }
+
       var sendResult;
       try {
-        sendResult = sendFn(job.phone, job.message, job.deliveryOptions);
+        sendResult = sendFn(freshSlot.phone, job.message, job.deliveryOptions);
       } catch (e) {
         sendFailed++;
         var thrownFailure = {
