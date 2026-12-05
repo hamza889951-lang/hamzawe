@@ -107,6 +107,10 @@ const WhatsAppAdapter = {
           canonicalMessage = doctorIntent;
         } else if (Object.prototype.hasOwnProperty.call(PatientInteractiveIntentMap, incomingButtonId)) {
           canonicalMessage = PatientInteractiveIntentMap[incomingButtonId];
+        } else {
+          // Ensure dynamic reschedule callback tokens reach the validated
+          // pattern branch below instead of retaining the initial empty text.
+          canonicalMessage = undefined;
         }
         if (canonicalMessage === undefined) {
           const dateAction = /^RESCHEDULE_SELECT_DATE:(\d{4}-\d{2}-\d{2})$/.exec(incomingButtonId);
