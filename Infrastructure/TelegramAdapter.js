@@ -43,24 +43,11 @@ const TelegramAdapter = {
 
   MESSAGE_TYPES: { TEXT: 'TEXT', BUTTON: 'BUTTON', CONTACT: 'CONTACT' },
 
-  // أزرار المريض فقط. معرّفات الطبيب غير موجودة هنا عمدًا: تحكم الطبيب
-  // يبقى على واتساب، وأي زر خارج هذه الخريطة يُرفض.
-  PATIENT_BUTTON_MAP: {
-    HAMZAWE_CONFIRM: '1',
-    HAMZAWE_CHANGE: '2',
-    HAMZAWE_CANCEL: '3',
-    HAMZAWE_DECLINE: '2',
-    HAMZAWE_START_BOOKING: 'START_BOOKING',
-    RESCHEDULE_NEAREST: 'RESCHEDULE_NEAREST',
-    RESCHEDULE_THIS_WEEK: 'RESCHEDULE_THIS_WEEK',
-    RESCHEDULE_NEXT_WEEK: 'RESCHEDULE_NEXT_WEEK',
-    RESCHEDULE_CUSTOM_DATE: 'RESCHEDULE_CUSTOM_DATE',
-    RESCHEDULE_SELECT_DATE: 'RESCHEDULE_SELECT_DATE',
-    RESCHEDULE_NEXT_PAGE: 'RESCHEDULE_NEXT_PAGE',
-    RESCHEDULE_PREVIOUS_PAGE: 'RESCHEDULE_PREVIOUS_PAGE',
-    RESCHEDULE_CONFIRM: 'RESCHEDULE_CONFIRM',
-    RESCHEDULE_BACK: 'RESCHEDULE_BACK',
-    RESCHEDULE_CANCEL: 'RESCHEDULE_CANCEL'
+  // Patient-only shared HAMZAWE intent catalog. Resolved lazily so this
+  // adapter remains safe under Apps Script's cross-file load ordering.
+  PATIENT_BUTTON_MAP: null,
+  _patientButtonMap: function() {
+    return PatientInteractiveIntentMap;
   },
 
   // تسميات أزرار المريض، مطابقة لكتالوج قوالب واتساب
@@ -148,8 +135,9 @@ const TelegramAdapter = {
         canonicalMessage = event.text;
       } else if (messageType === this.MESSAGE_TYPES.BUTTON) {
         buttonPayload = String(event.buttonPayload || '');
-        if (Object.prototype.hasOwnProperty.call(this.PATIENT_BUTTON_MAP, buttonPayload)) {
-          canonicalMessage = this.PATIENT_BUTTON_MAP[buttonPayload];
+        var patientButtonMap = this._patientButtonMap();
+        if (Object.prototype.hasOwnProperty.call(patientButtonMap, buttonPayload)) {
+          canonicalMessage = patientButtonMap[buttonPayload];
         } else if (/^(RESCHEDULE_SELECT_SLOT|RESCHEDULE_SELECT_DATE):[A-Za-z0-9_-]{1,56}$/.test(buttonPayload)) {
           canonicalMessage = buttonPayload;
         } else {
