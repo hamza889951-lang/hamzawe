@@ -158,7 +158,7 @@ const ChangeService = {
           date: newSlot.date,
           time: newSlot.time,
           busNumber: busResult.data.busNumber,
-          clinicWorkStartDisplay: clinicWorkStartDisplay
+          clinicWorkStartDisplay: workStartResult.data
         });
       }
     );
@@ -572,7 +572,7 @@ const ChangeService = {
           time: newSlot.time,
           calendarEventId: ctx.calendarEventId,
           busNumber: busResult.data.busNumber,
-          clinicWorkStartDisplay: workStartResult.data,
+          clinicWorkStartDisplay: clinicWorkStartDisplay,
           releasePending: completion.data.releasePending === true
         });
       }
