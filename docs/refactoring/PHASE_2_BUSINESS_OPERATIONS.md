@@ -230,10 +230,10 @@ This section records the follow-up audit initiated after the Phase 2 closure. It
 
 | Debt | Evidence / impact | Classification | Decision |
 |---|---|---|---|
-| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | CLOSED in code and targeted regression run `47539924324` (PASS on the batch-progress fix HEAD). Newer reminder-only commits still require final-head CI. |
+| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | CLOSED; Hardening Regression run `47540765281` also passed on commit `374c3fd2a2247ff25786efdedd18044028983c1a`, including the batch-progress tests. |
 | Reminder duplicate delivery | `Reminderservice.js` collects candidates, calls the external send function, then writes `Reminder_sent`. A successful send followed by marker-write failure leaves the next Scheduler run eligible to send again. Two concurrent runs can also collect the same candidate before either marker is persisted. | VERIFIED | PARTIALLY MITIGATED: revalidate fresh slot identity/state/availability/marker immediately before send, use fresh owner phone, and validate state again in marker atomicUpdate. Concurrent sends and send-success/marker-failure duplicates remain possible. |
 | Availability snapshot cost | `cleanupExpiredReservations()` calls `GoogleSheets.getAllRows()` inside the ScriptLock. `getAllRows()` reads `getDataRange()`, i.e. all used columns and rows, although cleanup currently consumes only slot identity, row number, status, and expiry marker. | VERIFIED | Deferred pending a safe narrow-read design and representative synthetic benchmark. Do not move freshness validation outside the lock. |
-| Sheets partial failure | Multiple `setValues()` ranges are independent writes. A later range may fail after earlier ranges persisted; the failed range's persisted effect cannot be inferred from a thrown call. | VERIFIED | Helper now reports successful writes and fully completed row groups separately; failed range is excluded from completedRows. Final CI still required. |
+| Sheets partial failure | Multiple `setValues()` ranges are independent writes. A later range may fail after earlier ranges persisted; the failed range's persisted effect cannot be inferred from a thrown call. | VERIFIED | CLOSED for the progress-reporting contract; helper reports successful writes and fully completed row groups separately, excludes the failed range, and passes behavioral tests including mutate-then-throw ambiguity. |
 | Calendar create / event-ID persistence | Booking confirmation transitions the slot to CONFIRMED, creates a Calendar event, then persists `calendar_event_id`. If persistence fails after create, the external event may exist without a stored ID. The normal booking path does not use B6's change/cancel recovery journal for this create boundary. | VERIFIED | Deferred: requires a safe correlation/recovery contract; do not invent a parallel lifecycle or claim automatic repair. |
 | Calendar delete / Sheets state | Cancellation and rescheduling cross Sheets/Calendar boundaries. B6 checkpoints, terminal proof, Recovery Audit, and existing Calendar verification tests provide recovery evidence for the lifecycle paths reviewed. | VERIFIED | Existing mechanisms retained; no cross-system atomicity claim. Additional live provider failure injection is out of scope. |
 | Other residual debt | Legacy `SlotRepository.insert()` remains as an unused/compatibility surface; no removal is justified by this audit. | VERIFIED | Deferred; removal is not necessary to close the identified failure modes. |
@@ -279,7 +279,7 @@ Follow-up mitigation in `Reminderservice.js`:
 - A failed revalidation read blocks delivery and is returned/logged as a failure; it is not interpreted as absence.
 - The destination phone is taken from the fresh slot row, not the stale candidate snapshot.
 - `markReminderSent()` now rechecks CONFIRMED + operational availability inside its existing `atomicUpdate` callback and avoids rewriting an already-set marker.
-- Added tests for cancellation after collection, availability closure after collection, revalidation read failure, and changed owner phone.
+- Added tests for cancellation after collection, availability closure after collection, revalidation read failure, changed owner phone, and marker-write eligibility. Additional tests explicitly demonstrate the residual duplicate cases: retry after marker failure, overlapping Scheduler invocations, and retry after an unknown provider outcome.
 
 Residual race: another operation can still cancel/close the slot after the fresh pre-send read but before the external provider accepts the message. Two Scheduler invocations can still both pass pre-send revalidation before either sends/marks. A provider success followed by marker failure can still cause a later duplicate. Preventing those cases requires a durable claim protocol and/or provider idempotency support; holding the global ScriptLock across a network call would block unrelated booking operations and is not an acceptable shortcut. Therefore this item is **PARTIALLY MITIGATED**, not CLOSED.
 
@@ -297,9 +297,11 @@ The repository's Sheets and Calendar operations remain non-atomic. Existing B6 c
 - No deployment, merge, secret/configuration change, or Cloudflare operation was performed.
 - Source-level and mock-based work is in scope; live provider verification remains outside scope.
 - Phase 3 was not started.
-- Hardening Regression run `47539924324` (run #1250) completed **SUCCESS** on `9c111a47db0a4815dbbc2815d2929553b00d8bf8`. Syntax checks, all targeted workflow steps (including the Reminder reliability test), and full hardening regression passed on that HEAD.
-- Subsequent reminder revalidation implementation and tests were committed after that successful run. The latest follow-up HEAD must pass a new Hardening Regression before those changes can be considered validated.
-- Follow-up status: **PARTIALLY MITIGATED**. Batch progress reporting is validated on the pre-reminder HEAD; reminder stale-candidate mitigation is implemented but awaiting CI on latest HEAD. Reminder exactly-once, Calendar create/ID persistence, and Availability snapshot cost remain open/deferred.
+- Hardening Regression run `47539924324` (run #1250) completed **SUCCESS** on `9c111a47db0a4815dbbc2815d2929553b00d8bf8`.
+- Run `47540670604` failed on `6c218b78c071c5abac3f8e7fd948ace527b4d93c` because the legacy TD01-G1 test seeded a FREE slot while the strengthened marker contract correctly requires CONFIRMED + operationally available. The test fixture was corrected in `12744fedfda8e0e1ca1d86bf4e343f2b1854de06`.
+- Hardening Regression run `47540765281` (run #1259) completed **SUCCESS** on `374c3fd2a2247ff25786efdedd18044028983c1a`. Syntax checks, all targeted workflow steps, Reminder reliability **12/12 PASS**, full hardening regression, and M4F **103/103 PASS** completed successfully.
+- Additional reminder-risk tests were then added in `58ac6c7fdf73d861c75564e9c6c6d40e48581ffa`: marker changed after collection, retry after marker failure, overlapping Scheduler invocation, and retry after unknown provider outcome. They intentionally prove the remaining at-least-once duplicate windows. Those newest tests await CI.
+- Follow-up status: **PARTIALLY MITIGATED**. Batch progress reporting is validated. Pre-send reminder revalidation and state-guarded marker write are validated on `374c3fd`; the additional residual-risk tests and latest documentation still require final-head CI. Reminder exactly-once, Calendar create/ID persistence, and Availability snapshot cost remain open/deferred.
 
 ## 10. Git / PR state and decision
 
@@ -308,10 +310,10 @@ At the original Phase 2 implementation validation point:
 
 At this residual-debt follow-up checkpoint:
 - Branch: `refactor/operation-centric-cleanup`.
-- Follow-up HEAD at the time of this documentation update: `1973ff11861e194ac66e2b689915f583564ce522`.
+- Follow-up HEAD at the time of this documentation update: `58ac6c7fdf73d861c75564e9c6c6d40e48581ffa`.
 - Base branch: `main`; Base SHA: `60823504cca78412169b411084c01d7c7448425d`.
 - PR #105: open, draft, unmerged.
-- Hardening Regression run `47539924324`: **PASS** on `9c111a47db0a4815dbbc2815d2929553b00d8bf8`; reminder follow-up commits after that run are not yet CI-validated.
+- Hardening Regression run `47540765281`: **PASS** on `374c3fd2a2247ff25786efdedd18044028983c1a`; the later duplicate-risk tests and report update await a new run.
 - No production deployment or environment synchronization was performed.
 
 **Phase decision: COMPLETED.** All nine business operation paths and the Availability writer set were reviewed; the safe, evidence-backed improvements in this phase were implemented; the full Hardening Regression passed on the implementation HEAD. The remaining risks are explicitly listed above and do not require starting Phase 3 to resolve.
