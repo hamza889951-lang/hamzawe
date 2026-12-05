@@ -170,9 +170,16 @@ const ChangeService = {
       });
     }
 
-    ConversationRepository.moveToWaitingConfirmation(
+    const transitionResult = ConversationRepository.moveToWaitingConfirmation(
       phone, oldSlot.patient_name, commandResult.data.slotId
     );
+    if (!transitionResult || !transitionResult.ok) {
+      return Result.fail(
+        'RESERVATION_CONVERSATION_SYNC_FAILED',
+        'Replacement reservation exists but WAITING_CONFIRMATION was not persisted',
+        { slotId: commandResult.data.slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
+      );
+    }
 
     const preConfirmDisplay = 'بتاريخ ' + DateUtils.formatDateDisplay(commandResult.data.date) +
       ' — الباص رقم: ' + commandResult.data.busNumber +
