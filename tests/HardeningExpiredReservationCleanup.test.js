@@ -7,7 +7,7 @@ const vm = require('vm');
 
 function harness(options) {
   options = options || {};
-  const state = { rows: options.rows || [], reads: 0, locks: 0, writes: [], lockHeld: false, writeAttempt: 0 };
+  const state = { rows: options.rows || [], reads: 0, locks: 0, writes: [], lockHeld: false, writeAttempt: 0, failWriteAt: options.failWriteAt };
   const sandbox = vm.createContext({});
   sandbox.Config = { VOCABULARY: { SHEETS: { AVAILABILITY: 'Availability' }, STATUS: { FREE: 'FREE', RESERVED: 'RESERVED', EXPIRED: 'EXPIRED' } } };
   sandbox.Result = {
@@ -29,7 +29,7 @@ function harness(options) {
       assert.strictEqual(state.lockHeld, true, 'write must remain under lock');
       state.writeAttempt++;
       state.writes.push({ sheet: sheet, rows: rowNumbers.slice(), fields: Object.assign({}, fields) });
-      if (options.failWriteAt === state.writeAttempt || options.writeError) throw new Error('write failed at stage ' + state.writeAttempt);
+      if (state.failWriteAt === state.writeAttempt || options.writeError) throw new Error('write failed at stage ' + state.writeAttempt);
       rowNumbers.forEach(function(rowNumber) {
         var target = state.rows.find(function(item) { return item._rowNumber === rowNumber; });
         if (!target) throw new Error('missing row ' + rowNumber);
