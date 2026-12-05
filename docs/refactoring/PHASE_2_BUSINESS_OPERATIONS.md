@@ -215,7 +215,7 @@ Google Sheets and Calendar remain separate non-transactional systems. The code r
 - No live Clinic B or production Apps Script execution was performed; this phase is source/test/CI validated only.
 - No live Google Sheets or Calendar partial-failure injection was performed.
 - No runtime benchmark or quota measurement was performed. The Availability full snapshot cost depends on actual row count, which was not measured.
-- Reminder delivery remains at-least-once when a provider send succeeds but marker persistence fails; existing retry/idempotency behavior is preserved.
+- Reminder delivery remains at-least-once when a provider send succeeds but marker persistence fails. The new pre-send revalidation reduces stale-candidate sends but does not provide a lock spanning external delivery or provider idempotency.
 - B6 recovery and manual cleanup outcomes still depend on external Calendar/Sheets availability; full cross-system transactionality is impossible.
 - Legacy `SlotRepository.insert()` remains as an unused/compatibility surface because removal was not necessary for this phase.
 - `cleanupExpiredReservation()` remains for existing consumers, but now shares the staged implementation; no second unsafe mutation path remains.
@@ -230,8 +230,8 @@ This section records the follow-up audit initiated after the Phase 2 closure. It
 
 | Debt | Evidence / impact | Classification | Decision |
 |---|---|---|---|
-| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | Code correction and targeted tests added; awaiting final-head CI. |
-| Reminder duplicate delivery | `Reminderservice.js` collects candidates, calls the external send function, then writes `Reminder_sent`. A successful send followed by marker-write failure leaves the next Scheduler run eligible to send again. Two concurrent runs can also collect the same candidate before either marker is persisted. | VERIFIED | PARTIALLY MITIGATED only by existing failure reporting/logging; no exactly-once or concurrent-send exclusion claim. |
+| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | CLOSED in code and targeted regression run `47539924324` (PASS on the batch-progress fix HEAD). Newer reminder-only commits still require final-head CI. |
+| Reminder duplicate delivery | `Reminderservice.js` collects candidates, calls the external send function, then writes `Reminder_sent`. A successful send followed by marker-write failure leaves the next Scheduler run eligible to send again. Two concurrent runs can also collect the same candidate before either marker is persisted. | VERIFIED | PARTIALLY MITIGATED: revalidate fresh slot identity/state/availability/marker immediately before send, use fresh owner phone, and validate state again in marker atomicUpdate. Concurrent sends and send-success/marker-failure duplicates remain possible. |
 | Availability snapshot cost | `cleanupExpiredReservations()` calls `GoogleSheets.getAllRows()` inside the ScriptLock. `getAllRows()` reads `getDataRange()`, i.e. all used columns and rows, although cleanup currently consumes only slot identity, row number, status, and expiry marker. | VERIFIED | Deferred pending a safe narrow-read design and representative synthetic benchmark. Do not move freshness validation outside the lock. |
 | Sheets partial failure | Multiple `setValues()` ranges are independent writes. A later range may fail after earlier ranges persisted; the failed range's persisted effect cannot be inferred from a thrown call. | VERIFIED | Helper now reports successful writes and fully completed row groups separately; failed range is excluded from completedRows. Final CI still required. |
 | Calendar create / event-ID persistence | Booking confirmation transitions the slot to CONFIRMED, creates a Calendar event, then persists `calendar_event_id`. If persistence fails after create, the external event may exist without a stored ID. The normal booking path does not use B6's change/cancel recovery journal for this create boundary. | VERIFIED | Deferred: requires a safe correlation/recovery contract; do not invent a parallel lifecycle or claim automatic repair. |
@@ -269,9 +269,19 @@ Commits:
 
 Intermediate CI run `47539605605` failed in the full regression because an existing success-shape assertion still expected only `updated` and `writes`; syntax and all targeted workflow steps passed. The assertion was corrected in the subsequent commit. Run `47539750575` then failed in the full regression because the newly added test had a literal `\\n` token before the final console.log; all syntax checks and targeted workflow steps passed. This syntax defect was corrected in `ba1786c0f3fc99ed47474f6969e7fcd59114d99a`. Run `47539803357` failed because the fixture asserted the wrong phone value for physical row 6 (the test's initial row plus appended fixture rows made that row SLOT-5, not SLOT-6). The fixture assertion was corrected in `312abb84e6fb26c60200922352c48e2d1ecdb8e5`. A successful full regression on the corrected HEAD is not yet verified. This is an explicit validation blocker, not a pass.
 
-### 9.4 Reminder delivery guarantee
+### 9.4 Reminder delivery guarantee and mitigation
 
-The provider send and Sheets marker write cannot participate in one atomic transaction. The existing behavior is at-least-once: it reports marker persistence failure and logs the failure, but a later run may resend. No provider idempotency key or durable delivery-attempt/outbox contract has been established in this repository review. Exactly-once delivery is not claimed. Any stronger claim requires provider support or a separately reviewed durable claim/recovery protocol that does not silently lose reminders.
+The provider send and Sheets marker write cannot participate in one atomic transaction. The existing behavior remains at-least-once: it reports marker persistence failure and logs the failure, but a later run may resend. No provider idempotency key or durable delivery-attempt/outbox contract has been established. Exactly-once delivery is not claimed.
+
+Follow-up mitigation in `Reminderservice.js`:
+- Candidate collection remains advisory. Immediately before each send, `findByIdResult(slotId)` re-reads the current slot.
+- A missing slot, non-CONFIRMED state, operationally unavailable slot, or already-set `Reminder_sent` marker is skipped without sending.
+- A failed revalidation read blocks delivery and is returned/logged as a failure; it is not interpreted as absence.
+- The destination phone is taken from the fresh slot row, not the stale candidate snapshot.
+- `markReminderSent()` now rechecks CONFIRMED + operational availability inside its existing `atomicUpdate` callback and avoids rewriting an already-set marker.
+- Added tests for cancellation after collection, availability closure after collection, revalidation read failure, and changed owner phone.
+
+Residual race: another operation can still cancel/close the slot after the fresh pre-send read but before the external provider accepts the message. Two Scheduler invocations can still both pass pre-send revalidation before either sends/marks. A provider success followed by marker failure can still cause a later duplicate. Preventing those cases requires a durable claim protocol and/or provider idempotency support; holding the global ScriptLock across a network call would block unrelated booking operations and is not an acceptable shortcut. Therefore this item is **PARTIALLY MITIGATED**, not CLOSED.
 
 ### 9.5 Availability cost and synthetic benchmark boundary
 
@@ -287,7 +297,9 @@ The repository's Sheets and Calendar operations remain non-atomic. Existing B6 c
 - No deployment, merge, secret/configuration change, or Cloudflare operation was performed.
 - Source-level and mock-based work is in scope; live provider verification remains outside scope.
 - Phase 3 was not started.
-- Follow-up status: **PARTIALLY MITIGATED**. Do not describe residual debt as closed until a successful full regression is recorded on the final HEAD and the deferred Reminder / Calendar / Availability items have explicit accepted dispositions.
+- Hardening Regression run `47539924324` (run #1250) completed **SUCCESS** on `9c111a47db0a4815dbbc2815d2929553b00d8bf8`. Syntax checks, all targeted workflow steps (including the Reminder reliability test), and full hardening regression passed on that HEAD.
+- Subsequent reminder revalidation implementation and tests were committed after that successful run. The latest follow-up HEAD must pass a new Hardening Regression before those changes can be considered validated.
+- Follow-up status: **PARTIALLY MITIGATED**. Batch progress reporting is validated on the pre-reminder HEAD; reminder stale-candidate mitigation is implemented but awaiting CI on latest HEAD. Reminder exactly-once, Calendar create/ID persistence, and Availability snapshot cost remain open/deferred.
 
 ## 10. Git / PR state and decision
 
@@ -296,10 +308,10 @@ At the original Phase 2 implementation validation point:
 
 At this residual-debt follow-up checkpoint:
 - Branch: `refactor/operation-centric-cleanup`.
-- Follow-up HEAD at the time of this documentation update: `312abb84e6fb26c60200922352c48e2d1ecdb8e5`.
+- Follow-up HEAD at the time of this documentation update: `1973ff11861e194ac66e2b689915f583564ce522`.
 - Base branch: `main`; Base SHA: `60823504cca78412169b411084c01d7c7448425d`.
 - PR #105: open, draft, unmerged.
-- Hardening Regression run `47539803357`: queued / pending at the time of this report update; no pass is claimed.
+- Hardening Regression run `47539924324`: **PASS** on `9c111a47db0a4815dbbc2815d2929553b00d8bf8`; reminder follow-up commits after that run are not yet CI-validated.
 - No production deployment or environment synchronization was performed.
 
 **Phase decision: COMPLETED.** All nine business operation paths and the Availability writer set were reviewed; the safe, evidence-backed improvements in this phase were implemented; the full Hardening Regression passed on the implementation HEAD. The remaining risks are explicitly listed above and do not require starting Phase 3 to resolve.
