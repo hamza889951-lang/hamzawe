@@ -169,12 +169,22 @@ const MessagingPolicyService = {
     options = options || {};
     var kind = options.kind || this.KINDS.GENERIC_PROACTIVE;
 
-    // Telegram first for a patient with an active binding (owner decision D5,
-    // initial). A disabled channel, no binding, an unreadable binding or any
-    // send failure falls through to the unchanged WhatsApp path below.
+    // Telegram first for eligible patient notifications. Fall back only
+    // when no Telegram attempt occurred or the Worker explicitly rejected the
+    // request before delivery. An ambiguous outcome must never trigger a
+    // second channel send that could duplicate a message already accepted.
     if (this.TELEGRAM_PROACTIVE_KINDS.indexOf(kind) !== -1) {
       var viaTelegram = this._tryProactiveViaTelegram(phone, text, options, kind);
-      if (viaTelegram) return viaTelegram;
+      if (viaTelegram && viaTelegram.outcome === 'SENT') return viaTelegram.result;
+      if (viaTelegram && viaTelegram.outcome === 'UNKNOWN') {
+        this._logTelegramProactive('TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN', phone, kind, viaTelegram.result && viaTelegram.result.error);
+        return Result.fail(
+          'TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN',
+          'Telegram delivery outcome is unknown; WhatsApp fallback was suppressed',
+          { code: viaTelegram.result && viaTelegram.result.error ? viaTelegram.result.error.code : 'UNKNOWN' }
+        );
+      }
+      // NOT_ATTEMPTED and DEFINITELY_NOT_SENT may safely continue to WhatsApp.
     }
 
     var nowMs = Clock.now().getTime();
@@ -230,16 +240,14 @@ const MessagingPolicyService = {
   },
 
   /**
-   * @returns {Result|null} ok result when Telegram delivered; null means
-   *   "not served by Telegram, use WhatsApp" (never an error to the caller).
+   * Returns an explicit transport outcome:
+   * SENT, NOT_ATTEMPTED, DEFINITELY_NOT_SENT, or UNKNOWN.
    */
   _tryProactiveViaTelegram: function(phone, text, options, kind) {
-    // A deployment (or sandbox) without the Telegram modules behaves exactly
-    // like a WhatsApp-only one: same guard style as Router and Webhook use.
     if (typeof TelegramAdapter === 'undefined' ||
         typeof ChannelBindingRepository === 'undefined' ||
         !TelegramAdapter.isEnabled()) {
-      return null;
+      return { outcome: 'NOT_ATTEMPTED', result: null };
     }
 
     var binding = ChannelBindingRepository.findActiveByPhone(
@@ -248,9 +256,11 @@ const MessagingPolicyService = {
     );
     if (!binding.ok) {
       this._logTelegramProactive('TELEGRAM_PROACTIVE_BINDING_UNAVAILABLE', phone, kind, binding.error);
-      return null;
+      return { outcome: 'NOT_ATTEMPTED', result: binding };
     }
-    if (binding.data === null) return null;
+    if (binding.data === null) {
+      return { outcome: 'NOT_ATTEMPTED', result: null };
+    }
 
     var sent = TelegramAdapter.sendMessage(
       binding.data.externalId,
@@ -258,10 +268,17 @@ const MessagingPolicyService = {
       TelegramAdapter.buildReplyMarkup(options),
       'pr_' + ULID.generate()
     );
-    if (sent.ok) return sent;
+    if (sent.ok) return { outcome: 'SENT', result: sent };
 
     this._logTelegramProactive('TELEGRAM_PROACTIVE_FAILED', phone, kind, sent.error);
-    return null;
+    var code = sent.error && sent.error.code ? sent.error.code : 'UNKNOWN';
+    if (code === 'TELEGRAM_BOT_BLOCKED' || code === 'TELEGRAM_HUB_REJECTED') {
+      return { outcome: 'DEFINITELY_NOT_SENT', result: sent };
+    }
+    if (code === 'TELEGRAM_DISABLED' || code === 'TELEGRAM_NOT_CONFIGURED') {
+      return { outcome: 'NOT_ATTEMPTED', result: sent };
+    }
+    return { outcome: 'UNKNOWN', result: sent };
   },
 
   _logTelegramProactive: function(command, phone, kind, error) {
