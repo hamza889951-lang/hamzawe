@@ -548,7 +548,7 @@ test('TD01-F4 — success payload shape is exactly {slotId} + decision.data', fu
 
 test('TD01-G1 — ReminderService.markReminderSent writes through the fixed boundary', function() {
   reset();
-  seedSlot({ slot_id: 'SLT_G1' });
+  seedSlot({ slot_id: 'SLT_G1', status: 'CONFIRMED', is_available: true });
 
   const result = sandbox.ReminderService.markReminderSent('SLT_G1');
 
