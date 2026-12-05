@@ -45,12 +45,22 @@ sandbox.SlotRepository = {
     if (this.queryFailure) return this.queryFailure;
     return sandbox.Result.ok(this.rows.filter(predicate));
   },
+  findByIdResult: function(slotId) {
+    if (this.revalidationFailure) return this.revalidationFailure;
+    const row = this.rows.find(function(item) { return item.slot_id === slotId; });
+    return sandbox.Result.ok(row || null);
+  },
   isOperationallyAvailable: function(value) { return value === true || value === 'TRUE'; },
   atomicUpdate: function(slotId, decision) {
     if (this.markBehavior) return this.markBehavior(slotId, decision);
-    return decision({ slot_id: slotId });
+    const row = this.rows.find(function(item) { return item.slot_id === slotId; });
+    if (!row) return sandbox.Result.fail('SLOT_NOT_FOUND', 'missing');
+    const result = decision(row);
+    if (result && result.ok && result.data) Object.assign(row, result.data);
+    return result;
   },
-  markBehavior: null
+  markBehavior: null,
+  revalidationFailure: null
 };
 sandbox.LogRepository = { write: function(entry) { logEntries.push(entry); } };
 
@@ -90,6 +100,7 @@ function reset(rows) {
   sandbox.SlotRepository.rows = rows || [];
   sandbox.SlotRepository.queryFailure = null;
   sandbox.SlotRepository.markBehavior = null;
+  sandbox.SlotRepository.revalidationFailure = null;
   logEntries.length = 0;
 }
 
@@ -177,4 +188,51 @@ run('empty candidate set is successful with zero counts', function() {
   assert.strictEqual(result.data.sent, 0);
 });
 
-if (process.exitCode !== 1) console.log('7/7 PASS');
+
+run('candidate canceled after collection is skipped before provider send', function() {
+  const candidate = slot('cancel-before-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  // Simulate another operation canceling the slot after the candidate query
+  // has captured it but before processPendingReminders reaches this job.
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.status = 'CANCELLED';
+    return originalFind.call(this, slotId);
+  };
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() {
+    sendCalls++;
+    return ok({});
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.skipped, 1);
+  assert.strictEqual(sendCalls, 0);
+});
+
+run('candidate operationally closed or already marked after collection is skipped', function() {
+  const candidate = slot('closed-before-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.is_available = false;
+    return originalFind.call(this, slotId);
+  };
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.skipped, 1);
+  assert.strictEqual(sendCalls, 0);
+});
+
+run('slot revalidation read failure prevents send and is reported', function() {
+  reset([slot('read-failed', '2026-10-14T10:00:00.000Z')]);
+  sandbox.SlotRepository.revalidationFailure = fail('SLOT_READ_FAILED', 'read failed');
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.details.counts.sendFailed, 1);
+  assert.strictEqual(sendCalls, 0);
+  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_REVALIDATE_FAILED'; }));
+});
+
+if (process.exitCode !== 1) console.log('10/10 PASS');
