@@ -268,4 +268,73 @@ run('marker mutation refuses a slot that is no longer confirmed', function() {
   assert.strictEqual(canceled.Reminder_sent, '');
 });
 
-if (process.exitCode !== 1) console.log('12/12 PASS');
+
+run('already-sent marker observed after collection prevents provider send', function() {
+  const candidate = slot('marked-before-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.Reminder_sent = 'TRUE';
+    return originalFind.call(this, slotId);
+  };
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.skipped, 1);
+  assert.strictEqual(sendCalls, 0);
+});
+
+run('retry after successful send and failed marker can duplicate delivery', function() {
+  const candidate = slot('marker-retry', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  let deliveries = 0;
+  sandbox.SlotRepository.markBehavior = function() {
+    return fail('UPDATE_FAILED', 'marker write failed');
+  };
+  const first = service.processPendingReminders(function() { deliveries++; return ok({}); });
+  assert.strictEqual(first.ok, false);
+  assert.strictEqual(first.error.details.counts.markFailed, 1);
+  sandbox.SlotRepository.markBehavior = null;
+  const retry = service.processPendingReminders(function() { deliveries++; return ok({}); });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(deliveries, 2, 'at-least-once retry can resend after marker persistence failure');
+});
+
+run('overlapping Scheduler invocations can both send before the first marker', function() {
+  const candidate = slot('overlap', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  let deliveries = 0;
+  let nestedResult = null;
+  const outer = service.processPendingReminders(function() {
+    deliveries++;
+    nestedResult = service.processPendingReminders(function() {
+      deliveries++;
+      return ok({});
+    });
+    return ok({});
+  });
+  assert.strictEqual(outer.ok, true);
+  assert.strictEqual(nestedResult.ok, true);
+  assert.strictEqual(deliveries, 2,
+    'interleaved invocations can both pass revalidation before either writes Reminder_sent');
+});
+
+run('unknown provider outcome followed by retry may duplicate a delivered reminder', function() {
+  const candidate = slot('unknown-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  let providerAccepted = 0;
+  const first = service.processPendingReminders(function() {
+    providerAccepted++;
+    throw new Error('connection lost after provider acceptance');
+  });
+  assert.strictEqual(first.ok, false);
+  assert.strictEqual(first.error.details.counts.sendFailed, 1);
+  const retry = service.processPendingReminders(function() {
+    providerAccepted++;
+    return ok({});
+  });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(providerAccepted, 2);
+});
+
+if (process.exitCode !== 1) console.log('16/16 PASS');
