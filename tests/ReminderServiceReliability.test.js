@@ -235,4 +235,21 @@ run('slot revalidation read failure prevents send and is reported', function() {
   assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_REVALIDATE_FAILED'; }));
 });
 
-if (process.exitCode !== 1) console.log('10/10 PASS');
+
+run('delivery uses the freshly revalidated slot owner phone', function() {
+  const candidate = slot('fresh-owner', '2026-10-14T10:00:00.000Z', { phone: 'old-recipient' });
+  reset([candidate]);
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.phone = 'fresh-recipient';
+    return originalFind.call(this, slotId);
+  };
+  let deliveredTo = null;
+  const result = service.processPendingReminders(function(phone) {
+    deliveredTo = phone;
+    return ok({});
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(deliveredTo, 'fresh-recipient');
+});
+\nif (process.exitCode !== 1) console.log('11/11 PASS');
