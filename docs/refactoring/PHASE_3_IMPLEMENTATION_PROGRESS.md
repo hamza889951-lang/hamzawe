@@ -48,6 +48,9 @@ This is an execution log. It does not alter the frozen implementation contract.
 - `tests/HardeningLiveReservationCanonicalTime.test.js` mock now honors the Result contract.
 - `tests/HardeningStaleBookedReconciliation.test.js` mock now returns explicit success/failure Results and preserves the reset-failure regression.
 
+- A third full-regression run `47545900129` (#1277) found a deeper caller of the same shared helper: `setDisruptionSession()` and `clearDisruptionSession()` ignored the new `_updateState()` Result. This made a failed M4-F proposal persistence look successful and bypassed the existing candidate cleanup path (M4F-56). This is a verified latent defect, not a test-only mismatch.
+- Fixed both repository callers to propagate failure using their existing M4-F / disruption error codes. The frozen contract now records this P3-1 clarification; M4F-56 is mandatory regression coverage. No M4-F lifecycle behavior was changed.
+
 ### Important limitation
 
 Google Sheets is not transactional. If `updateRowByColumn()` writes one discontiguous range and a later range throws, this operation reports failure but cannot roll back the already-written range. This package prevents false success; it does not claim atomic multi-range transactions. A later recovery contract may be needed if partial state writes are observed.
