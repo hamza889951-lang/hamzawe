@@ -257,3 +257,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Conversation persistence: 6/6; doctor session: 7/7; Telegram proactive fallback policy: 6/6.
 - M4F-56 recovery cleanup regression: PASS.
 - Earlier failed CI attempts were corrected at their root causes; they are retained above as audit history, not represented as current failures.
+
+
+### P3-8 shared catalog VM exposure correction
+
+- Run `47548272415` (#1321) exposed the parity fixture's remaining VM source-append problem before the new focused suite could run. Changed the shared catalog declaration to a single global `var` (still immutable via `Object.freeze`) and simplified the test loader to use that exported VM global directly.
+- The catalog remains a single source of truth and is lazily consumed by the Telegram adapter, so cross-file evaluation order remains safe.
+- Fresh CI is required on the updated HEAD.
