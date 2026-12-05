@@ -228,7 +228,15 @@ const SlotRepository = {
         }
         seenIds[id] = true;
         if (row.status !== Config.VOCABULARY.STATUS.RESERVED) continue;
-        var until = Number(row.reserved_until_unix);
+        var rawUntil = row.reserved_until_unix;
+        // Empty/missing timestamps are not epoch zero. Fail closed by
+        // leaving the reservation untouched and reporting it as skipped.
+        if (rawUntil === '' || rawUntil === null || rawUntil === undefined ||
+            (typeof rawUntil === 'string' && rawUntil.trim() === '')) {
+          skipped++;
+          continue;
+        }
+        var until = Number(rawUntil);
         if (!isFinite(until)) { skipped++; continue; }
         if (until >= nowMs) continue;
         var nextStatus = StateMachine.resolve(row.status, 'CleanupReservation');
