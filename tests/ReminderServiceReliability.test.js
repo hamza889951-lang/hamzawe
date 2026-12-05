@@ -258,4 +258,14 @@ run('delivery uses the freshly revalidated slot owner phone', function() {
   assert.strictEqual(deliveredTo, 'fresh-recipient');
 });
 
-if (process.exitCode !== 1) console.log('11/11 PASS');
+
+run('marker mutation refuses a slot that is no longer confirmed', function() {
+  const canceled = slot('canceled-before-marker', '2026-10-14T10:00:00.000Z', { status: 'CANCELLED' });
+  reset([canceled]);
+  const result = service.markReminderSent(canceled.slot_id);
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'REMINDER_SLOT_NOT_ELIGIBLE');
+  assert.strictEqual(canceled.Reminder_sent, '');
+});
+
+if (process.exitCode !== 1) console.log('12/12 PASS');
