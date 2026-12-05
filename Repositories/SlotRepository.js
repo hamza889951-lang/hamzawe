@@ -278,9 +278,13 @@ const SlotRepository = {
 
       var failure = writeStage({
         patient_name: '',
-        phone: '',
         reserved_until: ''
-      }, 'CLEAR_OWNERSHIP_FIELDS');
+      }, 'CLEAR_NON_OWNER_FIELDS');
+      if (failure) return failure;
+
+      // Keep phone as the last ownership lookup key until all other patient
+      // fields have cleared. It is written alone before the state transition.
+      failure = writeStage({ phone: '' }, 'CLEAR_OWNER_PHONE');
       if (failure) return failure;
 
       failure = writeStage({
