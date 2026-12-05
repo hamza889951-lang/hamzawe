@@ -252,4 +252,5 @@ run('delivery uses the freshly revalidated slot owner phone', function() {
   assert.strictEqual(result.ok, true);
   assert.strictEqual(deliveredTo, 'fresh-recipient');
 });
-\nif (process.exitCode !== 1) console.log('11/11 PASS');
+
+if (process.exitCode !== 1) console.log('11/11 PASS');
