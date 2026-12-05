@@ -100,3 +100,34 @@ No merge, deploy, Apps Script execution, clasp operation, production Sheets/Cale
 
 - Run `47546470317` (#1284) passed all targeted workflow steps but the full suite failed in the newly added `HardeningConversationDoctorSession.test.js` fixture: the Config stub omitted `CONVERSATION_STATE` vocabulary required by repository initialization/setup.
 - Added the explicit conversation-state vocabulary to the test fixture. This was a test harness correction; production source was unchanged. A fresh CI run is required on the updated HEAD.
+
+
+## P3-1 / P3-2 / P3-3 — Regression verification
+
+**Status:** VERIFIED ON HEAD `ac66891a22ff717510fab4933616a6bebba7f01b`
+
+- CI run `47546556192` (#1286) SUCCESS.
+- Full Hardening Regression passed.
+- New doctor session suite: 7/7 PASS.
+- Conversation persistence suite: 6/6 PASS.
+- M4F-56 cleanup/recovery regression PASS.
+- WhatsApp parse-failure privacy regression T1-W6b PASS.
+- This CI run predates the P3-6 changes below.
+
+## Package P3-6 — Explicit Telegram proactive delivery outcome
+
+**Status:** IMPLEMENTED — TARGETED TESTS ADDED — CI PENDING
+
+- `MessagingPolicyService` now distinguishes SENT, NOT_ATTEMPTED, DEFINITELY_NOT_SENT, and UNKNOWN.
+- WhatsApp fallback remains permitted when Telegram was not attempted (disabled/unconfigured/no binding/unreadable binding) or the Worker explicitly rejected a request before delivery.
+- WhatsApp fallback is suppressed when the Telegram outcome is ambiguous; the caller receives `TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN`.
+- `TelegramAdapter` now maps explicit pre-upstream configuration/redirect rejection separately from ambiguous upstream/network outcomes. Its identical-body/requestId retry behavior is preserved.
+- Added `tests/HardeningMessagingPolicyTelegramFallback.test.js` and T4-O4 adapter outcome coverage.
+- No exactly-once guarantee is claimed; this only prevents cross-channel fallback after an ambiguous Telegram result.
+
+## Package P3-4 — Router / BookingService lookup consolidation
+
+**Status:** DEFERRED — SAFETY GUARD RETAINED
+
+The duplicate lookup is real, but the Router lookup is used to select special conversation routes (reschedule/disruption/BOOKED/doctor), while BookingService's later lookup is a freshness check at the business boundary. The existing Sheets/Lock infrastructure has no safe way to hand off an immutable row snapshot with a freshness guarantee without either another read or holding the global ScriptLock across booking work (which can nest with slot operations and cause contention). Removing the second read now would trust stale state under concurrent inbound requests. No read was removed; the duplicate is intentionally retained until a safe dispatch-context/locking contract can be proven.
+
