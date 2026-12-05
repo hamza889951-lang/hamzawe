@@ -5,7 +5,7 @@
  * payload formats. Channel adapters may use this bounded map for patient
  * actions; doctor/admin intents deliberately remain WhatsApp-only.
  */
-const PatientInteractiveIntentMap = Object.freeze({
+var PatientInteractiveIntentMap = Object.freeze({
   HAMZAWE_CONFIRM: '1',
   HAMZAWE_CHANGE: '2',
   HAMZAWE_CANCEL: '3',
