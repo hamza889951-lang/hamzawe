@@ -182,9 +182,11 @@ sandbox.DateUtils = {
 };
 sandbox.LegacySlotTimeParser = { toComparableTime: function(value) { return typeof value === 'number' ? value : null; } };
 let settingsReadCount = 0;
+let settingsReadFailure = false;
 sandbox.SettingsRepository = {
   getSettingsResult: function() {
     settingsReadCount++;
+    if (settingsReadFailure) return sandbox.Result.fail('SETTINGS_READ_FAILED', 'injected settings read failure');
     return sandbox.Result.ok({ work_start: '08:00', slot_duration_minutes: 30 });
   },
   getSlotDurationInfo: function(settings) {
@@ -250,6 +252,7 @@ load('Core/Router.js', 'Router');
 
 function reset() {
   settingsReadCount = 0;
+  settingsReadFailure = false;
   nowMs = NOW_MS;
   ulidCounter = 0;
   properties = {};
@@ -298,6 +301,21 @@ test('B6-1 — normal CHANGE owns full lifecycle, proves terminal state, then re
   assert.strictEqual(Object.keys(events).length, 1);
   assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
   assert.strictEqual(settingsReadCount, 1, 'confirmed change reuses one Settings snapshot for display and Calendar duration');
+});
+
+test('B6-1A — Settings failure rejects confirmed change before reserving a replacement', function() {
+  reset();
+  settingsReadFailure = true;
+  const result = publicChange();
+  assert.strictEqual(result.ok, true);
+  assert.ok(result.data.reply.indexOf('تعذّر تغيير موعدك') !== -1);
+  assert.strictEqual(settingsReadCount, 1);
+  assert.strictEqual(claim(PHONE), undefined, 'no-effect rejection must release B6 ownership');
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(confirmed(PHONE)[0].slot_id, 'OLD');
+  assert.strictEqual(free('A').status, 'FREE');
+  assert.strictEqual(free('B').status, 'FREE');
+  assert.strictEqual(Object.keys(events).length, 1, 'no replacement Calendar event is created');
 });
 
 test('B6-2 — normal CANCEL owns full lifecycle, proves terminal state, then releases', function() {
