@@ -265,16 +265,22 @@ const ChangeService = {
         // slot or force an unnecessary B6 recovery case.
         const settingsResult = SettingsRepository.getSettingsResult();
         if (!settingsResult || !settingsResult.ok || !settingsResult.data) {
-          return B6LifecycleService.rejectNoEffect(
+          const rejected = B6LifecycleService.rejectNoEffect(
             ctx,
             'SETTINGS_READ_FAILED',
             settingsResult && settingsResult.error ? settingsResult.error : null
           );
+          if (!rejected.ok) return rejected;
+          return settingsResult && !settingsResult.ok
+            ? settingsResult
+            : Result.fail('SETTINGS_READ_FAILED', 'Unable to read clinic settings for confirmed change');
         }
         const settings = settingsResult.data;
         const parsedWorkStart = ChangeService._parseHourMinuteText(settings.work_start);
         if (!parsedWorkStart) {
-          return B6LifecycleService.rejectNoEffect(ctx, 'INVALID_WORK_START_SETTINGS', null);
+          const rejected = B6LifecycleService.rejectNoEffect(ctx, 'INVALID_WORK_START_SETTINGS', null);
+          if (!rejected.ok) return rejected;
+          return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE', 'Invalid work_start in Settings');
         }
         const clinicWorkStartDisplay = ChangeService._formatArabicClinicTime(
           parsedWorkStart.hour,
