@@ -255,6 +255,7 @@ The cleanup operation remains explicitly non-transactional. The result does not 
 Added/updated in this follow-up:
 - `tests/HardeningGoogleSheetsBatchWrites.test.js`: two successful disjoint row ranges followed by a third failing range; verifies actual persisted mock-row mutations, completedWrites, completedRows, failedRange, and exclusion of the failed range.
 - Same test: an earlier column-range write succeeds but a later column-range write for the same row group fails; completedRows remains zero because the rows' requested field set is incomplete.
+- Failed-range mock can mutate the target rows and then throw, proving the helper does not count the failed range even when its persisted effect is ambiguous.
 - Existing success-shape assertion updated for the additional `completedRows` field.
 
 Commits:
@@ -262,8 +263,10 @@ Commits:
 - `749818eb31a0d9cf5e608ddea7eba7245a59ffa5` — propagate cleanup partial progress.
 - `f35cd838a9e0e606425a138bf8ffbd5d6ba0d15b` — behavioral partial-range tests.
 - `b73db80831e6566db2e58c247bd94b99a6ee9fa6` — align the existing successful-result assertion.
+- `9d010bf35d4bdad9470d141c13ba297cec698157` — simulate a failed range that mutates rows before throwing.
+- `ba1786c0f3fc99ed47474f6969e7fcd59114d99a` — correct a literal newline syntax defect in the expanded test.
 
-Intermediate CI run `47539605605` failed in the full regression because an existing success-shape assertion still expected only `updated` and `writes`; syntax and all targeted workflow steps passed. The assertion was corrected in the subsequent commit. No successful Hardening Regression result has yet been verified on the follow-up HEAD. This is an explicit validation blocker, not a pass.
+Intermediate CI run `47539605605` failed in the full regression because an existing success-shape assertion still expected only `updated` and `writes`; syntax and all targeted workflow steps passed. The assertion was corrected in the subsequent commit. Run `47539750575` then failed in the full regression because the newly added test had a literal `\\n` token before the final console.log; all syntax checks and targeted workflow steps passed. This syntax defect was corrected in `ba1786c0f3fc99ed47474f6969e7fcd59114d99a`. Hardening Regression run `47539803357` was queued for that corrected HEAD; no successful completion has yet been verified. This is an explicit validation blocker, not a pass.
 
 ### 9.4 Reminder delivery guarantee
 
@@ -287,12 +290,15 @@ The repository's Sheets and Calendar operations remain non-atomic. Existing B6 c
 
 ## 10. Git / PR state and decision
 
-At the implementation validation point:
-- Branch: `refactor/operation-centric-cleanup`
-- Implementation HEAD: `2b75ca7f3056af76ed466480ecb5fa67772232d1`
-- Base branch: `main`
-- Base SHA: `60823504cca78412169b411084c01d7c7448425d`
+At the original Phase 2 implementation validation point:
+- Implementation HEAD: `2b75ca7f3056af76ed466480ecb5fa67772232d1`.
+
+At this residual-debt follow-up checkpoint:
+- Branch: `refactor/operation-centric-cleanup`.
+- Follow-up HEAD: `ba1786c0f3fc99ed47474f6969e7fcd59114d99a`.
+- Base branch: `main`; Base SHA: `60823504cca78412169b411084c01d7c7448425d`.
 - PR #105: open, draft, unmerged.
+- Hardening Regression run `47539803357`: queued / pending at the time of this report update; no pass is claimed.
 - No production deployment or environment synchronization was performed.
 
 **Phase decision: COMPLETED.** All nine business operation paths and the Availability writer set were reviewed; the safe, evidence-backed improvements in this phase were implemented; the full Hardening Regression passed on the implementation HEAD. The remaining risks are explicitly listed above and do not require starting Phase 3 to resolve.
