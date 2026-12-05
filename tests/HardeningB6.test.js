@@ -239,7 +239,9 @@ sandbox.B6RecoveryAlertRepository = { notifyRecoveryRequired: function(payload) 
 sandbox.LogRepository = { write: function(entry) { logs.push(entry); } };
 sandbox.ConversationRepository = {
   findByPhone: function() { return { state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED }; },
-  resetToMenuMain: function() {}
+  resetToMenuMain: function() {
+    return sandbox.Result.ok({ state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN });
+  }
 };
 
 load('Repositories/B6LifecycleRepository.js', 'B6LifecycleRepository');
