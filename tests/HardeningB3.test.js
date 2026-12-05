@@ -449,8 +449,16 @@ test('G1 — public workflow: MaintenanceService.runCleanup batches expired rows
   assert.strictEqual(availabilityRows[1].status, sandbox.Config.VOCABULARY.STATUS.FREE);
   assert.strictEqual(availabilityRows[2].status, sandbox.Config.VOCABULARY.STATUS.RESERVED);
   assert.strictEqual(availabilityRows[3].status, sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
-  assert.strictEqual(batchWriteCalls.length, 1);
-  assert.strictEqual(JSON.stringify(batchWriteCalls[0].rowNumbers), '[2,3]');
+  assert.strictEqual(batchWriteCalls.length, 4, 'cleanup uses ordered ownership-clear, phone-clear, release, and expiry-marker stages');
+  batchWriteCalls.forEach(function(call) {
+    assert.strictEqual(JSON.stringify(call.rowNumbers), '[2,3]');
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(batchWriteCalls.map(function(call) { return call.fields; }))), [
+    { patient_name: '', reserved_until: '' },
+    { phone: '' },
+    { status: sandbox.Config.VOCABULARY.STATUS.FREE },
+    { reserved_until_unix: '' }
+  ]);
   assert.strictEqual(updateBatchCalls.length, 0);
 });
 
@@ -484,8 +492,10 @@ test('G3 — public workflow: fresh snapshot and batch mutation share one exclus
   var cleanupResult = sandbox.MaintenanceService.runCleanup();
   assert.strictEqual(cleanupResult.ok, true);
   assert.strictEqual(observedInsideLock, true);
-  assert.strictEqual(batchWriteCalls.length, 1);
-  assert.strictEqual(JSON.stringify(batchWriteCalls[0].rowNumbers), '[2,3]');
+  assert.strictEqual(batchWriteCalls.length, 4);
+  batchWriteCalls.forEach(function(call) {
+    assert.strictEqual(JSON.stringify(call.rowNumbers), '[2,3]');
+  });
   assert.strictEqual(availabilityRows[0].status, sandbox.Config.VOCABULARY.STATUS.FREE);
   assert.strictEqual(availabilityRows[1].status, sandbox.Config.VOCABULARY.STATUS.FREE);
 });
