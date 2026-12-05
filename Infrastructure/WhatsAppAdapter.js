@@ -50,6 +50,23 @@ const WhatsAppAdapter = {
     EDIT_DATE: 'DOCTOR_EDIT_DATE'
   },
 
+  /**
+   * Resolve a WhatsApp-only Doctor Control transport ID back to its
+   * provider-neutral interaction intent. The reverse mapping is derived from
+   * the outbound map so the two directions cannot silently drift. Keep the
+   * historical DONE_DAYS payload as an explicit inbound compatibility alias.
+   */
+  _doctorIntentFromMetaId: function(metaId) {
+    var intents = Object.keys(this.DOCTOR_INTERACTIVE_INTENT_TO_META_ID);
+    for (var i = 0; i < intents.length; i++) {
+      if (this.DOCTOR_INTERACTIVE_INTENT_TO_META_ID[intents[i]] === metaId) {
+        return intents[i];
+      }
+    }
+    if (metaId === 'DOCTOR_DONE_DAYS') return 'DONE_DAYS';
+    return undefined;
+  },
+
   parseIncomingPayload: function(e) {
     try {
       const payload = JSON.parse(e.postData.contents || '');
@@ -81,39 +98,15 @@ const WhatsAppAdapter = {
       } else if (event.messageType === this.MESSAGE_TYPES.BUTTON ||
                  event.messageType === this.MESSAGE_TYPES.INTERACTIVE_BUTTON ||
                  event.messageType === this.MESSAGE_TYPES.INTERACTIVE_LIST) {
-        var buttonMap = Object.assign({}, PatientInteractiveIntentMap, {
-          // Doctor Control remains WhatsApp-only. These provider IDs are
-          // deliberately not part of the shared patient intent catalog.
-          DOCTOR_VIEW_SCHEDULE: 'VIEW_SCHEDULE',
-          DOCTOR_CHANGE_SCHEDULE: 'CHANGE_SCHEDULE',
-          DOCTOR_TEMPORARY_AVAILABILITY: 'TEMPORARY_AVAILABILITY',
-          DOCTOR_BACK_TO_MENU: 'BACK_TO_MENU',
-          DOCTOR_MORE: 'MORE',
-          DOCTOR_REPORTS: 'REPORTS',
-          DOCTOR_REPORT_PERIOD_DAILY: 'REPORT_PERIOD_DAILY',
-          DOCTOR_REPORT_PERIOD_WEEKLY: 'REPORT_PERIOD_WEEKLY',
-          DOCTOR_REPORT_PERIOD_MONTHLY: 'REPORT_PERIOD_MONTHLY',
-          DOCTOR_REPORT_RUN_DAILY_SUMMARY: 'REPORT_RUN_DAILY_SUMMARY',
-          DOCTOR_REPORT_RUN_DAILY_FULL: 'REPORT_RUN_DAILY_FULL',
-          DOCTOR_REPORT_RUN_WEEKLY_SUMMARY: 'REPORT_RUN_WEEKLY_SUMMARY',
-          DOCTOR_REPORT_RUN_WEEKLY_FULL: 'REPORT_RUN_WEEKLY_FULL',
-          DOCTOR_REPORT_RUN_MONTHLY_SUMMARY: 'REPORT_RUN_MONTHLY_SUMMARY',
-          DOCTOR_REPORT_RUN_MONTHLY_FULL: 'REPORT_RUN_MONTHLY_FULL',
-          DOCTOR_TEMPORARY_CLOSE: 'TEMPORARY_CLOSE',
-          DOCTOR_EXCEPTION_OPEN: 'TEMPORARY_OPEN',
-          DOCTOR_CANCEL_CHANGE: 'CANCEL_CHANGE',
-          DOCTOR_CONFIRM: 'CONFIRM',
-          DOCTOR_CANCEL: 'CANCEL',
-          DOCTOR_TEMP_CLOSE_FULL_DAY: 'TEMP_CLOSE_FULL_DAY',
-          DOCTOR_TEMP_CLOSE_PERIOD: 'TEMP_CLOSE_PERIOD',
-          DOCTOR_EDIT: 'EDIT',
-          DOCTOR_EDIT_DAYS: 'EDIT_DAYS',
-          DOCTOR_EDIT_TIMES: 'EDIT_TIMES',
-          DOCTOR_EDIT_DATE: 'EDIT_DATE',
-          DOCTOR_DONE_DAYS: 'DONE_DAYS'
-        });
         var incomingButtonId = String(event.buttonPayload || '');
-        canonicalMessage = buttonMap[incomingButtonId];
+        // Doctor Control IDs are decoded only by WhatsApp; the shared
+        // immutable catalog below contains patient intents only.
+        var doctorIntent = this._doctorIntentFromMetaId(incomingButtonId);
+        if (doctorIntent !== undefined) {
+          canonicalMessage = doctorIntent;
+        } else if (Object.prototype.hasOwnProperty.call(PatientInteractiveIntentMap, incomingButtonId)) {
+          canonicalMessage = PatientInteractiveIntentMap[incomingButtonId];
+        }
         if (canonicalMessage === undefined) {
           const dateAction = /^RESCHEDULE_SELECT_DATE:(\d{4}-\d{2}-\d{2})$/.exec(incomingButtonId);
           const slotAction = /^RESCHEDULE_SELECT_SLOT:([A-Za-z0-9_-]{1,100})$/.exec(incomingButtonId);
