@@ -225,3 +225,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47548047126` (#1316) passed all targeted steps but the full regression found a stale structural assertion in `HardeningDoctorReportInteraction.test.js`: it expected a duplicated literal inbound doctor map, while the adapter derives inbound doctor intents from its existing outbound provider-neutral map through `_doctorIntentFromMetaId()`.
 - Updated the assertion to verify the reverse-derived mapping and preserve the explicit `DOCTOR_DONE_DAYS` compatibility alias. The doctor transport behavior remains WhatsApp-only; this is a test contract alignment with the existing single-source implementation.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3 focused-test visibility
+
+- Run `47548153231` (#1319) passed all workflow-targeted steps but the full regression still classified `HardeningPatientInteractiveIntentMap.test.js` as `SUITE_ERROR`, without surfacing the underlying exception in the M4F aggregate output.
+- Added the Phase 3 focused suites (conversation persistence, doctor session, Telegram fallback, patient intent parity, and reschedule repository) as explicit CI steps. This makes any fixture/runtime failure directly visible and keeps those tests independently gated.
+- Fresh CI is required on the updated HEAD.
