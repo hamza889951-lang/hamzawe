@@ -51,7 +51,11 @@ function createAdapter() {
     computeHmacSha256Signature: (data, key) =>
       Array.from(crypto.createHmac('sha256', key).update(data, 'utf8').digest()).map(b => b > 127 ? b - 256 : b)
   };
-  for (const [file, name] of [['Result.js', 'Result'], ['Infrastructure/TelegramAdapter.js', 'TelegramAdapter']]) {
+  for (const [file, name] of [
+    ['Result.js', 'Result'],
+    ['Domain/PatientInteractiveIntentMap.js', 'PatientInteractiveIntentMap'],
+    ['Infrastructure/TelegramAdapter.js', 'TelegramAdapter']
+  ]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8') + '\nthis.' + name + ' = ' + name + ';', sandbox, { filename: file });
   }
   return sandbox.TelegramAdapter;
