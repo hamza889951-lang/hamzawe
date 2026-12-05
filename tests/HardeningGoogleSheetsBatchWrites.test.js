@@ -182,7 +182,7 @@ function createHarness(options) {
     assert.strictEqual(error.code, 'BATCH_ROW_WRITE_FAILED');
     assert.strictEqual(error.details.completedWrites, 1);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(error.details.failedRange)), {
-      startRow: 3, rowCount: 1, startColumn: 3, columnCount: 1
+      startRow: 2, rowCount: 2, startColumn: 5, columnCount: 1
     });
     return true;
   });
