@@ -136,6 +136,7 @@ console.log('PASS: clear resets bounded session only and rejects non-patient des
 
 reset();
 repo.setPatientRescheduleSession(row.phone, 'RESCHEDULE_BUS_SELECTION', validDraft());
+headerReads = 0; pointReads = 0; writes = 0;
 const updated = repo.updatePatientRescheduleSession(row.phone, 'RESCHEDULE_CONFIRMATION', {
   reschedule_selected_slot_id: 'CAND-2',
   reschedule_candidate_ids: ['CAND-1', 'CAND-2']
