@@ -664,16 +664,18 @@ test('T5-X2 — last_inbound_at_ms (the WhatsApp 24h window) is written by Whats
   assert.ok(Number(conversationOf(env, PHONE_1)[0].last_inbound_at_ms) > Number(afterWa), 'a later WhatsApp message advances it');
 });
 
-test('T5-X3 — a Telegram-only patient has no WhatsApp window, so a Telegram failure falls back to a WhatsApp TEMPLATE (never free text)', function() {
+test('T5-X3 — ambiguous Telegram-only proactive failure suppresses cross-channel WhatsApp fallback', function() {
   const env = createEngine();
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm']]);
   env.worker.sent.length = 0;
   env.worker.mode = 'down';
   const r = env.sandbox.MessagingPolicyService.sendProactive(PHONE_1, 'تذكير بموعدك', { kind: 'REMINDER', templateParameters: ['d', 'b', 't'], buttonPayloads: ['HAMZAWE_CHANGE', 'HAMZAWE_CANCEL'] });
-  assert.strictEqual(r.ok, true);
-  assert.strictEqual(env.wa.templates.length, 1, 'outside any window WhatsApp must use a template');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.error.code, 'TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN');
+  assert.strictEqual(env.wa.templates.length, 0);
   assert.strictEqual(env.wa.text.length, 0);
   assert.ok(env.logs.some(function(l) { return l.command === 'TELEGRAM_PROACTIVE_FAILED'; }));
+  assert.ok(env.logs.some(function(l) { return l.command === 'TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN'; }));
 });
 
 test('T5-X4 — a reminder to a bound patient goes to Telegram first, with working inline buttons', function() {
