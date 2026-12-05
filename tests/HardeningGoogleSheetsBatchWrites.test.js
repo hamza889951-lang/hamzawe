@@ -186,6 +186,10 @@ function createHarness(options) {
     });
     return true;
   });
+  assert.strictEqual(h.rows[1][2], '9647999999999', 'the first completed range remains persisted');
+  assert.strictEqual(h.rows[2][2], '9647999999999', 'all rows in the completed range remain persisted');
+  assert.strictEqual(h.rows[1][4], '', 'failed range values remain unchanged');
+  assert.strictEqual(h.rows[2][4], '', 'failed range values remain unchanged');
 })();
 
 (function nonContiguousPhysicalRowsNeverExpandIntoUntargetedRows() {
