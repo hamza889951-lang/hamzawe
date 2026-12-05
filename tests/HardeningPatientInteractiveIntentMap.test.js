@@ -23,8 +23,11 @@ sandbox.PropertiesService = {
   })
 };
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'Domain/PatientInteractiveIntentMap.js'), 'utf8'), sandbox);
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'Infrastructure/WhatsAppAdapter.js'), 'utf8') + '\nthis.wa = WhatsAppAdapter;', sandbox);
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'Infrastructure/TelegramAdapter.js'), 'utf8') + '\nthis.tg = TelegramAdapter;', sandbox);
+sandbox.PatientInteractiveIntentMap = vm.runInContext('PatientInteractiveIntentMap', sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'Infrastructure/WhatsAppAdapter.js'), 'utf8'), sandbox);
+sandbox.wa = vm.runInContext('WhatsAppAdapter', sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'Infrastructure/TelegramAdapter.js'), 'utf8'), sandbox);
+sandbox.tg = vm.runInContext('TelegramAdapter', sandbox);
 
 sandbox.wa._verifyGatewayEnvelope = () => sandbox.Result.ok({ verified: true });
 sandbox.tg._verifyGatewayEnvelope = () => sandbox.Result.ok({ verified: true });
