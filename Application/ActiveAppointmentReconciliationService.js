@@ -84,7 +84,14 @@ const ActiveAppointmentReconciliationService = {
     }
 
     try {
-      ConversationRepository.resetToMenuMain(phone);
+      const resetResult = ConversationRepository.resetToMenuMain(phone);
+      if (!resetResult || !resetResult.ok) {
+        return Result.fail(
+          'BOOKED_RECONCILIATION_RESET_FAILED',
+          'Stale BOOKED conversation reset could not be persisted',
+          resetResult && resetResult.error ? resetResult.error : null
+        );
+      }
       const conversation = ConversationRepository.findByPhone(phone);
       if (!conversation ||
           conversation.state !== Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN) {
