@@ -230,7 +230,7 @@ This section records the follow-up audit initiated after the Phase 2 closure. It
 
 | Debt | Evidence / impact | Classification | Decision |
 |---|---|---|---|
-| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | CLOSED; Hardening Regression run `47540765281` also passed on commit `374c3fd2a2247ff25786efdedd18044028983c1a`, including the batch-progress tests. |
+| `completedRows` accuracy | `GoogleSheets.updateRowsFieldsByRowNumbers()` previously exposed only successful write-call count and failed range. `SlotRepository.cleanupExpiredReservations()` used `Math.max(result.updated)`, which did not represent rows completed within a partially failed stage. | VERIFIED | CLOSED; Hardening Regression runs `47540765281` (commit `374c3fd2a2247ff25786efdedd18044028983c1a`) and `47540947474` (latest report HEAD `3086d45578ec9fe4cdbfce4c0b3417609b0347bc`) passed, including the batch-progress tests. |
 | Reminder duplicate delivery | `Reminderservice.js` collects candidates, calls the external send function, then writes `Reminder_sent`. A successful send followed by marker-write failure leaves the next Scheduler run eligible to send again. Two concurrent runs can also collect the same candidate before either marker is persisted. | VERIFIED | PARTIALLY MITIGATED: revalidate fresh slot identity/state/availability/marker immediately before send, use fresh owner phone, and validate state again in marker atomicUpdate. Concurrent sends and send-success/marker-failure duplicates remain possible. |
 | Availability snapshot cost | `cleanupExpiredReservations()` calls `GoogleSheets.getAllRows()` inside the ScriptLock. `getAllRows()` reads `getDataRange()`, i.e. all used columns and rows, although cleanup currently consumes only slot identity, row number, status, and expiry marker. | VERIFIED | Deferred pending a safe narrow-read design and representative synthetic benchmark. Do not move freshness validation outside the lock. |
 | Sheets partial failure | Multiple `setValues()` ranges are independent writes. A later range may fail after earlier ranges persisted; the failed range's persisted effect cannot be inferred from a thrown call. | VERIFIED | CLOSED for the progress-reporting contract; helper reports successful writes and fully completed row groups separately, excludes the failed range, and passes behavioral tests including mutate-then-throw ambiguity. |
@@ -299,9 +299,9 @@ The repository's Sheets and Calendar operations remain non-atomic. Existing B6 c
 - Phase 3 was not started.
 - Hardening Regression run `47539924324` (run #1250) completed **SUCCESS** on `9c111a47db0a4815dbbc2815d2929553b00d8bf8`.
 - Run `47540670604` failed on `6c218b78c071c5abac3f8e7fd948ace527b4d93c` because the legacy TD01-G1 test seeded a FREE slot while the strengthened marker contract correctly requires CONFIRMED + operationally available. The test fixture was corrected in `12744fedfda8e0e1ca1d86bf4e343f2b1854de06`.
-- Hardening Regression run `47540765281` (run #1259) completed **SUCCESS** on `374c3fd2a2247ff25786efdedd18044028983c1a`. Syntax checks, all targeted workflow steps, Reminder reliability **12/12 PASS**, full hardening regression, and M4F **103/103 PASS** completed successfully.
-- Additional reminder-risk tests were then added in `58ac6c7fdf73d861c75564e9c6c6d40e48581ffa`: marker changed after collection, retry after marker failure, overlapping Scheduler invocation, and retry after unknown provider outcome. They intentionally prove the remaining at-least-once duplicate windows. Those newest tests await CI.
-- Follow-up status: **PARTIALLY MITIGATED**. Batch progress reporting is validated. Pre-send reminder revalidation and state-guarded marker write are validated on `374c3fd`; the additional residual-risk tests and latest documentation still require final-head CI. Reminder exactly-once, Calendar create/ID persistence, and Availability snapshot cost remain open/deferred.
+- Hardening Regression run `47540765281` (run #1259) completed **SUCCESS** on `374c3fd2a2247ff25786efdedd18044028983c1a`; this validated the first reminder revalidation change and Reminder reliability **12/12 PASS**.
+- The next regression run `47540947474` (run #1261) completed **SUCCESS** on report HEAD `3086d45578ec9fe4cdbfce4c0b3417609b0347bc`. It included Syntax checks, every targeted workflow step, Reminder reliability **16/16 PASS**, full hardening regression, and M4F **103/103 PASS**.
+- Follow-up status: **PARTIALLY MITIGATED**. Batch progress reporting is CLOSED and validated. Stale-candidate reminder sends are mitigated and tested; duplicate delivery remains explicitly reproducible under marker-write failure, unknown provider outcomes, and overlapping Scheduler invocations. Calendar create/ID persistence and Availability snapshot cost remain open/deferred.
 
 ## 10. Git / PR state and decision
 
@@ -310,10 +310,10 @@ At the original Phase 2 implementation validation point:
 
 At this residual-debt follow-up checkpoint:
 - Branch: `refactor/operation-centric-cleanup`.
-- Follow-up HEAD at the time of this documentation update: `58ac6c7fdf73d861c75564e9c6c6d40e48581ffa`.
+- Follow-up HEAD validated by latest Hardening Regression: `3086d45578ec9fe4cdbfce4c0b3417609b0347bc`.
 - Base branch: `main`; Base SHA: `60823504cca78412169b411084c01d7c7448425d`.
 - PR #105: open, draft, unmerged.
-- Hardening Regression run `47540765281`: **PASS** on `374c3fd2a2247ff25786efdedd18044028983c1a`; the later duplicate-risk tests and report update await a new run.
+- Hardening Regression run `47540947474`: **PASS** on `3086d45578ec9fe4cdbfce4c0b3417609b0347bc`.
 - No production deployment or environment synchronization was performed.
 
 **Phase decision: COMPLETED.** All nine business operation paths and the Availability writer set were reviewed; the safe, evidence-backed improvements in this phase were implemented; the full Hardening Regression passed on the implementation HEAD. The remaining risks are explicitly listed above and do not require starting Phase 3 to resolve.
