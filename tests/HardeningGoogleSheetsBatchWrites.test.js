@@ -10,13 +10,14 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-function createHarness() {
+function createHarness(options) {
+  options = options || {};
   const rows = [
     ['slot_id', 'patient_name', 'phone', 'formula_owned', 'reserved_until'],
     ['SLOT-1', 'Old Name', '9647000000000', '=SUM(1,2)', '']
   ];
   const formats = {};
-  const calls = { setValues: [], setValue: 0, setNumberFormat: [] };
+  const calls = { setValues: [], setValue: 0, setNumberFormat: [], setValuesAttempt: 0 };
 
   function range(row, col, numRows, numCols) {
     numRows = numRows === undefined ? 1 : numRows;
@@ -46,7 +47,9 @@ function createHarness() {
         return this;
       },
       setValues: function(values) {
+        calls.setValuesAttempt++;
         calls.setValues.push({ row: row, col: col, rows: values.length, columns: values[0].length });
+        if (options.failSetValuesAt === calls.setValuesAttempt) throw new Error('injected setValues failure');
         for (let r = 0; r < values.length; r++) {
           for (let c = 0; c < values[r].length; c++) {
             rows[row + r - 1][col + c - 1] = values[r][c];
@@ -166,6 +169,23 @@ function createHarness() {
     h.api.updateColumnValuesByRowNumbers('Availability', 'missing_column', [2], 'X');
   }, /COLUMN_NOT_FOUND/);
   assert.strictEqual(h.calls.setValues.length, 0);
+})();
+
+
+(function multiRangeFailureReportsCompletedAndFailedRanges() {
+  const h = createHarness({ failSetValuesAt: 2 });
+  h.rows.push(['SLOT-2', 'Name 2', '9647000000002', '=SUM(2,3)', '']);
+  const fields = { phone: '9647999999999', reserved_until: '2026-12-05T10:00' };
+  assert.throws(function() {
+    h.api.updateRowsFieldsByRowNumbers('Availability', [2, 3], fields);
+  }, function(error) {
+    assert.strictEqual(error.code, 'BATCH_ROW_WRITE_FAILED');
+    assert.strictEqual(error.details.completedWrites, 1);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(error.details.failedRange)), {
+      startRow: 3, rowCount: 1, startColumn: 3, columnCount: 1
+    });
+    return true;
+  });
 })();
 
 console.log('GoogleSheets batch row-write tests passed.');
