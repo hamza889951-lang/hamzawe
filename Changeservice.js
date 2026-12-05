@@ -158,7 +158,7 @@ const ChangeService = {
           date: newSlot.date,
           time: newSlot.time,
           busNumber: busResult.data.busNumber,
-          clinicWorkStartDisplay: workStartResult.data
+          clinicWorkStartDisplay: clinicWorkStartDisplay
         });
       }
     );
@@ -259,6 +259,29 @@ const ChangeService = {
       Config.VOCABULARY.COMMANDS.CHANGE_APPOINTMENT,
       { phone: phone, slotId: oldSlot.slot_id },
       function() {
+        // One operation-scoped Settings snapshot supplies both patient-facing
+        // clinic start and Calendar event duration. Resolve it before reserving
+        // the replacement so a Settings failure cannot strand a new RESERVED
+        // slot or force an unnecessary B6 recovery case.
+        const settingsResult = SettingsRepository.getSettingsResult();
+        if (!settingsResult || !settingsResult.ok || !settingsResult.data) {
+          return B6LifecycleService.rejectNoEffect(
+            ctx,
+            'SETTINGS_READ_FAILED',
+            settingsResult && settingsResult.error ? settingsResult.error : null
+          );
+        }
+        const settings = settingsResult.data;
+        const parsedWorkStart = ChangeService._parseHourMinuteText(settings.work_start);
+        if (!parsedWorkStart) {
+          return B6LifecycleService.rejectNoEffect(ctx, 'INVALID_WORK_START_SETTINGS', null);
+        }
+        const clinicWorkStartDisplay = ChangeService._formatArabicClinicTime(
+          parsedWorkStart.hour,
+          parsedWorkStart.minute
+        );
+        const slotDurationMinutes = SettingsRepository.getSlotDurationInfo(settings).minutes;
+
         const reservedUntil = DateUtils.addMinutes(
           Clock.now(),
           Config.SYSTEM_POLICY.RESERVATION_TIMEOUT_MINUTES
@@ -306,11 +329,6 @@ const ChangeService = {
         if (!busResult.ok) {
           return B6LifecycleService.enterUnresolved(ctx, 'PATIENT_PRESENTATION_UNAVAILABLE', busResult.error);
         }
-        const workStartResult = ChangeService._getClinicWorkStartDisplay();
-        if (!workStartResult.ok) {
-          return B6LifecycleService.enterUnresolved(ctx, 'PATIENT_PRESENTATION_UNAVAILABLE', workStartResult.error);
-        }
-
         const confirmResult = SlotRepository.atomicUpdate(newSlot.slot_id, function(freshNew) {
           if (freshNew.phone !== phone) {
             return Result.fail(
@@ -348,7 +366,7 @@ const ChangeService = {
         const startMs = LegacySlotTimeParser.toComparableTime(newSlot.sort_key);
         const startTime = startMs !== null ? DateUtils.fromTimestamp(startMs) : null;
         const endTime = startTime
-          ? DateUtils.addMinutes(startTime, SettingsRepository.getSlotDurationMinutes())
+          ? DateUtils.addMinutes(startTime, slotDurationMinutes)
           : null;
         if (!startTime || !endTime) {
           return B6LifecycleService.enterUnresolved(
