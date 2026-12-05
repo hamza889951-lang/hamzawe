@@ -181,3 +181,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Run `47547698558` (#1307) passed syntax and all earlier targeted checks, including WhatsApp doctor interactive transport. The targeted Telegram Worker transport suite then failed T3-I4 because its isolated test VM loaded `TelegramAdapter.js` without the newly extracted shared patient intent catalog; the adapter correctly resolves that catalog lazily at parse time.
 - Updated `HardeningTelegramT3Worker.test.js` to load `Domain/PatientInteractiveIntentMap.js` before the adapter. This is a test harness dependency correction; Worker behavior and production transport contracts were unchanged.
 - Fresh CI is required on the updated HEAD.
+
+
+### P3-8 parity test fixture correction
+
+- Run `47547808546` (#1309) passed syntax and all targeted workflow steps, including Telegram T3/T4 and WhatsApp doctor transport. The full regression then marked the new parity test as `SUITE_ERROR`.
+- Root cause: the shared catalog is a top-level `const` in the VM context (correct for production), but the test attempted to read it as a sandbox object property. Exposed it explicitly from the test VM; production code was unchanged.
+- Fresh full regression is required on the updated HEAD.
