@@ -49,16 +49,17 @@ function row(id, rowNumber, status, expiry) {
   ] });
   const result = h.api.cleanupExpiredReservations(100);
   assert.strictEqual(result.ok, true);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 2, skipped: 1, writes: 3 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(result.data)), { cleaned: 2, skipped: 1, writes: 4 });
   assert.strictEqual(h.state.reads, 1);
   assert.strictEqual(h.state.locks, 1);
-  assert.strictEqual(h.state.writes.length, 3);
+  assert.strictEqual(h.state.writes.length, 4);
   assert.deepStrictEqual(Array.from(h.state.writes[0].rows), [2, 3]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[0].fields)), {
-    patient_name: '', phone: '', reserved_until: ''
+    patient_name: '', reserved_until: ''
   });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[1].fields)), { status: 'FREE' });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[2].fields)), { reserved_until_unix: '' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[1].fields)), { phone: '' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[2].fields)), { status: 'FREE' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h.state.writes[3].fields)), { reserved_until_unix: '' });
 })();
 
 (function emptyAndMissingExpiryTimestampsAreNeverTreatedAsEpochZero() {
@@ -126,14 +127,15 @@ function row(id, rowNumber, status, expiry) {
 
 
 (function failureAfterOwnershipClearNeverPublishesFreeAndCanBeRetried() {
-  const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], failWriteAt: 2 });
+  const h = harness({ rows: [row('A', 2, 'RESERVED', '10')], failWriteAt: 3 });
   const failed = h.api.cleanupExpiredReservations(100);
   assert.strictEqual(failed.ok, false);
   assert.strictEqual(failed.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
   assert.strictEqual(failed.error.details.stage, 'RELEASE_RESERVATION');
-  assert.strictEqual(failed.error.details.completedWrites, 1);
-  assert.strictEqual(h.state.writes[0].fields.phone, '');
-  assert.strictEqual(h.state.writes[1].fields.status, 'FREE');
+  assert.strictEqual(failed.error.details.completedWrites, 2);
+  assert.strictEqual(h.state.writes[0].fields.phone, undefined, 'owner phone remains intact through the first clearing stage');
+  assert.strictEqual(h.state.writes[1].fields.phone, '');
+  assert.strictEqual(h.state.writes[2].fields.status, 'FREE');
 })();
 
 console.log('Expired reservation cleanup repository tests passed.');
