@@ -81,26 +81,9 @@ const WhatsAppAdapter = {
       } else if (event.messageType === this.MESSAGE_TYPES.BUTTON ||
                  event.messageType === this.MESSAGE_TYPES.INTERACTIVE_BUTTON ||
                  event.messageType === this.MESSAGE_TYPES.INTERACTIVE_LIST) {
-        var buttonMap = {
-          HAMZAWE_CONFIRM: '1',
-          HAMZAWE_CHANGE: '2',
-          HAMZAWE_CANCEL: '3',
-          HAMZAWE_DECLINE: '2',
-          HAMZAWE_START_BOOKING: 'START_BOOKING',
-          RESCHEDULE_NEAREST: 'RESCHEDULE_NEAREST',
-          RESCHEDULE_THIS_WEEK: 'RESCHEDULE_THIS_WEEK',
-          RESCHEDULE_NEXT_WEEK: 'RESCHEDULE_NEXT_WEEK',
-          RESCHEDULE_CUSTOM_DATE: 'RESCHEDULE_CUSTOM_DATE',
-          RESCHEDULE_SELECT_DATE: 'RESCHEDULE_SELECT_DATE',
-          RESCHEDULE_NEXT_PAGE: 'RESCHEDULE_NEXT_PAGE',
-          RESCHEDULE_PREVIOUS_PAGE: 'RESCHEDULE_PREVIOUS_PAGE',
-          RESCHEDULE_CONFIRM: 'RESCHEDULE_CONFIRM',
-          RESCHEDULE_BACK: 'RESCHEDULE_BACK',
-          RESCHEDULE_CANCEL: 'RESCHEDULE_CANCEL',
-
-          // Doctor Control — transport IDs map to provider-neutral
-          // interaction intents. These intents are consumed by
-          // DoctorControlInteractionService and are not domain commands.
+        var buttonMap = Object.assign({}, PatientInteractiveIntentMap, {
+          // Doctor Control remains WhatsApp-only. These provider IDs are
+          // deliberately not part of the shared patient intent catalog.
           DOCTOR_VIEW_SCHEDULE: 'VIEW_SCHEDULE',
           DOCTOR_CHANGE_SCHEDULE: 'CHANGE_SCHEDULE',
           DOCTOR_TEMPORARY_AVAILABILITY: 'TEMPORARY_AVAILABILITY',
@@ -128,7 +111,7 @@ const WhatsAppAdapter = {
           DOCTOR_EDIT_TIMES: 'EDIT_TIMES',
           DOCTOR_EDIT_DATE: 'EDIT_DATE',
           DOCTOR_DONE_DAYS: 'DONE_DAYS'
-        };
+        });
         var incomingButtonId = String(event.buttonPayload || '');
         canonicalMessage = buttonMap[incomingButtonId];
         if (canonicalMessage === undefined) {
