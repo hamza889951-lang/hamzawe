@@ -310,10 +310,10 @@ At the original Phase 2 implementation validation point:
 
 At this residual-debt follow-up checkpoint:
 - Branch: `refactor/operation-centric-cleanup`.
-- Follow-up HEAD validated by latest Hardening Regression: `3086d45578ec9fe4cdbfce4c0b3417609b0347bc`.
+- Follow-up HEAD validated by latest Hardening Regression at this checkpoint: `6ec38eb0fe390c6f113a169719f6178111447b4e`.
 - Base branch: `main`; Base SHA: `60823504cca78412169b411084c01d7c7448425d`.
 - PR #105: open, draft, unmerged.
-- Hardening Regression run `47540947474`: **PASS** on `3086d45578ec9fe4cdbfce4c0b3417609b0347bc`.
+- Hardening Regression run `47541063365`: **PASS** on `6ec38eb0fe390c6f113a169719f6178111447b4e`.
 - No production deployment or environment synchronization was performed.
 
 **Phase decision: COMPLETED.** All nine business operation paths and the Availability writer set were reviewed; the safe, evidence-backed improvements in this phase were implemented; the full Hardening Regression passed on the implementation HEAD. The remaining risks are explicitly listed above and do not require starting Phase 3 to resolve.
