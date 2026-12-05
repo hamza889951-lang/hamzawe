@@ -76,6 +76,8 @@ function createEnv() {
       if (env.sendMode === 'throw') throw new Error('network down');
       if (env.sendMode === 'retry' && env.calls.length === 1) return response(502, { ok: false, error: 'TELEGRAM_HUB_UNREACHABLE' });
       if (env.sendMode === 'blocked') return response(403, { ok: false, error: 'bot_blocked' });
+      if (env.sendMode === 'notconfigured') return response(503, { ok: false, error: 'HUB_SEND_NOT_CONFIGURED' });
+      if (env.sendMode === 'redirect') return response(502, { ok: false, error: 'TELEGRAM_HUB_REDIRECT_REJECTED' });
       if (env.sendMode === 'badjson') return { getResponseCode: () => 200, getContentText: () => 'not-json' };
       const body = JSON.parse(options.payload);
       if (options.headers['X-Hub-Signature'] !== hmacHex(options.payload, HUB_SEND_SECRET)) {
@@ -260,6 +262,29 @@ test('T4-O3 — transient Worker failure retries the identical signed body and r
   assert.strictEqual(env.calls[0].options.payload, env.calls[1].options.payload);
   assert.strictEqual(env.calls[0].options.headers['X-Hub-Signature'], env.calls[1].options.headers['X-Hub-Signature']);
   assert.strictEqual(JSON.parse(env.calls[1].options.payload).requestId, 'rp_retry_1');
+});
+
+test('T4-O4 — explicit pre-upstream Worker rejection is distinguished from ambiguous response', function() {
+  const notConfigured = createEnv();
+  notConfigured.sendMode = 'notconfigured';
+  const noAttempt = notConfigured.sandbox.TelegramAdapter.sendMessage(CHAT, 'x', null, 'rp_config');
+  assert.strictEqual(noAttempt.ok, false);
+  assert.strictEqual(noAttempt.error.code, 'TELEGRAM_NOT_CONFIGURED');
+  assert.strictEqual(notConfigured.calls.length, 1);
+
+  const redirect = createEnv();
+  redirect.sendMode = 'redirect';
+  const rejected = redirect.sandbox.TelegramAdapter.sendMessage(CHAT, 'x', null, 'rp_redirect');
+  assert.strictEqual(rejected.ok, false);
+  assert.strictEqual(rejected.error.code, 'TELEGRAM_HUB_REJECTED');
+  assert.strictEqual(redirect.calls.length, 1);
+
+  const malformed = createEnv();
+  malformed.sendMode = 'badjson';
+  const unknown = malformed.sandbox.TelegramAdapter.sendMessage(CHAT, 'x', null, 'rp_badjson');
+  assert.strictEqual(unknown.ok, false);
+  assert.strictEqual(unknown.error.code, 'TELEGRAM_HUB_BAD_RESPONSE');
+  assert.strictEqual(malformed.calls.length, 1);
 });
 
 test('T4-S1 — obsolete Hub direct-ingress payload is not accepted by the native envelope parser', function() {
