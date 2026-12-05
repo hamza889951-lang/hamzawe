@@ -86,11 +86,26 @@ patientKeys.forEach(function(key) {
   assert.strictEqual(tg.message, map[key], 'Telegram canonical mapping mismatch for ' + key);
 });
 
+// Every outbound WhatsApp doctor transport ID decodes to its canonical
+// provider-neutral intent without maintaining a second hand-written map.
+Object.keys(sandbox.wa.DOCTOR_INTERACTIVE_INTENT_TO_META_ID).forEach(function(intent) {
+  const transportId = sandbox.wa.DOCTOR_INTERACTIVE_INTENT_TO_META_ID[intent];
+  const parsed = parseWhatsApp(transportId);
+  assert.ok(parsed, 'WhatsApp rejected doctor transport ID ' + transportId);
+  assert.strictEqual(parsed.message, intent, 'doctor reverse mapping mismatch for ' + transportId);
+});
+
 const doctorWa = parseWhatsApp('DOCTOR_CONFIRM');
 const doctorTg = parseTelegram('DOCTOR_CONFIRM');
 assert.ok(doctorWa, 'WhatsApp doctor control remains supported');
 assert.strictEqual(doctorWa.message, 'CONFIRM');
 assert.strictEqual(doctorTg, null, 'Telegram doctor controls remain rejected');
+assert.strictEqual(parseWhatsApp('DOCTOR_DONE_DAYS').message, 'DONE_DAYS',
+  'historical guided-days payload remains accepted on WhatsApp');
+['constructor', '__proto__', 'toString', 'hasOwnProperty', 'unknown-id'].forEach(function(id) {
+  assert.strictEqual(parseWhatsApp(id), null, 'WhatsApp must reject inherited/unknown payload ' + id);
+  assert.strictEqual(parseTelegram(id), null, 'Telegram must reject inherited/unknown payload ' + id);
+});
 
 assert.strictEqual(sandbox.tg._patientButtonMap(), map, 'Telegram consumes the shared immutable catalog');
 
