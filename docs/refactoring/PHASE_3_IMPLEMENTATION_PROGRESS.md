@@ -94,8 +94,8 @@ The last completed CI run available is `47545057953` (#1266), SUCCESS on `6b2f7c
 - P3-4: intentionally deferred because the second BookingService lookup is a freshness guard.
 - P3-5: implemented; verified by run #1266 and later regressions.
 - P3-6: implemented; verified by run #1292.
-- P3-7: implemented; fresh-snapshot reuse and operation-count assertions added; current full CI pending.
-- P3-8: shared patient intent catalog already existed. This follow-up derives WhatsApp doctor decoding from the outbound map and rejects inherited object keys; current full CI pending.
+- P3-7: implemented; fresh-snapshot reuse and operation-count assertions added; verified in run #1323.
+- P3-8: shared patient intent catalog already existed. This follow-up derives WhatsApp doctor decoding from the outbound map and rejects inherited object keys; verified in run #1323.
 - Phase 3 remains IN PROGRESS until current-head CI and package review are complete.
 
 ## Operational limits honored
@@ -240,3 +240,20 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - Inspection found the test VM exposure string used a literal backslash+n instead of a newline before `this.PatientInteractiveIntentMap = PatientInteractiveIntentMap;`, making the appended JavaScript invalid. Corrected the fixture to use an actual newline escape.
 - This is test-only. Adapter behavior and the WhatsApp-only doctor / Telegram patient-only boundary are unchanged.
 - Fresh full regression is required on the new HEAD.
+
+
+## P3-7 / P3-8 — Final CI verification
+
+**Status:** VERIFIED ON CURRENT PR HEAD `cd51b42d700b8a20227885505f22b5e9d46d17ac`
+
+- Hardening Regression run `47548357776` (#1323): **SUCCESS**.
+- All targeted workflow steps: PASS.
+- Full `tests/Hardening*.test.js` regression: PASS.
+- Patient reschedule repository operation test: 9/9 PASS, including the one-schema-read / one-fresh-point-read / one-write / existing-read-back contract.
+- Patient interactive intent parity: 15/15 shared patient IDs PASS across WhatsApp and Telegram.
+- WhatsApp-only doctor control reverse-map and legacy compatibility tests: PASS.
+- Dynamic reschedule date/slot callbacks: PASS.
+- Doctor report interaction contract: PASS.
+- Conversation persistence: 6/6; doctor session: 7/7; Telegram proactive fallback policy: 6/6.
+- M4F-56 recovery cleanup regression: PASS.
+- Earlier failed CI attempts were corrected at their root causes; they are retained above as audit history, not represented as current failures.
