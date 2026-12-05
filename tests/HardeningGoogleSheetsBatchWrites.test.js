@@ -49,12 +49,16 @@ function createHarness(options) {
       setValues: function(values) {
         calls.setValuesAttempt++;
         calls.setValues.push({ row: row, col: col, rows: values.length, columns: values[0].length });
-        if (options.failSetValuesAt === calls.setValuesAttempt) throw new Error('injected setValues failure');
+        const shouldFail = options.failSetValuesAt === calls.setValuesAttempt;
+        if (shouldFail && !options.mutateFailedRangeBeforeThrow) {
+          throw new Error('injected setValues failure');
+        }
         for (let r = 0; r < values.length; r++) {
           for (let c = 0; c < values[r].length; c++) {
             rows[row + r - 1][col + c - 1] = values[r][c];
           }
         }
+        if (shouldFail) throw new Error('injected post-mutation setValues failure');
         return this;
       },
       createTextFinder: function(value) {
@@ -272,4 +276,34 @@ function createHarness(options) {
   assert.strictEqual(h.rows[1][4], '', 'the failed field range remains unchanged in this mock');
 })();
 
-console.log('GoogleSheets batch row-write tests passed.');
+
+(function failedRangeMayHavePersistedButIsNeverReportedAsCompleted() {
+  const h = createHarness({ failSetValuesAt: 3, mutateFailedRangeBeforeThrow: true });
+  h.rows.push(
+    ['SLOT-2', 'Old 2', '9647000000002', '=SUM(2,3)', ''],
+    ['SLOT-3', 'Old 3', '9647000000003', '=SUM(3,4)', ''],
+    ['SLOT-4', 'Old 4', '9647000000004', '=SUM(4,5)', ''],
+    ['SLOT-5', 'Old 5', '9647000000005', '=SUM(5,6)', ''],
+    ['SLOT-6', 'Old 6', '9647000000006', '=SUM(6,7)', '']
+  );
+
+  assert.throws(function() {
+    h.api.updateRowsFieldsByRowNumbers('Availability', [2, 4, 6], {
+      patient_name: 'Updated',
+      phone: '9647999999999'
+    });
+  }, function(error) {
+    assert.strictEqual(error.details.completedWrites, 2);
+    assert.strictEqual(error.details.completedRows, 2,
+      'the throwing range is excluded even if the mock persisted its values');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(error.details.failedRange)), {
+      startRow: 6, rowCount: 1, startColumn: 2, columnCount: 2
+    });
+    return true;
+  });
+
+  assert.strictEqual(h.rows[5][1], 'Updated',
+    'the failed range can have changed despite throwing');
+  assert.strictEqual(h.rows[5][2], '9647999999999');
+})();
+\nconsole.log('GoogleSheets batch row-write tests passed.');
