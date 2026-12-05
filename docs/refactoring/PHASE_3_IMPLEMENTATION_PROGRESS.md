@@ -56,6 +56,12 @@ Google Sheets is not transactional. If `updateRowByColumn()` writes one disconti
 
 The last completed CI run available is `47545057953` (#1266), SUCCESS on `6b2f7ca109e992b24afa54d22ac074ee26969432`. It predates P3-1. No CI run has yet been observed for the current P3-1 HEAD; do not treat local/source-level test additions as CI evidence.
 
+### CI iteration / fixture correction
+
+- First P3-1 validation run `47545716707` (#1273) failed in the full regression at `HardeningB1.test.js`: two ChangeService test doubles still returned `undefined` from `moveToWaitingConfirmation`, while production now correctly requires the frozen Result contract.
+- Production behavior was not the cause of those two failures. Updated both test doubles to return `Result.ok(...)`.
+- The next run must validate the corrected fixtures and all P3-1 changes on its exact HEAD.
+
 ## Remaining packages
 
 P3-2 through P3-8 have not been implemented. Phase 3 is not complete.
