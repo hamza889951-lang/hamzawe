@@ -49,7 +49,20 @@ function createEnv(options) {
         return { ok: false, data: null, error: { code: code, message: message, details: details || null } };
       }
     },
-    Config: { VOCABULARY: { SHEETS: { CONVERSATIONS: 'Conversations' } } },
+    Config: {
+      VOCABULARY: {
+        SHEETS: { CONVERSATIONS: 'Conversations' },
+        CONVERSATION_STATE: {
+          MENU_MAIN: 'MENU_MAIN',
+          WAITING_NAME: 'WAITING_NAME',
+          WAITING_CONFIRMATION: 'WAITING_CONFIRMATION',
+          BOOKED: 'BOOKED',
+          DOCTOR_MENU: 'DOCTOR_MENU',
+          DOCTOR_AWAITING_INPUT: 'DOCTOR_AWAITING_INPUT',
+          DOCTOR_AWAITING_CONFIRMATION: 'DOCTOR_AWAITING_CONFIRMATION'
+        }
+      }
+    },
     Clock: { now: function() { return new Date('2026-12-05T12:00:00Z'); } },
     IdGenerator: { generateConversationId: function() { return 'CONV-NEW'; } },
     Lock: {
