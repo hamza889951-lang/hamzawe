@@ -98,6 +98,7 @@ const WhatsAppAdapter = {
       } else if (event.messageType === this.MESSAGE_TYPES.BUTTON ||
                  event.messageType === this.MESSAGE_TYPES.INTERACTIVE_BUTTON ||
                  event.messageType === this.MESSAGE_TYPES.INTERACTIVE_LIST) {
+        canonicalMessage = undefined;
         var incomingButtonId = String(event.buttonPayload || '');
         // Doctor Control IDs are decoded only by WhatsApp; the shared
         // immutable catalog below contains patient intents only.
