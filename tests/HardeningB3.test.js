@@ -485,7 +485,7 @@ test('G3 — public workflow: fresh snapshot and batch mutation share one exclus
   assert.strictEqual(cleanupResult.ok, true);
   assert.strictEqual(observedInsideLock, true);
   assert.strictEqual(batchWriteCalls.length, 1);
-  assert.deepStrictEqual(batchWriteCalls[0].rowNumbers, [2, 3]);
+  assert.strictEqual(JSON.stringify(batchWriteCalls[0].rowNumbers), '[2,3]');
   assert.strictEqual(availabilityRows[0].status, sandbox.Config.VOCABULARY.STATUS.FREE);
   assert.strictEqual(availabilityRows[1].status, sandbox.Config.VOCABULARY.STATUS.FREE);
 });
