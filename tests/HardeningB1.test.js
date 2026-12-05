@@ -387,6 +387,7 @@ test('F — ChangeService retries candidate reservation and preserves new-first 
   sandbox.ConversationRepository = {
     moveToWaitingConfirmation: function(phone, patientName, slotId) {
       movedToSlotId = slotId;
+      return sandbox.Result.ok({ phone: phone, state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION });
     }
   };
   sandbox.SlotRepository.findByPhoneAndStatus = function() { return oldSlot; };
@@ -448,7 +449,9 @@ test('H — public ChangeService reserves new once before releasing old', functi
     fromSlot: function() { return sandbox.Result.ok({ busNumber: 2 }); }
   };
   sandbox.ConversationRepository = {
-    moveToWaitingConfirmation: function() {}
+    moveToWaitingConfirmation: function() {
+      return sandbox.Result.ok({ state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION });
+    }
   };
   sandbox.SlotRepository.findByPhoneAndStatus = function() { return oldSlot; };
   sandbox.SlotRepository.queryResult = function(predicate) {
