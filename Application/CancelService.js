@@ -171,7 +171,14 @@ const CancelService = {
 
     if (!commandResult.ok) return CancelService._b6FailureReply();
 
-    ConversationRepository.resetToMenuMain(phone);
+    const resetResult = ConversationRepository.resetToMenuMain(phone);
+    if (!resetResult || !resetResult.ok) {
+      return Result.fail(
+        'CANCELLED_APPOINTMENT_CONVERSATION_RESET_FAILED',
+        'Appointment cancellation completed but conversation reset was not persisted',
+        { cause: resetResult && resetResult.error ? resetResult.error : null }
+      );
+    }
     return Result.ok({
       reply: 'تم إلغاء حجزك بنجاح. يمكنك حجز موعد جديد بإرسال أي رسالة.',
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
