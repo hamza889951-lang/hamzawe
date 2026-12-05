@@ -282,3 +282,10 @@ The duplicate lookup is real, but the Router lookup is used to select special co
 - The explicit Phase 3 focused-test group also passed: Conversation persistence 6/6; doctor session 7/7; Telegram fallback 6/6; patient intent parity 15 shared IDs; patient reschedule repository 9/9.
 - WhatsApp doctor report interaction symmetry, WhatsApp interactive transport, Telegram T3/T4, dynamic reschedule callbacks, and M4F-56 recovery proof: PASS.
 - Current PR remains OPEN / DRAFT / NOT MERGED. No merge, Apps Script/clasp operation, live Sheets/Calendar access, Cloudflare deployment, or production configuration change was performed.
+
+
+### P3-8 parity VM loader simplification
+
+- Run `47548568393` (#1329) passed syntax and all prior targeted transport suites, then the explicit parity suite failed to parse due a malformed newline-escaped source concatenation in its VM loader.
+- Replaced the concatenated loader with direct VM evaluation and explicit retrieval of the global map/adapters. This removes string-escaping ambiguity from the test harness.
+- Fresh CI is required on the updated HEAD.
