@@ -67,6 +67,26 @@ The last completed CI run available is `47545057953` (#1266), SUCCESS on `6b2f7c
 
 - Second P3-1 regression run `47545806281` (#1275) passed all targeted workflow steps and reached the full suite, but exposed a second set of legacy test doubles: ChangeService stubs in B1 and the B6 CancelService fixture still returned `undefined` for transition/reset operations. Updated these fixtures to return the production `Result` shape. No booking/B6 production semantics were changed. Fresh CI is required on the resulting HEAD.
 
+## Package P3-2 — Doctor UX coherent session read
+
+**Status:** IMPLEMENTED — TARGETED TESTS ADDED — CI PENDING
+
+- `getDoctorControlUxSession()` now validates the union of base doctor-session and UX columns in one schema read.
+- It builds the base draft and UX projection from the same Conversations row snapshot.
+- The repository-internal snapshot retains the row only for a same-critical-section mutation; the public DTO does not expose storage details.
+- Expected structural count: one explicit schema read + one conversation point-read for retrieval (the point-read adapter performs its own key-column/header lookup as part of its normal implementation).
+
+## Package P3-3 — Doctor UX mutation serialization
+
+**Status:** IMPLEMENTED WITH DOCUMENTED GLOBAL-LOCK LIMITATION — TARGETED TESTS ADDED — CI PENDING
+
+- `updateDoctorControlUxSession()` now owns the full fresh read → patch merge → write → read-back verification sequence.
+- `setDoctorControlUxSession()` and `setDoctorControlSession()` share the same serialization boundary, so no doctor-session writer bypasses it.
+- Doctor UX reads use the same lock boundary to avoid observing a multi-range write in progress.
+- New `tests/HardeningConversationDoctorSession.test.js` covers one-snapshot reads, schema failure, fresh patch merge, deterministic contention/retry without lost fields, lock timeout, write/read-back failures, and shared writer lock identity.
+- Important infrastructure fact: `Infrastructure/Lock.js` uses the global Apps Script `ScriptLock`; its key is diagnostic only, not a true per-phone lock. The implementation therefore uses stronger script-wide serialization, held only around Sheets read/write/verify and never network I/O. This creates brief contention with unrelated operations that use ScriptLock. A real keyed lock is deferred; no unsafe PropertiesService lock emulation was added.
+- The frozen contract now records this constraint explicitly. Do not describe P3-3 as per-phone locking.
+
 ## Remaining packages
 
 P3-2 through P3-8 have not been implemented. Phase 3 is not complete.
