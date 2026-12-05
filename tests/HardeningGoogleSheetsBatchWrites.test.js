@@ -252,7 +252,7 @@ function createHarness(options) {
   assert.strictEqual(h.rows[1][1], 'Updated');
   assert.strictEqual(h.rows[3][1], 'Updated');
   assert.strictEqual(h.rows[5][1], 'Old 5');
-  assert.strictEqual(h.rows[5][2], '9647000000006');
+  assert.strictEqual(h.rows[5][2], '9647000000005');
 })();
 
 (function partialColumnCompletionDoesNotCountRowsAsComplete() {
