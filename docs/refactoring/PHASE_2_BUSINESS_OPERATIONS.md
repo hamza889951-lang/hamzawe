@@ -265,8 +265,9 @@ Commits:
 - `b73db80831e6566db2e58c247bd94b99a6ee9fa6` — align the existing successful-result assertion.
 - `9d010bf35d4bdad9470d141c13ba297cec698157` — simulate a failed range that mutates rows before throwing.
 - `ba1786c0f3fc99ed47474f6969e7fcd59114d99a` — correct a literal newline syntax defect in the expanded test.
+- `312abb84e6fb26c60200922352c48e2d1ecdb8e5` — correct a physical-row fixture expectation exposed by the next regression.
 
-Intermediate CI run `47539605605` failed in the full regression because an existing success-shape assertion still expected only `updated` and `writes`; syntax and all targeted workflow steps passed. The assertion was corrected in the subsequent commit. Run `47539750575` then failed in the full regression because the newly added test had a literal `\\n` token before the final console.log; all syntax checks and targeted workflow steps passed. This syntax defect was corrected in `ba1786c0f3fc99ed47474f6969e7fcd59114d99a`. Hardening Regression run `47539803357` was queued for that corrected HEAD; no successful completion has yet been verified. This is an explicit validation blocker, not a pass.
+Intermediate CI run `47539605605` failed in the full regression because an existing success-shape assertion still expected only `updated` and `writes`; syntax and all targeted workflow steps passed. The assertion was corrected in the subsequent commit. Run `47539750575` then failed in the full regression because the newly added test had a literal `\\n` token before the final console.log; all syntax checks and targeted workflow steps passed. This syntax defect was corrected in `ba1786c0f3fc99ed47474f6969e7fcd59114d99a`. Run `47539803357` failed because the fixture asserted the wrong phone value for physical row 6 (the test's initial row plus appended fixture rows made that row SLOT-5, not SLOT-6). The fixture assertion was corrected in `312abb84e6fb26c60200922352c48e2d1ecdb8e5`. A successful full regression on the corrected HEAD is not yet verified. This is an explicit validation blocker, not a pass.
 
 ### 9.4 Reminder delivery guarantee
 
@@ -295,7 +296,7 @@ At the original Phase 2 implementation validation point:
 
 At this residual-debt follow-up checkpoint:
 - Branch: `refactor/operation-centric-cleanup`.
-- Follow-up HEAD: `ba1786c0f3fc99ed47474f6969e7fcd59114d99a`.
+- Follow-up HEAD at the time of this documentation update: `312abb84e6fb26c60200922352c48e2d1ecdb8e5`.
 - Base branch: `main`; Base SHA: `60823504cca78412169b411084c01d7c7448425d`.
 - PR #105: open, draft, unmerged.
 - Hardening Regression run `47539803357`: queued / pending at the time of this report update; no pass is claimed.
