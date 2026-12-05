@@ -193,7 +193,8 @@ test('A — normal path: expired RESERVED slot is cleaned to FREE with cleared p
   assert.strictEqual(updated.patient_name, '');
   assert.strictEqual(updated.reserved_until, '');
   assert.strictEqual(updated.reserved_until_unix, '');
-  assert.strictEqual(updateRowCalls.length, 1);
+  assert.strictEqual(updateRowCalls.length, 0, 'legacy entry point must not use direct single-row write');
+  assert.strictEqual(batchWriteCalls.length, 4, 'legacy entry point delegates to the staged cleanup operation');
 });
 
 // ═══════════════════════════════════════
@@ -301,7 +302,7 @@ test('D2 — lock timeout: lock failure propagates as LOCK_TIMEOUT Result.fail',
   assert.strictEqual(updateRowCalls.length, 0);
 });
 
-test('D3 — persistence failure: updateRowByColumn returning false propagates UPDATE_FAILED', function() {
+test('D3 — persistence failure: staged batch write failure is surfaced, function() {
   resetStorage();
   var expiredSlot = createSlot('SLOT-WRITE-FAIL', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 1000, '9647006666666', 'Test');
   availabilityRows.push(expiredSlot);
@@ -310,7 +311,10 @@ test('D3 — persistence failure: updateRowByColumn returning false propagates U
   var result = sandbox.SlotRepository.cleanupExpiredReservation('SLOT-WRITE-FAIL', NOW_MS);
 
   assert.strictEqual(result.ok, false);
-  assert.strictEqual(result.error.code, 'UPDATE_FAILED');
+  assert.strictEqual(result.error.code, 'RESERVATION_CLEANUP_PARTIAL_WRITE');
+  assert.strictEqual(result.error.details.stage, 'CLEAR_NON_OWNER_FIELDS');
+  assert.strictEqual(result.error.details.retryable, true);
+  assert.strictEqual(batchWriteCalls.length, 1);
 });
 
 // ═══════════════════════════════════════
