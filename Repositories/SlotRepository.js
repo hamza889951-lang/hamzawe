@@ -213,6 +213,7 @@ const SlotRepository = {
       }
       var seenIds = {};
       var rowNumbers = [];
+      var staleExpiryMarkerRowNumbers = [];
       var skipped = 0;
       for (var i = 0; i < rows.length; i++) {
         var row = rows[i];
@@ -227,8 +228,19 @@ const SlotRepository = {
             'Duplicate slot_id prevents safe reservation cleanup', { slotId: id });
         }
         seenIds[id] = true;
-        if (row.status !== Config.VOCABULARY.STATUS.RESERVED) continue;
         var rawUntil = row.reserved_until_unix;
+        // A prior run may have released the slot but failed while clearing
+        // reserved_until_unix. FREE rows with a remaining marker are safe,
+        // independent reconciliation candidates; retry this metadata cleanup
+        // without re-entering the reservation lifecycle.
+        if (row.status === Config.VOCABULARY.STATUS.FREE) {
+          if (rawUntil !== '' && rawUntil !== null && rawUntil !== undefined &&
+              !(typeof rawUntil === 'string' && rawUntil.trim() === '')) {
+            staleExpiryMarkerRowNumbers.push(row._rowNumber);
+          }
+          continue;
+        }
+        if (row.status !== Config.VOCABULARY.STATUS.RESERVED) continue;
         // Empty/missing timestamps are not epoch zero. Fail closed by
         // leaving the reservation untouched and reporting it as skipped.
         if (rawUntil === '' || rawUntil === null || rawUntil === undefined ||
@@ -246,18 +258,21 @@ const SlotRepository = {
         }
         rowNumbers.push(row._rowNumber);
       }
-      if (!rowNumbers.length) return Result.ok({ cleaned: 0, skipped: skipped, writes: 0 });
+      if (!rowNumbers.length && !staleExpiryMarkerRowNumbers.length) {
+        return Result.ok({ cleaned: 0, skipped: skipped, writes: 0, staleExpiryMarkersCleared: 0 });
+      }
       // Sheets does not provide a transaction across multiple setValues calls.
       // Keep the expiry marker and RESERVED state until patient ownership fields
-      // are cleared; publish FREE only after that succeeds. Clear the expiry
-      // marker last, so a failed final write leaves a harmless stale marker on
-      // an already-FREE row rather than an apparently-live expired reservation.
+      // are cleared; publish FREE only after that succeeds. The final marker
+      // stage also includes FREE rows left with stale metadata by an earlier
+      // partial failure, making the last stage safely retryable on a later run.
       var completedWrites = 0;
       var completedRows = 0;
-      function writeStage(fields, stage) {
+      function writeStage(targetRows, fields, stage) {
+        if (!targetRows.length) return null;
         try {
           var result = GoogleSheets.updateRowsFieldsByRowNumbers(
-            Config.VOCABULARY.SHEETS.AVAILABILITY, rowNumbers, fields
+            Config.VOCABULARY.SHEETS.AVAILABILITY, targetRows, fields
           );
           completedWrites += result.writes || 0;
           completedRows = Math.max(completedRows, result.updated || 0);
@@ -268,7 +283,7 @@ const SlotRepository = {
             {
               stage: stage,
               message: error.message,
-              candidateCount: rowNumbers.length,
+              candidateCount: targetRows.length,
               completedRows: completedRows,
               completedWrites: completedWrites + (error.details && error.details.completedWrites || 0),
               failedRange: error.details && error.details.failedRange || null,
@@ -277,7 +292,7 @@ const SlotRepository = {
         }
       }
 
-      var failure = writeStage({
+      var failure = writeStage(rowNumbers, {
         patient_name: '',
         reserved_until: ''
       }, 'CLEAR_NON_OWNER_FIELDS');
@@ -285,23 +300,25 @@ const SlotRepository = {
 
       // Keep phone as the last ownership lookup key until all other patient
       // fields have cleared. It is written alone before the state transition.
-      failure = writeStage({ phone: '' }, 'CLEAR_OWNER_PHONE');
+      failure = writeStage(rowNumbers, { phone: '' }, 'CLEAR_OWNER_PHONE');
       if (failure) return failure;
 
-      failure = writeStage({
+      failure = writeStage(rowNumbers, {
         status: Config.VOCABULARY.STATUS.FREE
       }, 'RELEASE_RESERVATION');
       if (failure) return failure;
 
-      failure = writeStage({
-        reserved_until_unix: ''
-      }, 'CLEAR_EXPIRY_MARKER');
+      // Include rows left FREE with stale markers by a previous run. If this
+      // write fails, the next invocation rediscovers them independently.
+      var markerRows = rowNumbers.concat(staleExpiryMarkerRowNumbers).sort(function(a, b) { return a - b; });
+      failure = writeStage(markerRows, { reserved_until_unix: '' }, 'CLEAR_EXPIRY_MARKER');
       if (failure) return failure;
 
       return Result.ok({
         cleaned: rowNumbers.length,
         skipped: skipped,
-        writes: completedWrites
+        writes: completedWrites,
+        staleExpiryMarkersCleared: staleExpiryMarkerRowNumbers.length
       });
     });
   },
