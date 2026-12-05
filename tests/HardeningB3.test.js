@@ -302,7 +302,7 @@ test('D2 — lock timeout: lock failure propagates as LOCK_TIMEOUT Result.fail',
   assert.strictEqual(updateRowCalls.length, 0);
 });
 
-test('D3 — persistence failure: staged batch write failure is surfaced, function() {
+test('D3 — persistence failure: staged batch write failure is surfaced', function() {
   resetStorage();
   var expiredSlot = createSlot('SLOT-WRITE-FAIL', sandbox.Config.VOCABULARY.STATUS.RESERVED, NOW_MS - 1000, '9647006666666', 'Test');
   availabilityRows.push(expiredSlot);
