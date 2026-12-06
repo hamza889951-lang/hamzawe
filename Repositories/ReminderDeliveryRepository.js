@@ -192,6 +192,47 @@ const ReminderDeliveryRepository = {
         return Result.ok({ claimed: false, reason: state || 'EXISTING_STATE', state: state, identity: identity });
       }
 
+      // A reminder already inside the lead window at the recorded cutover
+      // has unknowable pre-ledger history. Suppress it even if the operator
+      // omitted a per-slot LEGACY_UNKNOWN seed row during preparation.
+      var cutoverAtMs = Number(ledger.data.meta.cutover_at_ms);
+      var wasEligibleAtCutover = identity.scheduledForMs > cutoverAtMs &&
+        identity.scheduledForMs <= cutoverAtMs +
+          Config.SYSTEM_POLICY.REMINDER_LEAD_MINUTES * 60000;
+      if (wasEligibleAtCutover) {
+        var legacyUnknownRow = {
+          reminder_key: identity.reminderKey,
+          record_type: 'DELIVERY',
+          slot_id: identity.slotId,
+          calendar_event_id: identity.calendarEventId,
+          reminder_kind: identity.reminderKind,
+          scheduled_for_ms: identity.scheduledForMs,
+          state: 'LEGACY_UNKNOWN',
+          attempt_count: 0,
+          claimed_at_ms: '',
+          updated_at_ms: nowMs,
+          provider: '',
+          provider_message_id: '',
+          error_code: 'LEGACY_CUTOVER_WINDOW',
+          retryable: false,
+          schema_version: '',
+          cutover_at_ms: ''
+        };
+        try {
+          GoogleSheets.appendRow(ReminderDeliveryRepository.SHEET_NAME, legacyUnknownRow);
+        } catch (legacyWriteError) {
+          return Result.fail('REMINDER_LEGACY_GUARD_WRITE_FAILED',
+            'Unable to persist legacy reminder suppression record',
+            { message: legacyWriteError.message || String(legacyWriteError) });
+        }
+        return Result.ok({
+          claimed: false,
+          reason: 'LEGACY_CUTOVER_WINDOW',
+          state: 'LEGACY_UNKNOWN',
+          identity: identity
+        });
+      }
+
       var row = {
         reminder_key: identity.reminderKey,
         record_type: 'DELIVERY',
