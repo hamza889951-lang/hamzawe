@@ -1,6 +1,6 @@
 # TD-01 — Reminder Delivery Reliability Implementation Report
 
-**Status:** IMPLEMENTED IN CODE / CI VERIFIED / TD-01 NOT CLOSED — TELEGRAM RETRY BLOCKER + PRODUCTION CUTOVER BLOCKED  
+**Status:** IMPLEMENTED IN CODE / CI VERIFIED / TD-01 NOT CLOSED — PRODUCTION CUTOVER + LIVE CONCURRENCY VALIDATION BLOCKED  
 **Work branch:** `fix/td-01-reminder-delivery-reliability`  
 **Target branch:** `refactor/operation-centric-cleanup` (dependent on PR #105; PR #105 remains OPEN / DRAFT / NOT MERGED)
 
@@ -8,7 +8,7 @@
 
 The implementation was performed on top of the refactoring branch rather than directly on `main`, because PR #105 is still open and its 220-commit refactor has not been merged. The implementation/test/config/workflow/contract change set is seven files; this report is the eighth PR file.
 
-No changes were made to Scheduler orchestration, BookingService, Router, Booking Lifecycle, WhatsApp routing, Telegram Hub/Worker, Meta Webhooks, secrets, live Sheets/Calendar, or deployment configuration.
+No changes were made to Scheduler orchestration, BookingService, Router, Booking Lifecycle, WhatsApp routing, Telegram Hub/Worker, Telebot Creator, Meta Webhooks, secrets, live Sheets/Calendar, or deployment configuration. The authorized scope amendment changed only the Apps Script Telegram adapter retry policy for reminder sends and the corresponding MessagingPolicyService call policy.
 
 ## 2. Implemented behavior
 
@@ -56,29 +56,28 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 
 ## 3. Tests and CI evidence
 
-Latest code-bearing SHA:
-`073e3456ce6a434775a5f1911382d71d504480f2` (runtime repository guard); latest test update `1acf97a95620b449b88f660c4e86697660e805dc`; latest code/test CI-verified HEAD `ae2c9e52fa519197565c6296292d8a2e3266d303`. Subsequent commits `14570b95049575b04ee61551e8412530b155d8e5` and `b8b7c3e3e019cbeb847299867fed5e9899884152` are documentation-only.
-
-Subsequent commits only aligned documentation and PR metadata; they did not alter runtime code.
+Code/test HEAD after the Telegram retry-suppression change: `c7ff8f4f8985d729147a910c077e679fa537ccf5`. The subsequent commit `7de95262b91cf676dfc9f6eb5da93fa8a42fc2f0` only corrected the adapter API comment; it did not alter runtime behavior or tests.
 
 GitHub Actions:
-- Workflow: Hardening Regression
-- Push run: `47682568448` (#1430) — SUCCESS on HEAD `ae2c9e52fa519197565c6296292d8a2e3266d303`.
-- Pull-request event run: `47682574401` (#1431) — SUCCESS on the same HEAD.
+- Push run #1451 (`47683463684`) — SUCCESS on `c7ff8f4f8985d729147a910c077e679fa537ccf5`.
+- Pull-request run #1452 (`47683470836`) — SUCCESS on the same SHA.
+- Both runs completed syntax checks, targeted reminder tests, the full hardening regression, and Cloudflare Worker unit tests.
 
 Targeted tests:
 - `tests/ReminderDeliveryRepository.test.js`: 15/15 PASS.
 - `tests/ReminderServiceReliability.test.js`: 27/27 PASS.
-- Syntax checks: PASS.
-- Full `tests/Hardening*.test.js` regression: PASS.
-- Existing WhatsApp/Telegram, Router, booking, and Cloudflare Worker regression steps in the workflow: PASS.
+- `tests/HardeningTelegramT4.test.js`: 16/16 PASS, including T4-O6 and T4-O7.
+- T4-O6 verifies that transport exceptions and ambiguous 5xx outcomes produce exactly one Apps Script Worker/Hub POST for opted-in reminder sends, retaining `TELEGRAM_HUB_UNREACHABLE`.
+- T4-O7 verifies that `REMINDER` passes `retryAmbiguous:false`, while `DISRUPTION_PROPOSAL` retains the default behavior.
+- Syntax checks, full `tests/Hardening*.test.js` regression, and Cloudflare Worker unit tests: PASS.
 
 The tests include claim suppression, duplicate keys, missing schema/META, legacy cutover-window suppression, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and a nested second invocation that observes the first durable claim.
 
 ## 4. Independent implementation review
 
 Reviewed the final change set against the target refactor branch:
-- Exactly seven files changed.
+- Eleven files changed after the authorized amendment.
+- Changes remain confined to the original TD-01 files plus `Infrastructure/TelegramAdapter.js`, `Application/MessagingPolicyService.js`, and focused Telegram T4 tests.
 - No Scheduler/Booking/Router/Lifecycle or external integration files changed.
 - No live configuration, secrets, or deployment files changed.
 - No second booking or reminder engine was introduced.
@@ -89,13 +88,11 @@ The claim is persisted before the provider call; terminal state is committed aft
 
 ## 5. Remaining risks and blockers
 
-**BLOCKER — Telegram adapter retries an ambiguous send internally**
-- The unchanged `Infrastructure/TelegramAdapter.js` can issue a second Worker/Hub POST after a transport exception or 5xx, using the same `requestId`.
-- Its code comments explicitly acknowledge that Telebot Creator's request ring is bounded and that a send accepted but not persisted by TBC can be repeated.
-- The Reminder ledger suppresses later Scheduler retries, but cannot suppress this second POST inside the same adapter call.
-- This violates the strongest no-duplicate objective for Telegram unless the adapter is changed to stop after an ambiguous attempt or TBC documents durable idempotency covering the case.
-- `TelegramAdapter.js` was outside the frozen file allowlist and was not modified. Contract amendment / scope authorization is required before changing it.
-- Until resolved, do not claim at-most-once provider request semantics for Telegram.
+**RESOLVED AT THE APPS SCRIPT ADAPTER BOUNDARY — Telegram ambiguous internal retry for reminders**
+- `TelegramAdapter.sendMessage` now accepts an optional `sendPolicy` argument. When `retryAmbiguous:false` is supplied, a transport exception or ambiguous 5xx returns immediately; no second Worker/Hub POST is issued.
+- `MessagingPolicyService` supplies this option only for `REMINDER` and `REMINDER_NO_BUS`. Other proactive kinds preserve the existing default retry behavior.
+- Explicit pre-upstream configuration/redirect rejections retain their existing classifications. Ambiguous results remain UNKNOWN and continue to suppress WhatsApp fallback.
+- T4-O6 and T4-O7 pass. This removes the known duplicate path within one reminder adapter call; it does not prove durable deduplication inside Hub/TBC or end-to-end at-most-once delivery.
 
 **BLOCKER — production cutover not authorized or performed**
 - The `ReminderDeliveries` sheet and META row do not yet exist in the live spreadsheet.
@@ -119,6 +116,6 @@ The claim is persisted before the provider call; terminal state is committed aft
 
 ## 6. Closure decision
 
-TD-01 implementation and CI regression are complete, but TD-01 is **not CLOSED**. Closure is blocked by the Telegram adapter's internal retry after ambiguous outcomes, and separately by the unperformed legacy cutover plus live Apps Script/Sheets validation. The cutover-window guard added to the repository suppresses legacy appointments already eligible at cutover even if their individual LEGACY_UNKNOWN seed row is absent; it does not replace seeding historical Reminder_sent=TRUE records as SENT. No Apps Script deployment, clasp push, Cloudflare deployment, production migration, or live data write has occurred.
+TD-01 implementation and CI regression are complete, but TD-01 is **not CLOSED**. The Telegram adapter's known internal second-POST path for reminder sends has been removed and regression-tested. Closure remains blocked by the mandatory one-time legacy cutover, live Apps Script/Sheets validation, and the lack of a true concurrent Apps Script LockService contention test. The cutover-window guard suppresses legacy appointments already eligible at cutover even if an individual LEGACY_UNKNOWN seed row is absent; it does not replace seeding historical `Reminder_sent=TRUE` records as SENT. No Apps Script deployment, clasp push, Cloudflare deployment, production migration, or live data write has occurred.
 
-**Delivery guarantee:** the Reminder ledger suppresses later Scheduler executions for SENT, UNKNOWN, and unresolved IN_PROGRESS records; the ReminderService does not automatically retry UNKNOWN. This is not a system-wide at-most-once provider-request guarantee because TelegramAdapter can issue an internal second POST after an ambiguous first POST. Exactly-Once Delivery is not established.
+**Delivery guarantee:** the ledger suppresses later Scheduler executions for SENT, UNKNOWN, and unresolved IN_PROGRESS records. For `REMINDER` and `REMINDER_NO_BUS`, Apps Script issues no second Worker/Hub POST after an ambiguous first outcome. This is a bounded adapter-level duplicate-suppression guarantee only; no durable end-to-end idempotency guarantee is established, and Exactly-Once Delivery is not claimed.
