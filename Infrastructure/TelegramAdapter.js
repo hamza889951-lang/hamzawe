@@ -289,6 +289,13 @@ const TelegramAdapter = {
     var body = JSON.stringify(payload);
     var signature = this._hmacHex(body, secret);
     var firstFailure = null;
+    // Once any attempt has an ambiguous outcome, a later rejection cannot
+    // prove that the earlier request was not delivered. Preserve UNKNOWN so
+    // callers never trigger a cross-channel fallback after a possible send.
+    function failOrPreserveAmbiguous(code, message) {
+      var failure = firstFailure || { code: code, message: message };
+      return Result.fail(failure.code, failure.message);
+    }
     for (var attempt = 0; attempt < 2; attempt++) {
       var response;
       try {
@@ -315,13 +322,13 @@ const TelegramAdapter = {
           continue;
         }
         if (status >= 400) {
-          return Result.fail('TELEGRAM_HUB_REJECTED', 'HTTP_STATUS_' + status);
+          return failOrPreserveAmbiguous('TELEGRAM_HUB_REJECTED', 'HTTP_STATUS_' + status);
         }
         return Result.fail('TELEGRAM_HUB_BAD_RESPONSE', 'HTTP_200_RESPONSE_NOT_JSON');
       }
       if (status >= 500) {
         if (answer && answer.error === 'bot_blocked') {
-          return Result.fail('TELEGRAM_BOT_BLOCKED', 'WORKER_REJECTED_BOT_BLOCKED');
+          return failOrPreserveAmbiguous('TELEGRAM_BOT_BLOCKED', 'WORKER_REJECTED_BOT_BLOCKED');
         }
         // These Worker responses are emitted before the upstream Hub send.
         // They prove no Telegram delivery attempt was made.
@@ -329,10 +336,10 @@ const TelegramAdapter = {
           answer.error === 'HUB_SEND_NOT_CONFIGURED' ||
           answer.error === 'HUB_WEBHOOK_URL_INVALID'
         )) {
-          return Result.fail('TELEGRAM_NOT_CONFIGURED', 'WORKER_REJECTED_CONFIGURATION');
+          return failOrPreserveAmbiguous('TELEGRAM_NOT_CONFIGURED', 'WORKER_REJECTED_CONFIGURATION');
         }
         if (answer && answer.error === 'TELEGRAM_HUB_REDIRECT_REJECTED') {
-          return Result.fail('TELEGRAM_HUB_REJECTED', 'WORKER_REJECTED_REDIRECT');
+          return failOrPreserveAmbiguous('TELEGRAM_HUB_REJECTED', 'WORKER_REJECTED_REDIRECT');
         }
         // A timeout, upstream 5xx, or malformed upstream response is
         // ambiguous: the Hub may already have accepted the message.
@@ -342,7 +349,7 @@ const TelegramAdapter = {
       if (status !== 200) {
         var statusError = answer && typeof answer.error === 'string' &&
           /^[a-z][a-z0-9_]{0,39}$/.test(answer.error) ? answer.error : 'unknown';
-        return Result.fail(
+        return failOrPreserveAmbiguous(
           statusError === 'bot_blocked' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_HUB_REJECTED',
           'WORKER_REJECTED_' + statusError.toUpperCase()
         );
@@ -355,7 +362,7 @@ const TelegramAdapter = {
       }
       var rawError = answer && typeof answer.error === 'string' ? answer.error : 'unknown';
       var safeError = /^[a-z][a-z0-9_]{0,39}$/.test(rawError) ? rawError : 'unclassified';
-      return Result.fail(
+      return failOrPreserveAmbiguous(
         safeError === 'bot_blocked' ? 'TELEGRAM_BOT_BLOCKED' : 'TELEGRAM_HUB_REJECTED',
         'WORKER_REJECTED_' + safeError.toUpperCase()
       );
