@@ -14,6 +14,7 @@ const Config = {
   VOCABULARY: {
     SHEETS: {
       AVAILABILITY: 'Availability',
+      REMINDER_DELIVERIES: 'ReminderDeliveries',
       CONVERSATIONS: 'Conversations',
       SETTINGS: 'Settings',
       SYSTEM_LOG: 'SYSTEM_LOG',

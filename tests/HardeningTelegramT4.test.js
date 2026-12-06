@@ -310,6 +310,64 @@ test('T4-O5 — a definitive retry rejection cannot erase an earlier ambiguous d
   });
 });
 
+test('T4-O6 — reminder policy stops after the first ambiguous Telegram result', function() {
+  ['retry', 'throw', 'ambiguousThenBlocked'].forEach(function(mode) {
+    const env = createEnv();
+    env.sendMode = mode;
+    const result = env.sandbox.TelegramAdapter.sendMessage(
+      CHAT, 'reminder', null, 'pr_reminder_once', { retryAmbiguous: false }
+    );
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.error.code, 'TELEGRAM_HUB_UNREACHABLE');
+    assert.strictEqual(env.calls.length, 1, 'an ambiguous first attempt must never cause a second POST');
+    assert.strictEqual(env.sent.length, 0);
+  });
+});
+
+test('T4-O7 — MessagingPolicyService disables ambiguous retry only for reminder kinds', function() {
+  const env = createEnv();
+  const sandbox = env.sandbox;
+  const calls = [];
+  sandbox.TelegramAdapter.isEnabled = () => true;
+  sandbox.TelegramAdapter.buildReplyMarkup = () => null;
+  sandbox.TelegramAdapter.sendMessage = function() {
+    calls.push(Array.prototype.slice.call(arguments));
+    return sandbox.Result.ok({ telegramMessageId: 9001 });
+  };
+  sandbox.ChannelBindingRepository = {
+    CHANNELS: { TELEGRAM: 'TELEGRAM' },
+    findActiveByPhone: () => sandbox.Result.ok({ externalId: CHAT })
+  };
+  sandbox.ULID = { generate: () => 'test-ulid' };
+  vm.runInContext(
+    fs.readFileSync(path.join(ROOT, 'Application/MessagingPolicyService.js'), 'utf8'),
+    sandbox
+  );
+  sandbox.MessagingPolicyService = vm.runInContext('MessagingPolicyService', sandbox);
+
+  const reminder = sandbox.MessagingPolicyService.sendProactive(
+    PHONE, 'تذكير الموعد', { kind: 'REMINDER' }
+  );
+  assert.strictEqual(reminder.ok, true);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0][4].retryAmbiguous, false);
+
+  const noBusReminder = sandbox.MessagingPolicyService.sendProactive(
+    PHONE, 'تذكير الموعد', { kind: 'REMINDER_NO_BUS' }
+  );
+  assert.strictEqual(noBusReminder.ok, true);
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls[1][4].retryAmbiguous, false);
+
+  const disruption = sandbox.MessagingPolicyService.sendProactive(
+    PHONE, 'اقتراح بديل', { kind: 'DISRUPTION_PROPOSAL' }
+  );
+  assert.strictEqual(disruption.ok, true);
+  assert.strictEqual(calls.length, 3);
+  assert.strictEqual(calls[2][4], undefined,
+    'non-reminder proactive kinds preserve the adapter default');
+});
+
 test('T4-S1 — obsolete Hub direct-ingress payload is not accepted by the native envelope parser', function() {
   const env = createEnv();
   const response = env.sandbox.doPost({

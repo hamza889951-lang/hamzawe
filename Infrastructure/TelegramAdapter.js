@@ -248,14 +248,15 @@ const TelegramAdapter = {
 
   /**
    * يرسل رسالة إلى Cloudflare Telegram Worker؛ Worker وحده يملك Bot Token.
-   * لا توجد إعادة محاولة تلقائية لأن timeout بعد قبول Telegram للرسالة
-   * قد يجعل إعادة الإرسال تنتج رسالة مكررة.
+   * ترسل سياسات التذكير retryAmbiguous=false لمنع POST ثانٍ بعد نتيجة غامضة؛
+   * بقية المستدعين يحتفظون بسلوك إعادة المحاولة الافتراضي السابق.
    */
-  sendMessage: function(chatId, text, replyMarkup, requestId) {
+  sendMessage: function(chatId, text, replyMarkup, requestId, sendPolicy) {
     if (!this._numericString(chatId) || typeof text !== 'string' || text === '' ||
         typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(requestId)) {
       return Result.fail('INVALID_ARGUMENT', 'A numeric chatId, non-empty text and a requestId are required');
     }
+    var retryAmbiguous = !(sendPolicy && sendPolicy.retryAmbiguous === false);
     var props = PropertiesService.getScriptProperties();
     var hubUrl = props.getProperty(this.PROPERTY_KEYS.HUB_URL);
     var secret = props.getProperty(this.PROPERTY_KEYS.HUB_SEND_SECRET);
@@ -284,8 +285,9 @@ const TelegramAdapter = {
     };
     if (replyMarkup) payload.replyMarkup = replyMarkup;
 
-    // Retry only with the identical requestId/body. TBC's request ring is
-    // bounded; a send accepted but not persisted by TBC can still be repeated.
+    // Default behavior retains the legacy retry. Reminder sends opt out
+    // because an ambiguous result may follow upstream acceptance; TBC's
+    // bounded request ring is not a durable idempotency guarantee.
     var body = JSON.stringify(payload);
     var signature = this._hmacHex(body, secret);
     var firstFailure = null;
@@ -311,6 +313,7 @@ const TelegramAdapter = {
           code: 'TELEGRAM_HUB_UNREACHABLE',
           message: 'FETCH_EXCEPTION_' + exceptionName + '_ATTEMPT_1'
         };
+        if (!retryAmbiguous) return Result.fail(firstFailure.code, firstFailure.message);
         continue;
       }
       var status = response.getResponseCode();
@@ -319,6 +322,7 @@ const TelegramAdapter = {
       catch (e) {
         if (status >= 500) {
           if (!firstFailure) firstFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'HTTP_STATUS_' + status };
+          if (!retryAmbiguous) return Result.fail(firstFailure.code, firstFailure.message);
           continue;
         }
         if (status >= 400) {
@@ -344,6 +348,7 @@ const TelegramAdapter = {
         // A timeout, upstream 5xx, or malformed upstream response is
         // ambiguous: the Hub may already have accepted the message.
         if (!firstFailure) firstFailure = { code: 'TELEGRAM_HUB_UNREACHABLE', message: 'HTTP_STATUS_' + status };
+        if (!retryAmbiguous) return Result.fail(firstFailure.code, firstFailure.message);
         continue;
       }
       if (status !== 200) {

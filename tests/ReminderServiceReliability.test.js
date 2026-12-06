@@ -79,6 +79,45 @@ sandbox.SlotRepository = {
   markBehavior: null,
   revalidationFailure: null
 };
+sandbox.ReminderDeliveryRepository = {
+  records: {},
+  beginExecution: function() {},
+  buildIdentity: function(slotValue) {
+    if (!slotValue || !slotValue.slot_id || !slotValue.calendar_event_id) {
+      return fail('REMINDER_IDENTITY_INCOMPLETE', 'missing identity');
+    }
+    return ok({ reminderKey: String(slotValue.slot_id) + '|' + String(slotValue.calendar_event_id),
+      slotId: String(slotValue.slot_id), calendarEventId: String(slotValue.calendar_event_id),
+      reminderKind: 'REMINDER_240M_V1', scheduledForMs: Date.parse(slotValue.sort_key) });
+  },
+  claim: function(slotId, nowMs) {
+    const freshResult = sandbox.SlotRepository.findByIdResult(slotId);
+    if (!freshResult || freshResult.ok !== true) return freshResult || fail('SLOT_READ_FAILED', 'read failed');
+    const slotValue = freshResult.data;
+    if (!slotValue || slotValue.status !== 'CONFIRMED' ||
+        !sandbox.SlotRepository.isOperationallyAvailable(slotValue.is_available) ||
+        sandbox.ReminderService._isReminderAlreadySent(slotValue.Reminder_sent)) {
+      return ok({ claimed: false, reason: 'SLOT_NOT_ELIGIBLE' });
+    }
+    const identity = this.buildIdentity(slotValue).data;
+    const existing = this.records[identity.reminderKey];
+    if (existing && !(existing.state === 'FAILED' && existing.retryable === true)) {
+      return ok({ claimed: false, state: existing.state, identity: identity });
+    }
+    const attempt = existing ? existing.attempt + 1 : 1;
+    this.records[identity.reminderKey] = { state: 'IN_PROGRESS', retryable: false, attempt: attempt };
+    return ok({ claimed: true, identity: identity, attempt: attempt });
+  },
+  transition: function(key, state, fields) {
+    const record = this.records[key];
+    if (!record || record.state !== 'IN_PROGRESS' ||
+        ['SENT','FAILED','UNKNOWN'].indexOf(state) === -1) {
+      return fail('REMINDER_STATE_TRANSITION_INVALID', 'invalid transition');
+    }
+    Object.assign(record, fields || {}, { state: state });
+    return ok({ reminderKey: key, state: state });
+  }
+};
 sandbox.LogRepository = { write: function(entry) { logEntries.push(entry); } };
 
 vm.runInContext(
@@ -100,6 +139,7 @@ function slot(id, start, extra) {
     is_available: true,
     Reminder_sent: '',
     sort_key: start,
+    calendar_event_id: 'event-' + id,
     date: '2026-10-14'
   }, extra || {});
 }
@@ -119,6 +159,7 @@ function run(name, fn) {
 }
 function reset(rows) {
   sandbox.SlotRepository.rows = rows || [];
+  sandbox.ReminderDeliveryRepository.records = {};
   sandbox.SlotRepository.queryResult = function(predicate) {
     if (this.queryFailure) return this.queryFailure;
     return sandbox.Result.ok(this.rows.filter(predicate));
@@ -178,7 +219,7 @@ run('successful send and marker produce completed success', function() {
 run('send failure is reported and marker is not attempted', function() {
   reset([slot('one', '2026-10-14T10:00:00.000Z')]);
   let markCalls = 0;
-  sandbox.SlotRepository.markBehavior = function() { markCalls++; return ok({}); };
+  sandbox.SlotRepository.markBehavior = function() { markCalls++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); };
   const result = service.processPendingReminders(function() { return fail('WHATSAPP_SEND_FAILED', 'provider rejected'); });
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'REMINDER_PARTIAL_FAILURE');
@@ -196,7 +237,7 @@ run('thrown send exception does not stop later reminders', function() {
   const result = service.processPendingReminders(function() {
     calls++;
     if (calls === 1) throw new Error('network timeout');
-    return ok({});
+    return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
   });
   assert.strictEqual(calls, 2);
   assert.strictEqual(result.ok, false);
@@ -207,11 +248,79 @@ run('thrown send exception does not stop later reminders', function() {
 run('send success with marker failure is not reported as completed', function() {
   reset([slot('one', '2026-10-14T10:00:00.000Z')]);
   sandbox.SlotRepository.markBehavior = function() { return fail('UPDATE_FAILED', 'sheet write failed'); };
-  const result = service.processPendingReminders(function() { return ok({}); });
+  const result = service.processPendingReminders(function() { return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.details.counts.sent, 0);
   assert.strictEqual(result.error.details.counts.markFailed, 1);
   assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_MARK_FAILED'; }));
+});
+
+run('2xx-like success without provider message id is UNKNOWN and cannot be retried', function() {
+  reset([slot('missing-provider-id', '2026-10-14T10:00:00.000Z')]);
+  let sends = 0;
+  const first = service.processPendingReminders(function() {
+    sends++;
+    return ok({ provider: 'META_CLOUD', providerMessageId: null });
+  });
+  assert.strictEqual(first.ok, false);
+  assert.strictEqual(first.error.details.counts.unknown, 1);
+  const retry = service.processPendingReminders(function() { sends++; return ok({ providerMessageId: 'wamid.late' }); });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(sends, 1);
+});
+
+run('explicit 4xx non-acceptance is terminal FAILED and not automatically retried', function() {
+  reset([slot('explicit-reject', '2026-10-14T10:00:00.000Z')]);
+  let sends = 0;
+  const first = service.processPendingReminders(function() {
+    sends++;
+    return fail('WHATSAPP_SEND_FAILED', 'rejected', { httpCode: 400 });
+  });
+  assert.strictEqual(first.ok, false);
+  const retry = service.processPendingReminders(function() { sends++; return ok({ providerMessageId: 'wamid.retry' }); });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(sends, 1);
+});
+
+run('HTTP 429 definitive rejection is retryable without duplicating an accepted send', function() {
+  reset([slot('rate-limited', '2026-10-14T10:00:00.000Z')]);
+  let sends = 0;
+  const first = service.processPendingReminders(function() {
+    sends++;
+    return fail('WHATSAPP_RATE_LIMITED', 'rate limited', { httpCode: 429 });
+  });
+  assert.strictEqual(first.ok, false);
+  const retry = service.processPendingReminders(function() {
+    sends++;
+    return ok({ providerMessageId: 'wamid.retry', provider: 'META_CLOUD' });
+  });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(sends, 2);
+  assert.strictEqual(retry.data.sent, 1);
+});
+
+run('slot reuse after provider acceptance cannot receive the old reminder marker', function() {
+  const candidate = slot('reused-slot', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  const result = service.processPendingReminders(function() {
+    candidate.calendar_event_id = 'new-event-instance';
+    candidate.sort_key = '2026-10-14T10:30:00.000Z';
+    return ok({ providerMessageId: 'wamid.old', provider: 'META_CLOUD' });
+  });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.details.counts.markFailed, 1);
+  assert.strictEqual(candidate.Reminder_sent, '');
+});
+
+run('missing fresh recipient is persisted as non-retryable failure without provider call', function() {
+  const candidate = slot('missing-phone', '2026-10-14T10:00:00.000Z', { phone: '' });
+  reset([candidate]);
+  let sends = 0;
+  const result = service.processPendingReminders(function() { sends++; return ok({ providerMessageId: 'wamid.nope' }); });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.details.counts.sendFailed, 1);
+  assert.strictEqual(sends, 0);
+  assert.strictEqual(sandbox.ReminderDeliveryRepository.records['missing-phone|event-missing-phone'].retryable, false);
 });
 
 run('empty candidate set is successful with zero counts', function() {
@@ -236,7 +345,7 @@ run('candidate canceled after collection is skipped before provider send', funct
   let sendCalls = 0;
   const result = service.processPendingReminders(function() {
     sendCalls++;
-    return ok({});
+    return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
   });
   assert.strictEqual(result.ok, true);
   assert.strictEqual(result.data.skipped, 1);
@@ -252,7 +361,7 @@ run('candidate operationally closed or already marked after collection is skippe
     return originalFind.call(this, slotId);
   };
   let sendCalls = 0;
-  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(result.ok, true);
   assert.strictEqual(result.data.skipped, 1);
   assert.strictEqual(sendCalls, 0);
@@ -262,11 +371,11 @@ run('slot revalidation read failure prevents send and is reported', function() {
   reset([slot('read-failed', '2026-10-14T10:00:00.000Z')]);
   sandbox.SlotRepository.revalidationFailure = fail('SLOT_READ_FAILED', 'read failed');
   let sendCalls = 0;
-  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(result.ok, false);
-  assert.strictEqual(result.error.details.counts.sendFailed, 1);
+  assert.strictEqual(result.error.details.counts.claimFailed, 1);
   assert.strictEqual(sendCalls, 0);
-  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_REVALIDATE_FAILED'; }));
+  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_CLAIM_FAILED'; }));
 });
 
 
@@ -281,7 +390,7 @@ run('delivery uses the freshly revalidated slot owner phone', function() {
   let deliveredTo = null;
   const result = service.processPendingReminders(function(phone) {
     deliveredTo = phone;
-    return ok({});
+    return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
   });
   assert.strictEqual(result.ok, true);
   assert.strictEqual(deliveredTo, 'fresh-recipient');
@@ -307,29 +416,30 @@ run('already-sent marker observed after collection prevents provider send', func
     return originalFind.call(this, slotId);
   };
   let sendCalls = 0;
-  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(result.ok, true);
   assert.strictEqual(result.data.skipped, 1);
   assert.strictEqual(sendCalls, 0);
 });
 
-run('retry after successful send and failed marker can duplicate delivery', function() {
+run('ledger SENT prevents retry after compatibility marker failure', function() {
   const candidate = slot('marker-retry', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let deliveries = 0;
   sandbox.SlotRepository.markBehavior = function() {
     return fail('UPDATE_FAILED', 'marker write failed');
   };
-  const first = service.processPendingReminders(function() { deliveries++; return ok({}); });
+  const first = service.processPendingReminders(function() { deliveries++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(first.ok, false);
   assert.strictEqual(first.error.details.counts.markFailed, 1);
   sandbox.SlotRepository.markBehavior = null;
-  const retry = service.processPendingReminders(function() { deliveries++; return ok({}); });
+  const retry = service.processPendingReminders(function() { deliveries++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(retry.ok, true);
-  assert.strictEqual(deliveries, 2, 'at-least-once retry can resend after marker persistence failure');
+  assert.strictEqual(deliveries, 1, 'ledger SENT suppresses provider retry despite marker failure');
+  assert.strictEqual(candidate.Reminder_sent, 'TRUE', 'the compatibility marker is reconciled without provider delivery');
 });
 
-run('overlapping Scheduler invocations can both send before the first marker', function() {
+run('nested second invocation observes durable IN_PROGRESS and skips provider send', function() {
   const candidate = slot('overlap', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let deliveries = 0;
@@ -338,17 +448,17 @@ run('overlapping Scheduler invocations can both send before the first marker', f
     deliveries++;
     nestedResult = service.processPendingReminders(function() {
       deliveries++;
-      return ok({});
+      return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
     });
-    return ok({});
+    return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
   });
   assert.strictEqual(outer.ok, true);
   assert.strictEqual(nestedResult.ok, true);
-  assert.strictEqual(deliveries, 2,
-    'interleaved invocations can both pass revalidation before either writes Reminder_sent');
+  assert.strictEqual(deliveries, 1,
+    'the nested invocation observes the durable IN_PROGRESS claim and skips');
 });
 
-run('unknown provider outcome followed by retry may duplicate a delivered reminder', function() {
+run('unknown provider outcome is never retried automatically', function() {
   const candidate = slot('unknown-send', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let providerAccepted = 0;
@@ -360,10 +470,10 @@ run('unknown provider outcome followed by retry may duplicate a delivered remind
   assert.strictEqual(first.error.details.counts.sendFailed, 1);
   const retry = service.processPendingReminders(function() {
     providerAccepted++;
-    return ok({});
+    return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
   });
   assert.strictEqual(retry.ok, true);
-  assert.strictEqual(providerAccepted, 2);
+  assert.strictEqual(providerAccepted, 1);
 });
 
 run('empty candidate collection does not read Settings', function() {
