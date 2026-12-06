@@ -191,6 +191,24 @@ const ReminderService = {
         continue;
       }
 
+      if (typeof freshSlot.phone !== 'string' || !freshSlot.phone.trim()) {
+        var invalidRecipient = ReminderDeliveryRepository.transition(
+          identity.reminderKey, 'FAILED',
+          { retryable: false, error_code: 'REMINDER_RECIPIENT_INVALID' }
+        );
+        if (!invalidRecipient.ok) {
+          claimFailed++;
+          recordFailure(job.slotId, 'PRECHECK', invalidRecipient,
+            'REMINDER_PRECHECK_STATE_WRITE_FAILED', 'Unable to persist invalid recipient outcome');
+        } else {
+          sendFailed++;
+          recordFailure(job.slotId, 'PRECHECK',
+            Result.fail('REMINDER_RECIPIENT_INVALID', 'Fresh slot has no valid recipient phone'),
+            'REMINDER_RECIPIENT_INVALID', 'Fresh slot has no valid recipient phone');
+        }
+        continue;
+      }
+
       var sendResult;
       try {
         sendResult = sendFn(freshSlot.phone, job.message, job.deliveryOptions);
