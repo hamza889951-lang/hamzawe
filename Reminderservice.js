@@ -33,13 +33,36 @@ const ReminderService = {
       );
     }
 
+    var candidates = queryResult.data;
+    if (!Array.isArray(candidates)) {
+      return Result.fail('REMINDER_CANDIDATE_RESULT_INVALID',
+        'Reminder candidate query returned an invalid result payload');
+    }
+    if (candidates.length === 0) return Result.ok([]);
+
+    // Presentation is not booking authority. Capture one explicit Settings
+    // snapshot for this batch so patient text and template metadata agree.
+    var settingsResult;
     try {
-      var jobs = queryResult.data.map(function(slot) {
+      settingsResult = SettingsRepository.getSettingsResult();
+    } catch (settingsError) {
+      settingsResult = Result.fail('SETTINGS_READ_FAILED',
+        settingsError && settingsError.message ? settingsError.message : String(settingsError));
+    }
+    var settingsSnapshot = settingsResult && settingsResult.ok === true
+      ? settingsResult.data
+      : null;
+
+    try {
+      var jobs = candidates.map(function(slot) {
+        var presentation = ReminderService._prepareReminderPresentation(
+          slot, settingsSnapshot
+        );
         return {
           slotId: slot.slot_id,
           phone: slot.phone,
-          message: ReminderService._buildReminderMessage(slot),
-          deliveryOptions: ReminderService._buildReminderDeliveryOptions(slot)
+          message: ReminderService._buildReminderMessage(slot, presentation),
+          deliveryOptions: ReminderService._buildReminderDeliveryOptions(slot, presentation)
         };
       });
       return Result.ok(jobs);
@@ -67,13 +90,52 @@ const ReminderService = {
     var sent = 0;
     var sendFailed = 0;
     var markFailed = 0;
+    var skipped = 0;
     var failures = [];
 
     for (var i = 0; i < jobs.length; i++) {
       var job = jobs[i];
+
+      // Candidate discovery is only a snapshot. Re-read the canonical slot
+      // immediately before delivery so a cancellation, operational closure,
+      // prior reminder, or deleted row observed after collection is not sent.
+      var freshResult;
+      try {
+        freshResult = SlotRepository.findByIdResult(job.slotId);
+      } catch (readError) {
+        freshResult = Result.fail('REMINDER_SLOT_REVALIDATION_FAILED',
+          readError && readError.message ? readError.message : String(readError));
+      }
+      if (!freshResult || freshResult.ok !== true) {
+        sendFailed++;
+        var revalidationError = freshResult && freshResult.error ? freshResult.error : {};
+        var revalidationFailure = {
+          slotId: job.slotId || null,
+          phase: 'REVALIDATE',
+          code: revalidationError.code || 'REMINDER_SLOT_REVALIDATION_FAILED',
+          message: revalidationError.message || 'Unable to revalidate reminder candidate'
+        };
+        failures.push(revalidationFailure);
+        this._writeFailureLog(revalidationFailure);
+        continue;
+      }
+      var freshSlot = freshResult.data;
+      if (!freshSlot ||
+          freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
+          !SlotRepository.isOperationallyAvailable(freshSlot.is_available) ||
+          ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent)) {
+        skipped++;
+        continue;
+      }
+
+      if (typeof freshSlot.phone !== 'string' || !freshSlot.phone.trim()) {
+        skipped++;
+        continue;
+      }
+
       var sendResult;
       try {
-        sendResult = sendFn(job.phone, job.message, job.deliveryOptions);
+        sendResult = sendFn(freshSlot.phone, job.message, job.deliveryOptions);
       } catch (e) {
         sendFailed++;
         var thrownFailure = {
@@ -135,7 +197,8 @@ const ReminderService = {
       total: jobs.length,
       sendFailed: sendFailed,
       markFailed: markFailed,
-      failed: sendFailed + markFailed
+      failed: sendFailed + markFailed,
+      skipped: skipped
     };
 
     if (summary.failed > 0) {
@@ -150,6 +213,16 @@ const ReminderService = {
 
   markReminderSent: function(slotId) {
     return SlotRepository.atomicUpdate(slotId, function(freshSlot) {
+      if (!freshSlot ||
+          freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
+          !SlotRepository.isOperationallyAvailable(freshSlot.is_available)) {
+        return Result.fail('REMINDER_SLOT_NOT_ELIGIBLE',
+          'Reminder marker requires a currently confirmed and operationally available slot',
+          { slotId: slotId, status: freshSlot && freshSlot.status });
+      }
+      if (ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent)) {
+        return Result.ok({});
+      }
       return Result.ok({ Reminder_sent: 'TRUE' });
     });
   },
@@ -180,15 +253,36 @@ const ReminderService = {
     return false;
   },
 
-  _buildReminderDeliveryOptions: function(slot) {
-    var busResult = BusNumberCalculator.fromSlot(slot);
-    var workStartResult = ReminderService._getClinicWorkStartDisplay();
+  _prepareReminderPresentation: function(slot, settingsSnapshot) {
     var dateDisplay = DateUtils.formatDateDisplay(slot.date);
+    var workStartResult = this._getClinicWorkStartDisplay(settingsSnapshot);
+    var busResult = settingsSnapshot
+      ? BusNumberCalculator.fromSlot(slot, settingsSnapshot)
+      : Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
+          'Settings snapshot is unavailable');
 
-    if (busResult.ok && workStartResult.ok) {
+    return {
+      dateDisplay: dateDisplay,
+      busResult: busResult,
+      workStartResult: workStartResult
+    };
+  },
+
+  _buildReminderDeliveryOptions: function(slot, presentation) {
+    if (!presentation) {
+      var legacySettings = null;
+      try { legacySettings = SettingsRepository.getAll(); } catch (e) {}
+      presentation = this._prepareReminderPresentation(slot, legacySettings);
+    }
+    var dateDisplay = presentation.dateDisplay;
+    if (presentation.busResult.ok && presentation.workStartResult.ok) {
       return {
         kind: 'REMINDER',
-        templateParameters: [dateDisplay, busResult.data.busNumber, workStartResult.data],
+        templateParameters: [
+          dateDisplay,
+          presentation.busResult.data.busNumber,
+          presentation.workStartResult.data
+        ],
         buttonPayloads: [
           'HAMZAWE_CHANGE',
           'HAMZAWE_CANCEL'
@@ -206,33 +300,48 @@ const ReminderService = {
     };
   },
 
-  _buildReminderMessage: function(slot) {
-    var busResult = BusNumberCalculator.fromSlot(slot);
-    var workStartResult = ReminderService._getClinicWorkStartDisplay();
-    var dateDisplay = DateUtils.formatDateDisplay(slot.date);
-
-    if (busResult.ok && workStartResult.ok) {
-      return 'تذكير: موعدك اقترب بتاريخ ' + dateDisplay +
-        ' — رقم الباص: ' + busResult.data.busNumber +
-        '\nيبدأ دوام العيادة الساعة ' + workStartResult.data +
+  _buildReminderMessage: function(slot, presentation) {
+    if (!presentation) {
+      var legacySettings = null;
+      try { legacySettings = SettingsRepository.getAll(); } catch (e) {}
+      presentation = this._prepareReminderPresentation(slot, legacySettings);
+    }
+    if (presentation.busResult.ok && presentation.workStartResult.ok) {
+      return 'تذكير: موعدك اقترب بتاريخ ' + presentation.dateDisplay +
+        ' — رقم الباص: ' + presentation.busResult.data.busNumber +
+        '\nيبدأ دوام العيادة الساعة ' + presentation.workStartResult.data +
         '. يرجى الحضور ضمن وقت دوام العيادة.';
     }
 
     // Fail closed for patient presentation: never reveal slot.time as a fallback.
-    return 'تذكير: موعدك اقترب بتاريخ ' + dateDisplay +
+    return 'تذكير: موعدك اقترب بتاريخ ' + presentation.dateDisplay +
       '. تعذّر تحديد رقم الباص حاليًا؛ يرجى التواصل مع العيادة.';
   },
 
-  _getClinicWorkStartDisplay: function() {
+  _getClinicWorkStartDisplay: function(settingsSnapshot) {
+    // Preserve the legacy no-argument helper contract for existing internal
+    // callers/tests. Batch preparation always passes an explicit snapshot (or
+    // null on read failure), so this fallback is never used per reminder job.
+    if (settingsSnapshot === undefined) {
+      try {
+        settingsSnapshot = SettingsRepository.getAll();
+      } catch (legacyReadError) {
+        return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
+          legacyReadError.message || 'Unable to read clinic work_start for patient presentation');
+      }
+    }
+    if (!settingsSnapshot || typeof settingsSnapshot !== 'object') {
+      return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
+        'Settings snapshot is unavailable');
+    }
     try {
-      var settings = SettingsRepository.getAll();
-      var parsed = ReminderService._parseHourMinuteText(settings.work_start);
+      var parsed = ReminderService._parseHourMinuteText(settingsSnapshot.work_start);
       if (!parsed) return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE', 'Invalid work_start in Settings');
       return Result.ok(ReminderService._formatArabicClinicTime(parsed.hour, parsed.minute));
     } catch (e) {
       return Result.fail(
         'PATIENT_PRESENTATION_UNAVAILABLE',
-        e.message || 'Unable to read clinic work_start for patient presentation'
+        e.message || 'Unable to format clinic work_start for patient presentation'
       );
     }
   },

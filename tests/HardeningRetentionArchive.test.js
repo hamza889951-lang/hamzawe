@@ -28,14 +28,15 @@ function clone(v) {
 
 function makeSandbox() {
   var sandbox = vm.createContext({ console: console });
-  var state = { sheets: {}, props: {}, logs: [], failRead: {}, failWrite: {}, corruptArchive: false, mutateSourceAfterArchive: false };
+  var state = { sheets: {}, props: {}, logs: [], failRead: {}, failWrite: {}, corruptArchive: false, mutateSourceAfterArchive: false, lockDepth: 0, deleteObservedLocked: false };
   function ensureSheet(name, headers) { if (!state.sheets[name]) state.sheets[name] = { headers: (headers || []).slice(), rows: [] }; return state.sheets[name]; }
   function guardRead(name) { if (!state.sheets[name]) throw new Error('SHEET_NOT_FOUND: ' + name); if (state.failRead[name]) throw new Error('INJECTED_READ_FAILURE: ' + name); }
 
   sandbox.PropertiesService = { getScriptProperties: function() { return { getProperty: function(k) { return state.props[k] || null; }, setProperty: function(k, v) { state.props[k] = String(v); } }; } };
   sandbox.Utilities = { formatDate: function(date) { var p = function(n) { return String(n).padStart(2, '0'); }; return date.getFullYear() + '-' + p(date.getMonth() + 1) + '-' + p(date.getDate()); } };
   sandbox.Session = { getScriptTimeZone: function() { return 'Asia/Baghdad'; } };
-  sandbox.LogRepository = { write: function(e) { state.logs.push(clone(e)); return true; } };
+  sandbox.LogRepository = { write: function(e) { state.logs.push(clone(e)); return true; } }; 
+  sandbox.Lock = { runExclusive: function(key, fn) { state.lockDepth++; try { return fn(); } finally { state.lockDepth--; } } };
 
   sandbox.GoogleSheets = {
     getAllRows: function(name) { guardRead(name); return state.sheets[name].rows.map(function(row, i) { var copy = clone(row); copy._rowNumber = i + 2; return copy; }); },
@@ -49,7 +50,7 @@ function makeSandbox() {
       if (name === 'Availability_ARCHIVE' && sheet.rows.length) { if (state.corruptArchive) sheet.rows[sheet.rows.length - 1].patient_name = '__CORRUPT__'; if (state.mutateSourceAfterArchive) state.sheets.Availability.rows[0].patient_name = '__CHANGED__'; }
       return sandbox.Result.ok({ inserted: rows.length });
     },
-    deleteRowsByNumbers: function(name, rowNumbers) { guardRead(name); if (state.failWrite[name]) throw new Error('INJECTED_DELETE_FAILURE: ' + name); rowNumbers.slice().sort(function(a, b) { return b - a; }).forEach(function(rowNumber) { state.sheets[name].rows.splice(rowNumber - 2, 1); }); return sandbox.Result.ok({ deleted: rowNumbers.length }); }
+    deleteRowsByNumbers: function(name, rowNumbers) { guardRead(name); if (name === 'Availability') state.deleteObservedLocked = state.lockDepth > 0; if (state.failWrite[name]) throw new Error('INJECTED_DELETE_FAILURE: ' + name); rowNumbers.slice().sort(function(a, b) { return b - a; }).forEach(function(rowNumber) { state.sheets[name].rows.splice(rowNumber - 2, 1); }); return sandbox.Result.ok({ deleted: rowNumbers.length }); }
   };
 
   function load(rel, name) { var src = fs.readFileSync(path.join(ROOT, rel), 'utf8'); vm.runInContext(src + '\nthis.' + name + ' = ' + name + ';', sandbox, { filename: rel }); }
@@ -63,7 +64,7 @@ var state = core.state;
 var svc = sandbox.RetentionService;
 var tests = [];
 function test(name, fn) { tests.push({ name: name, fn: fn }); }
-function reset() { state.sheets = { Availability: { headers: AV_HEADERS.slice(), rows: [] }, SYSTEM_LOG: { headers: LOG_HEADERS.slice(), rows: [] } }; state.props = {}; state.logs = []; state.failRead = {}; state.failWrite = {}; state.corruptArchive = false; state.mutateSourceAfterArchive = false; }
+function reset() { state.sheets = { Availability: { headers: AV_HEADERS.slice(), rows: [] }, SYSTEM_LOG: { headers: LOG_HEADERS.slice(), rows: [] } }; state.props = {}; state.logs = []; state.failRead = {}; state.failWrite = {}; state.corruptArchive = false; state.mutateSourceAfterArchive = false; state.lockDepth = 0; state.deleteObservedLocked = false; }
 function addAvailability(fields) { state.sheets.Availability.rows.push(Object.assign({ slot_id: 'SLT_' + (state.sheets.Availability.rows.length + 1), date: '2026/07/01', time: '10:00', sort_key: '202607011000', status: 'EXPIRED', is_available: false, patient_name: '', phone: '', calendar_event_id: '', Reminder_sent: '', whatsapp_message_id: '', reserved_until: '', reserved_until_unix: '' }, fields || {})); }
 function addLog(iso, command) { state.sheets.SYSTEM_LOG.rows.push({ timestamp: new Date(iso), command: command || 'TEST', phone: '', slotId: '', stage: 'END', success: true, durationMs: null, error: '' }); }
 function run(options) { return svc.run(options || {}); }
@@ -81,7 +82,10 @@ test('Availability boundary is strict at 60 clinic-local calendar days', functio
 
 test('Reserved, duplicate and malformed Availability rows are protected', function() { reset(); addAvailability({ slot_id: 'RESERVED', sort_key: '202607181000', status: 'RESERVED' }); addAvailability({ slot_id: 'DUP', sort_key: '202607181000' }); addAvailability({ slot_id: 'DUP', sort_key: '202607181001' }); addAvailability({ slot_id: '', sort_key: '202607181000' }); addAvailability({ slot_id: 'BAD', sort_key: 'garbage' }); var r = run({ mode: 'DRY_RUN', sources: ['Availability'] }); assert.strictEqual(r.ok, true); assert.strictEqual(r.data.sources.Availability.reservedSkipped, 1); assert.strictEqual(r.data.sources.Availability.ambiguousSlotIds, 1); assert.strictEqual(r.data.sources.Availability.malformedSlotIds, 1); assert.strictEqual(r.data.sources.Availability.malformedSortKeys, 1); assert.strictEqual(r.data.sources.Availability.eligible, 0); });
 
-test('ARCHIVE_AND_DELETE follows archive->verify->fresh-read->delete', function() { reset(); addLog('2026-08-16T12:00:00Z', 'OLD'); addLog('2026-09-01T12:00:00Z', 'RECENT'); addAvailability({ slot_id: 'OLD', sort_key: '202607181000' }); addAvailability({ slot_id: 'RECENT', sort_key: '202607201000' }); var r = run({ mode: 'ARCHIVE_AND_DELETE' }); assert.strictEqual(r.ok, true); assert.strictEqual(r.data.sources.SYSTEM_LOG.deleted, 1); assert.strictEqual(r.data.sources.Availability.deleted, 1); assert.strictEqual(state.sheets.SYSTEM_LOG.rows[0].command, 'RECENT'); assert.strictEqual(state.sheets.Availability.rows[0].slot_id, 'RECENT'); assert.strictEqual(count('SYSTEM_LOG_ARCHIVE'), 1); assert.strictEqual(count('Availability_ARCHIVE'), 1); });
+test('ARCHIVE_AND_DELETE follows archive->verify->fresh-read->delete', function() { reset(); addLog('2026-08-16T12:00:00Z', 'OLD'); addLog('2026-09-01T12:00:00Z', 'RECENT'); addAvailability({ slot_id: 'OLD', sort_key: '202607181000' }); addAvailability({ slot_id: 'RECENT', sort_key: '202607201000' }); var r = run({ mode: 'ARCHIVE_AND_DELETE' }); assert.strictEqual(r.ok, true, JSON.stringify(r)); assert.strictEqual(r.data.sources.SYSTEM_LOG.deleted, 1); assert.strictEqual(r.data.sources.Availability.deleted, 1); assert.strictEqual(state.sheets.SYSTEM_LOG.rows[0].command, 'RECENT'); assert.strictEqual(state.sheets.Availability.rows[0].slot_id, 'RECENT'); assert.strictEqual(count('SYSTEM_LOG_ARCHIVE'), 1); assert.strictEqual(count('Availability_ARCHIVE'), 1); });
+
+
+test('Availability retention fresh-read and structural delete execute under shared script lock', function() { reset(); addAvailability({ slot_id: 'LOCKED_DELETE', sort_key: '202607181000' }); var r = run({ mode: 'ARCHIVE_AND_DELETE', sources: ['Availability'] }); assert.strictEqual(r.ok, true); assert.strictEqual(state.deleteObservedLocked, true); assert.strictEqual(state.lockDepth, 0); });
 
 test('Archive verification failure blocks delete', function() { reset(); addAvailability({ slot_id: 'VERIFY', sort_key: '202607181000', patient_name: 'A' }); state.corruptArchive = true; var r = run({ mode: 'ARCHIVE_AND_DELETE', sources: ['Availability'] }); assert.strictEqual(r.ok, false); assert.strictEqual(r.error.code, 'RETENTION_PARTIAL_FAILURE'); assert.strictEqual(count('Availability'), 1); assert.ok(state.logs.some(function(x) { return x.command === 'RETENTION_VERIFY_FAILED'; })); });
 

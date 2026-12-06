@@ -13,6 +13,10 @@ const ROOT = path.resolve(__dirname, '..');
 const sandbox = vm.createContext({ console: console });
 const fixedNow = new Date('2026-10-14T08:00:00.000Z');
 const logEntries = [];
+let settingsReadCalls = 0;
+let busCalculationCalls = 0;
+let settingsReadFailure = null;
+let busCalculationFailure = null;
 
 sandbox.Result = {
   ok: function(data) { return { ok: true, data: data, error: null }; },
@@ -36,8 +40,21 @@ sandbox.LegacySlotTimeParser = {
     return Number.isFinite(parsed) ? parsed : null;
   }
 };
-sandbox.BusNumberCalculator = { fromSlot: function() { return sandbox.Result.ok({ busNumber: 'B1' }); } };
-sandbox.SettingsRepository = { getAll: function() { return { work_start: '09:00' }; } };
+ sandbox.BusNumberCalculator = {
+  fromSlot: function(slotValue, settingsSnapshot) {
+    busCalculationCalls++;
+    if (busCalculationFailure) return busCalculationFailure;
+    if (!settingsSnapshot) return sandbox.Result.fail('BUS_CALC_ERROR', 'missing settings snapshot');
+    return sandbox.Result.ok({ busNumber: 'B1' });
+  }
+};
+sandbox.SettingsRepository = {
+  getSettingsResult: function() {
+    settingsReadCalls++;
+    if (settingsReadFailure) return settingsReadFailure;
+    return sandbox.Result.ok({ work_start: '09:00' });
+  }
+};
 sandbox.SlotRepository = {
   rows: [],
   queryFailure: null,
@@ -45,12 +62,22 @@ sandbox.SlotRepository = {
     if (this.queryFailure) return this.queryFailure;
     return sandbox.Result.ok(this.rows.filter(predicate));
   },
+  findByIdResult: function(slotId) {
+    if (this.revalidationFailure) return this.revalidationFailure;
+    const row = this.rows.find(function(item) { return item.slot_id === slotId; });
+    return sandbox.Result.ok(row || null);
+  },
   isOperationallyAvailable: function(value) { return value === true || value === 'TRUE'; },
   atomicUpdate: function(slotId, decision) {
     if (this.markBehavior) return this.markBehavior(slotId, decision);
-    return decision({ slot_id: slotId });
+    const row = this.rows.find(function(item) { return item.slot_id === slotId; });
+    if (!row) return sandbox.Result.fail('SLOT_NOT_FOUND', 'missing');
+    const result = decision(row);
+    if (result && result.ok && result.data) Object.assign(row, result.data);
+    return result;
   },
-  markBehavior: null
+  markBehavior: null,
+  revalidationFailure: null
 };
 sandbox.LogRepository = { write: function(entry) { logEntries.push(entry); } };
 
@@ -76,9 +103,13 @@ function slot(id, start, extra) {
     date: '2026-10-14'
   }, extra || {});
 }
+let totalTests = 0;
+let passedTests = 0;
 function run(name, fn) {
+  totalTests++;
   try {
     fn();
+    passedTests++;
     console.log('PASS', name);
   } catch (e) {
     console.error('FAIL', name);
@@ -88,8 +119,22 @@ function run(name, fn) {
 }
 function reset(rows) {
   sandbox.SlotRepository.rows = rows || [];
+  sandbox.SlotRepository.queryResult = function(predicate) {
+    if (this.queryFailure) return this.queryFailure;
+    return sandbox.Result.ok(this.rows.filter(predicate));
+  };
+  settingsReadCalls = 0;
+  busCalculationCalls = 0;
+  settingsReadFailure = null;
+  busCalculationFailure = null;
   sandbox.SlotRepository.queryFailure = null;
   sandbox.SlotRepository.markBehavior = null;
+  sandbox.SlotRepository.revalidationFailure = null;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    if (this.revalidationFailure) return this.revalidationFailure;
+    const row = this.rows.find(function(item) { return item.slot_id === slotId; });
+    return sandbox.Result.ok(row || null);
+  };
   logEntries.length = 0;
 }
 
@@ -177,4 +222,258 @@ run('empty candidate set is successful with zero counts', function() {
   assert.strictEqual(result.data.sent, 0);
 });
 
-if (process.exitCode !== 1) console.log('7/7 PASS');
+
+run('candidate canceled after collection is skipped before provider send', function() {
+  const candidate = slot('cancel-before-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  // Simulate another operation canceling the slot after the candidate query
+  // has captured it but before processPendingReminders reaches this job.
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.status = 'CANCELLED';
+    return originalFind.call(this, slotId);
+  };
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() {
+    sendCalls++;
+    return ok({});
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.skipped, 1);
+  assert.strictEqual(sendCalls, 0);
+});
+
+run('candidate operationally closed or already marked after collection is skipped', function() {
+  const candidate = slot('closed-before-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.is_available = false;
+    return originalFind.call(this, slotId);
+  };
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.skipped, 1);
+  assert.strictEqual(sendCalls, 0);
+});
+
+run('slot revalidation read failure prevents send and is reported', function() {
+  reset([slot('read-failed', '2026-10-14T10:00:00.000Z')]);
+  sandbox.SlotRepository.revalidationFailure = fail('SLOT_READ_FAILED', 'read failed');
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.details.counts.sendFailed, 1);
+  assert.strictEqual(sendCalls, 0);
+  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_REVALIDATE_FAILED'; }));
+});
+
+
+run('delivery uses the freshly revalidated slot owner phone', function() {
+  const candidate = slot('fresh-owner', '2026-10-14T10:00:00.000Z', { phone: 'old-recipient' });
+  reset([candidate]);
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.phone = 'fresh-recipient';
+    return originalFind.call(this, slotId);
+  };
+  let deliveredTo = null;
+  const result = service.processPendingReminders(function(phone) {
+    deliveredTo = phone;
+    return ok({});
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(deliveredTo, 'fresh-recipient');
+});
+
+
+run('marker mutation refuses a slot that is no longer confirmed', function() {
+  const canceled = slot('canceled-before-marker', '2026-10-14T10:00:00.000Z', { status: 'CANCELLED' });
+  reset([canceled]);
+  const result = service.markReminderSent(canceled.slot_id);
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'REMINDER_SLOT_NOT_ELIGIBLE');
+  assert.strictEqual(canceled.Reminder_sent, '');
+});
+
+
+run('already-sent marker observed after collection prevents provider send', function() {
+  const candidate = slot('marked-before-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  const originalFind = sandbox.SlotRepository.findByIdResult;
+  sandbox.SlotRepository.findByIdResult = function(slotId) {
+    candidate.Reminder_sent = 'TRUE';
+    return originalFind.call(this, slotId);
+  };
+  let sendCalls = 0;
+  const result = service.processPendingReminders(function() { sendCalls++; return ok({}); });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.skipped, 1);
+  assert.strictEqual(sendCalls, 0);
+});
+
+run('retry after successful send and failed marker can duplicate delivery', function() {
+  const candidate = slot('marker-retry', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  let deliveries = 0;
+  sandbox.SlotRepository.markBehavior = function() {
+    return fail('UPDATE_FAILED', 'marker write failed');
+  };
+  const first = service.processPendingReminders(function() { deliveries++; return ok({}); });
+  assert.strictEqual(first.ok, false);
+  assert.strictEqual(first.error.details.counts.markFailed, 1);
+  sandbox.SlotRepository.markBehavior = null;
+  const retry = service.processPendingReminders(function() { deliveries++; return ok({}); });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(deliveries, 2, 'at-least-once retry can resend after marker persistence failure');
+});
+
+run('overlapping Scheduler invocations can both send before the first marker', function() {
+  const candidate = slot('overlap', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  let deliveries = 0;
+  let nestedResult = null;
+  const outer = service.processPendingReminders(function() {
+    deliveries++;
+    nestedResult = service.processPendingReminders(function() {
+      deliveries++;
+      return ok({});
+    });
+    return ok({});
+  });
+  assert.strictEqual(outer.ok, true);
+  assert.strictEqual(nestedResult.ok, true);
+  assert.strictEqual(deliveries, 2,
+    'interleaved invocations can both pass revalidation before either writes Reminder_sent');
+});
+
+run('unknown provider outcome followed by retry may duplicate a delivered reminder', function() {
+  const candidate = slot('unknown-send', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  let providerAccepted = 0;
+  const first = service.processPendingReminders(function() {
+    providerAccepted++;
+    throw new Error('connection lost after provider acceptance');
+  });
+  assert.strictEqual(first.ok, false);
+  assert.strictEqual(first.error.details.counts.sendFailed, 1);
+  const retry = service.processPendingReminders(function() {
+    providerAccepted++;
+    return ok({});
+  });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(providerAccepted, 2);
+});
+
+run('empty candidate collection does not read Settings', function() {
+  reset([]);
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.length, 0);
+  assert.strictEqual(settingsReadCalls, 0);
+  assert.strictEqual(busCalculationCalls, 0);
+});
+
+run('malformed successful candidate payload fails closed', function() {
+  reset([]);
+  sandbox.SlotRepository.queryResult = function() { return ok(null); };
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'REMINDER_CANDIDATE_RESULT_INVALID');
+  assert.strictEqual(settingsReadCalls, 0);
+});
+
+run('one Settings snapshot and one bus calculation per candidate feed both renderers', function() {
+  reset([
+    slot('snapshot-one', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-TIME-ONE' }),
+    slot('snapshot-two', '2026-10-14T10:30:00.000Z', { time: 'PRIVATE-TIME-TWO' })
+  ]);
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(settingsReadCalls, 1);
+  assert.strictEqual(busCalculationCalls, 2);
+  assert.strictEqual(result.data.length, 2);
+  result.data.forEach(function(job) {
+    assert.strictEqual(job.deliveryOptions.kind, 'REMINDER');
+    assert.strictEqual(job.deliveryOptions.templateParameters[1], 'B1');
+    assert.ok(job.message.indexOf('رقم الباص: B1') !== -1);
+    assert.ok(job.message.indexOf('09:00 صباحًا') !== -1, 'display uses the existing Arabic time formatter');
+    assert.ok(job.message.indexOf('PRIVATE-TIME') === -1);
+    assert.ok(job.deliveryOptions.templateParameters.indexOf('PRIVATE-TIME-ONE') === -1);
+    assert.ok(job.deliveryOptions.templateParameters.indexOf('PRIVATE-TIME-TWO') === -1);
+  });
+});
+
+run('Settings snapshot failure preserves the no-bus patient-safe fallback', function() {
+  reset([slot('settings-failed', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-EXACT-TIME' })]);
+  settingsReadFailure = fail('SETTINGS_READ_FAILED', 'Settings unavailable');
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(settingsReadCalls, 1);
+  assert.strictEqual(busCalculationCalls, 0);
+  assert.strictEqual(result.data[0].deliveryOptions.kind, 'REMINDER_NO_BUS');
+  assert.strictEqual(result.data[0].deliveryOptions.templateParameters.length, 1);
+  assert.ok(result.data[0].message.indexOf('PRIVATE-EXACT-TIME') === -1);
+});
+
+run('bus calculation failure uses no-bus fallback without exposing exact slot time', function() {
+  reset([slot('bus-failed', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-EXACT-TIME' })]);
+  busCalculationFailure = fail('BUS_CALC_ERROR', 'calculation failed');
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data[0].deliveryOptions.kind, 'REMINDER_NO_BUS');
+  assert.ok(result.data[0].message.indexOf('PRIVATE-EXACT-TIME') === -1);
+});
+
+run('BusNumberCalculator accepts an explicit snapshot and preserves legacy one-argument calls', function() {
+  const calculatorSandbox = vm.createContext({});
+  let legacyReads = 0;
+  calculatorSandbox.Result = sandbox.Result;
+  calculatorSandbox.LegacySlotTimeParser = {
+    toComparableTime: function(value) { return Date.parse(value); }
+  };
+  calculatorSandbox.DateUtils = {
+    normalizeTime: function(value) {
+      if (value && typeof value.getUTCHours === 'function') {
+        return String(value.getUTCHours()).padStart(2, '0') + ':' +
+          String(value.getUTCMinutes()).padStart(2, '0');
+      }
+      return value || null;
+    }
+  };
+  calculatorSandbox.SettingsRepository = {
+    getAll: function() { legacyReads++; return { work_start: '09:00' }; },
+    getSlotDurationMinutes: function() { legacyReads++; return 30; },
+    getSlotDurationInfo: function(settings) {
+      return { minutes: Number(settings['Slot Duration (min)']) > 0
+        ? Number(settings['Slot Duration (min)']) : 30 };
+    }
+  };
+  vm.runInContext(
+    fs.readFileSync(path.join(ROOT, 'BusNumberCalculator.js'), 'utf8') +
+      '\nthis.Calculator = BusNumberCalculator;',
+    calculatorSandbox,
+    { filename: 'BusNumberCalculator.js' }
+  );
+  const slotValue = { sort_key: '2026-10-14T10:00:00.000Z' };
+  const snapshotResult = calculatorSandbox.Calculator.fromSlot(slotValue, {
+    work_start: '09:00',
+    'Slot Duration (min)': 30
+  });
+  assert.strictEqual(snapshotResult.ok, true);
+  assert.strictEqual(snapshotResult.data.busNumber, 3);
+  const defaultDurationResult = calculatorSandbox.Calculator.fromSlot(slotValue, {
+    work_start: '09:00'
+  });
+  assert.strictEqual(defaultDurationResult.ok, true);
+  assert.strictEqual(defaultDurationResult.data.busNumber, 3,
+    'missing configured duration preserves the repository default fallback');
+  assert.strictEqual(legacyReads, 0, 'explicit snapshots must not reread Settings');
+  const legacyResult = calculatorSandbox.Calculator.fromSlot(slotValue);
+  assert.strictEqual(legacyResult.ok, true);
+  assert.strictEqual(legacyResult.data.busNumber, 3);
+  assert.strictEqual(legacyReads, 2, 'one-argument API retains the legacy Settings reads');
+});
+
+if (process.exitCode !== 1) console.log(passedTests + '/' + totalTests + ' PASS');

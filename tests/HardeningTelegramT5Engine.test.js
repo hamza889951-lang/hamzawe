@@ -176,7 +176,11 @@ function createEngine() {
   sandbox.GoogleSheets = {
     getAllRows: function(name) {
       if (name === sandbox.Config.VOCABULARY.SHEETS.SETTINGS) return [Object.assign({}, settings)];
-      return sheet(name).rows.map(function(row) { return Object.assign({}, row); });
+      return sheet(name).rows.map(function(row, index) {
+        var copy = Object.assign({}, row);
+        if (name === sandbox.Config.VOCABULARY.SHEETS.AVAILABILITY) copy._rowNumber = index + 2;
+        return copy;
+      });
     },
     queryRows: function(name, predicate) { return sandbox.GoogleSheets.getAllRows(name).filter(predicate); },
     getHeaders: function(name) { return sheet(name).headers.slice(); },
@@ -192,6 +196,13 @@ function createEngine() {
       target.headers.forEach(function(h) { row[h] = Object.prototype.hasOwnProperty.call(rowObject, h) ? rowObject[h] : ''; });
       target.rows.push(row);
       return true;
+    },
+    updateRowsFieldsByRowNumbers: function(name, rowNumbers, fields) {
+      if (env.sheetUpdateFail && name === 'Availability') throw new Error('SHEETS_UPDATE_FAILED');
+      rowNumbers.forEach(function(rowNumber) {
+        Object.assign(sheet(name).rows[rowNumber - 2], fields);
+      });
+      return { updated: rowNumbers.length, writes: 1 };
     },
     updateRowByColumn: function(name, column, value, fields) {
       if (env.sheetUpdateFail && name === 'Availability') throw new Error('SHEETS_UPDATE_FAILED');
@@ -227,6 +238,7 @@ function createEngine() {
     ['ProcessedMessagesRepository.js', 'ProcessedMessagesRepository'], ['ProcessedMessagesService.js', 'ProcessedMessagesService'],
     ['Application/MessagingPolicyService.js', 'MessagingPolicyService'],
     ['Repositories/ChannelBindingRepository.js', 'ChannelBindingRepository'],
+    ['Domain/PatientInteractiveIntentMap.js', 'PatientInteractiveIntentMap'],
     ['Infrastructure/TelegramAdapter.js', 'TelegramAdapter'], ['Application/ChannelIdentityService.js', 'ChannelIdentityService'],
     ['TelegramWebhook.js', 'TelegramWebhook']
   ].forEach(function(pair) { load(pair[0], pair[1]); });
@@ -653,16 +665,18 @@ test('T5-X2 — last_inbound_at_ms (the WhatsApp 24h window) is written by Whats
   assert.ok(Number(conversationOf(env, PHONE_1)[0].last_inbound_at_ms) > Number(afterWa), 'a later WhatsApp message advances it');
 });
 
-test('T5-X3 — a Telegram-only patient has no WhatsApp window, so a Telegram failure falls back to a WhatsApp TEMPLATE (never free text)', function() {
+test('T5-X3 — ambiguous Telegram-only proactive failure suppresses cross-channel WhatsApp fallback', function() {
   const env = createEngine();
   runScript('tg', env, TG_CTX, [['first'], ['start'], ['name', NAME_1], ['confirm']]);
   env.worker.sent.length = 0;
   env.worker.mode = 'down';
   const r = env.sandbox.MessagingPolicyService.sendProactive(PHONE_1, 'تذكير بموعدك', { kind: 'REMINDER', templateParameters: ['d', 'b', 't'], buttonPayloads: ['HAMZAWE_CHANGE', 'HAMZAWE_CANCEL'] });
-  assert.strictEqual(r.ok, true);
-  assert.strictEqual(env.wa.templates.length, 1, 'outside any window WhatsApp must use a template');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.error.code, 'TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN');
+  assert.strictEqual(env.wa.templates.length, 0);
   assert.strictEqual(env.wa.text.length, 0);
   assert.ok(env.logs.some(function(l) { return l.command === 'TELEGRAM_PROACTIVE_FAILED'; }));
+  assert.ok(env.logs.some(function(l) { return l.command === 'TELEGRAM_PROACTIVE_OUTCOME_UNKNOWN'; }));
 });
 
 test('T5-X4 — a reminder to a bound patient goes to Telegram first, with working inline buttons', function() {

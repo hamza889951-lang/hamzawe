@@ -205,6 +205,7 @@ function createEnv() {
   load('Infrastructure/Lock.js', 'Lock');
   load('Infrastructure/GoogleSheets.js', 'GoogleSheets');
   load('Repositories/ChannelBindingRepository.js', 'ChannelBindingRepository');
+  load('Domain/PatientInteractiveIntentMap.js', 'PatientInteractiveIntentMap');
   load('Infrastructure/TelegramAdapter.js', 'TelegramAdapter');
   load('Application/ChannelIdentityService.js', 'ChannelIdentityService');
 

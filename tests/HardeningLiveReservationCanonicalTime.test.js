@@ -89,7 +89,9 @@ sandbox.DateUtils = {
   }
 };
 sandbox.ConversationRepository = {
-  moveToWaitingConfirmation: function() {}
+  moveToWaitingConfirmation: function() {
+    return sandbox.Result.ok({ state: 'WAITING_CONFIRMATION' });
+  }
 };
 sandbox.CommandExecutor = {
   execute: function(command, context, fn) { return fn(); }

@@ -97,11 +97,22 @@ function createSandbox() {
   sandbox.BookingService = {
     handleIncomingMessage: function(phone, message) {
       state.patientCalls.push({ kind: 'book', phone: phone, message: message });
-      return sandbox.Result.ok({
-        reply: 'PATIENT_BOOK_REPLY',
-        conversationState: sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
-      });
-    }
+      return sandbox.Result.ok({ reply: 'PATIENT_BOOK_REPLY',
+        conversationState: sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN });
+    },
+    handleIncomingMessageFromRouter: function(phone, message) {
+      var current = state.conversationState;
+      var special = ['RESCHEDULE_MENU','RESCHEDULE_DATE_SELECTION','RESCHEDULE_BUS_SELECTION',
+        'RESCHEDULE_CONFIRMATION','RESCHEDULE_PROCESSING'].indexOf(current) !== -1 ||
+        current === sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED ||
+        current === sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_DISRUPTION_CONFIRMATION ||
+        (current === sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION &&
+          String(message).trim() === '2');
+      return special ? sandbox.Result.ok({ _routerDispatch: { conversationState: current } })
+        : this.handleIncomingMessage(phone, message);
+    },
+    handleBookedFallback: function() { return sandbox.Result.ok({ reply: 'BOOKED_FALLBACK' }); },
+    handleUnsupportedRouterState: function(phone) { return this.handleIncomingMessage(phone, 'unsupported'); }
   };
   sandbox.ChangeService = {
     changeReservation: function(phone) {

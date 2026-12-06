@@ -109,6 +109,17 @@ const PatientRescheduleService = {
         existing.data.session.reschedule_phase) {
       return this._menuReply(existing.data.session, channel);
     }
+    const expectedConversationState = sourceStatus === Config.VOCABULARY.STATUS.RESERVED
+      ? Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
+      : Config.VOCABULARY.CONVERSATION_STATE.BOOKED;
+    if (!existing.data.exists || existing.data.state !== expectedConversationState) {
+      return Result.fail('RESCHEDULE_SOURCE_STATE_STALE',
+        'Conversation state changed before the rescheduling entry was accepted', {
+          expectedState: expectedConversationState,
+          actualState: existing.data.state || null,
+          sourceStatus: sourceStatus
+        });
+    }
 
     const now = Clock.now();
     const expires = DateUtils.addMinutes(now, this.SESSION_TIMEOUT_MINUTES);

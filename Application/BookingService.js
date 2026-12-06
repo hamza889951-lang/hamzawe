@@ -88,33 +88,64 @@ const BookingService = {
    * @returns {Result} data: { reply: string, conversationState: string }
    */
   handleIncomingMessage(rawPhone, rawMessage) {
+    return this._handleIncomingMessage(rawPhone, rawMessage, false);
+  },
+
+  /**
+   * Router entry: BookingService owns the one fresh Conversation lookup.
+   * Ordinary states are handled from that same row; special states return
+   * only a bounded route directive for Router to dispatch.
+   */
+  handleIncomingMessageFromRouter(rawPhone, rawMessage) {
+    return this._handleIncomingMessage(rawPhone, rawMessage, true);
+  },
+
+  _handleIncomingMessage(rawPhone, rawMessage, routerDispatch) {
     const normalizedPhone = PhoneUtils.normalize(rawPhone);
     const phoneCheck = Validators.validatePhone(normalizedPhone);
     if (!phoneCheck.ok) return phoneCheck;
     const phone = phoneCheck.data;
-
     const conversation = ConversationRepository.findByPhone(phone);
 
-    if (!conversation) {
-      return this._handleFirstContact(phone);
+    if (routerDispatch && conversation &&
+        this._requiresRouterDispatch(conversation.state, rawMessage)) {
+      return Result.ok({ _routerDispatch: { conversationState: conversation.state } });
     }
+    if (!conversation) return this._handleFirstContact(phone);
 
     switch (conversation.state) {
       case Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN:
         return this._handleMenuMain(phone);
-
       case Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME:
         return this._handleWaitingName(phone, rawMessage);
-
       case Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION:
         return this._handleWaitingConfirmation(phone, rawMessage, conversation);
-
       case Config.VOCABULARY.CONVERSATION_STATE.BOOKED:
         return this._handleBooked();
-
       default:
         return this._handleUnknownState(phone);
     }
+  },
+
+  _requiresRouterDispatch(conversationState, rawMessage) {
+    const state = Config.VOCABULARY.CONVERSATION_STATE;
+    const rescheduleStates = [
+      'RESCHEDULE_MENU', 'RESCHEDULE_DATE_SELECTION', 'RESCHEDULE_BUS_SELECTION',
+      'RESCHEDULE_CONFIRMATION', 'RESCHEDULE_PROCESSING'
+    ];
+    return conversationState === state.BOOKED ||
+      conversationState === state.WAITING_DISRUPTION_CONFIRMATION ||
+      rescheduleStates.indexOf(conversationState) !== -1 ||
+      (conversationState === state.WAITING_CONFIRMATION &&
+       String(rawMessage === undefined || rawMessage === null ? '' : rawMessage).trim() === '2');
+  },
+
+  handleBookedFallback() {
+    return this._handleBooked();
+  },
+
+  handleUnsupportedRouterState(rawPhone) {
+    return this._handleUnknownState(PhoneUtils.normalize(rawPhone));
   },
 
   // ─────────────────────────────────────
@@ -197,7 +228,8 @@ const BookingService = {
   },
 
   _handleMenuMain(phone) {
-    ConversationRepository.moveToWaitingName(phone);
+    const transitionResult = ConversationRepository.moveToWaitingName(phone);
+    if (!transitionResult || !transitionResult.ok) return transitionResult || Result.fail('CONVERSATION_STATE_WRITE_FAILED', 'Conversation state transition returned no Result');
     return Result.ok({
       reply: 'الرجاء إرسال اسمك الثلاثي لإكمال الحجز.',
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME
@@ -260,9 +292,16 @@ const BookingService = {
       return commandResult;
     }
 
-    ConversationRepository.moveToWaitingConfirmation(
+    const transitionResult = ConversationRepository.moveToWaitingConfirmation(
       phone, patientName, commandResult.data.slotId
     );
+    if (!transitionResult || !transitionResult.ok) {
+      return Result.fail(
+        'CONVERSATION_STATE_AFTER_RESERVATION_FAILED',
+        'Reservation was created but WAITING_CONFIRMATION was not persisted',
+        { slotId: commandResult.data.slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
+      );
+    }
 
     // ── قرار مالك المشروع: التاريخ يبقى ظاهرًا دائمًا مع رقم الباص ──
     // (رقم الباص وحده لا يخبر المريض بأي يوم هو الموعد)
@@ -306,7 +345,8 @@ const BookingService = {
 
     const slotId = conversation.slot_id;
     if (!slotId) {
-      ConversationRepository.resetToMenuMain(phone);
+      const resetResult = ConversationRepository.resetToMenuMain(phone);
+      if (!resetResult || !resetResult.ok) return resetResult || Result.fail('CONVERSATION_RESET_FAILED', 'Conversation reset returned no Result');
       return Result.ok({
         reply: 'حدث خطأ في بيانات الحجز، تم إعادة الضبط. أرسل أي رسالة للبدء من جديد.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
@@ -326,7 +366,14 @@ const BookingService = {
       });
     }
 
-    ConversationRepository.moveToBooked(phone);
+    const transitionResult = ConversationRepository.moveToBooked(phone);
+    if (!transitionResult || !transitionResult.ok) {
+      return Result.fail(
+        'CONFIRMED_BOOKING_CONVERSATION_SYNC_FAILED',
+        'Appointment is confirmed but BOOKED conversation state was not persisted',
+        { slotId: slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
+      );
+    }
 
     const confirmedDisplay = 'بتاريخ ' + DateUtils.formatDateDisplay(commandResult.data.date) +
       '\nرقم الباص: ' + commandResult.data.busNumber +
@@ -385,8 +432,24 @@ const BookingService = {
       Config.VOCABULARY.COMMANDS.CONFIRM_RESERVATION,
       { phone: phone, slotId: slotId },
       function() {
+        // One operation-scoped Settings snapshot: avoid repeated Sheets reads
+        // and keep external I/O outside the slot's ScriptLock critical section.
+        var settingsResult = SettingsRepository.getSettingsResult();
+        if (!settingsResult || !settingsResult.ok || !settingsResult.data) {
+          return settingsResult && !settingsResult.ok
+            ? settingsResult
+            : Result.fail('SETTINGS_READ_FAILED', 'Unable to read clinic settings for reservation confirmation');
+        }
+        var settings = settingsResult.data;
+        var workStart = BookingService._parseHourMinuteText(settings.work_start);
+        if (!workStart) {
+          return Result.fail('BOOKING_PRESENTATION_ERROR', 'Invalid work_start in Settings');
+        }
+        var clinicWorkStartDisplay = BookingService._formatArabicClinicTime(workStart.hour, workStart.minute);
+        var slotDurationInfo = SettingsRepository.getSlotDurationInfo(settings);
+        var slotDurationMinutes = slotDurationInfo.minutes;
+
         var confirmedBusNumber = null;
-        var clinicWorkStartDisplay = null;
 
         const updateResult = SlotRepository.atomicUpdate(slotId, function(freshSlot) {
           if (freshSlot.phone !== phone) {
@@ -404,11 +467,8 @@ const BookingService = {
 
           const busResult = BusNumberCalculator.fromSlot(freshSlot);
           if (!busResult.ok) return busResult;
-          const workStartResult = BookingService._getClinicWorkStartDisplay();
-          if (!workStartResult.ok) return workStartResult;
 
           confirmedBusNumber = busResult.data.busNumber;
-          clinicWorkStartDisplay = workStartResult.data;
 
           return Result.ok({ status: Config.VOCABULARY.STATUS.CONFIRMED });
         });
@@ -428,7 +488,7 @@ const BookingService = {
         const startTime = startMs !== null ? DateUtils.fromTimestamp(startMs) : null;
         // ── مدة الفتحة عبر SettingsRepository (مصدر الحقيقة الوحيد) ──
         const endTime = startTime
-          ? DateUtils.addMinutes(startTime, SettingsRepository.getSlotDurationMinutes())
+          ? DateUtils.addMinutes(startTime, slotDurationMinutes)
           : null;
 
         // ── أمر تنفيذ معماري: عرض رقم الباص للعيادة في التقويم ──
@@ -490,7 +550,8 @@ const BookingService = {
   },
 
   _handleUnknownState(phone) {
-    ConversationRepository.resetToMenuMain(phone);
+    const resetResult = ConversationRepository.resetToMenuMain(phone);
+    if (!resetResult || !resetResult.ok) return resetResult || Result.fail('CONVERSATION_RESET_FAILED', 'Conversation reset returned no Result');
     return Result.ok({
       reply: 'حدث خطأ غير متوقع، تم إعادة ضبط محادثتك. أرسل أي رسالة للبدء من جديد.',
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN

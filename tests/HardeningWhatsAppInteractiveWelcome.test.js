@@ -29,7 +29,11 @@ const context = {
   console: console
 };
 
-vm.runInNewContext(source + '\nthis.__adapter = WhatsAppAdapter;', context);
+const intentMapSource = fs.readFileSync(
+  require.resolve('../Domain/PatientInteractiveIntentMap.js'),
+  'utf8'
+);
+vm.runInNewContext(intentMapSource + '\n' + source + '\nthis.__adapter = WhatsAppAdapter;', context);
 const adapter = context.__adapter;
 
 adapter._verifyGatewayEnvelope = function() {

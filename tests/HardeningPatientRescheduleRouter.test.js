@@ -36,6 +36,13 @@ const context = {
   ConversationRepository: {
     findByPhone: phone => ({ phone: phone, state: conversationState })
   },
+  BookingService: {
+    handleIncomingMessageFromRouter: function() {
+      return context.Result.ok({ _routerDispatch: { conversationState: conversationState } });
+    },
+    handleBookedFallback: function() { return context.Result.ok({ reply: 'BOOKED_FALLBACK' }); },
+    handleUnsupportedRouterState: function() { return context.Result.ok({ reply: 'UNKNOWN_FALLBACK' }); }
+  },
   PatientRescheduleService: {
     handleIncomingMessage: function(phone, message, options) {
       calls.push({ phone: phone, message: message, options: options });

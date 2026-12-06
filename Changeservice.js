@@ -170,9 +170,16 @@ const ChangeService = {
       });
     }
 
-    ConversationRepository.moveToWaitingConfirmation(
+    const transitionResult = ConversationRepository.moveToWaitingConfirmation(
       phone, oldSlot.patient_name, commandResult.data.slotId
     );
+    if (!transitionResult || !transitionResult.ok) {
+      return Result.fail(
+        'RESERVATION_CONVERSATION_SYNC_FAILED',
+        'Replacement reservation exists but WAITING_CONFIRMATION was not persisted',
+        { slotId: commandResult.data.slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
+      );
+    }
 
     const preConfirmDisplay = 'بتاريخ ' + DateUtils.formatDateDisplay(commandResult.data.date) +
       ' — الباص رقم: ' + commandResult.data.busNumber +
@@ -259,6 +266,35 @@ const ChangeService = {
       Config.VOCABULARY.COMMANDS.CHANGE_APPOINTMENT,
       { phone: phone, slotId: oldSlot.slot_id },
       function() {
+        // One operation-scoped Settings snapshot supplies both patient-facing
+        // clinic start and Calendar event duration. Resolve it before reserving
+        // the replacement so a Settings failure cannot strand a new RESERVED
+        // slot or force an unnecessary B6 recovery case.
+        const settingsResult = SettingsRepository.getSettingsResult();
+        if (!settingsResult || !settingsResult.ok || !settingsResult.data) {
+          const rejected = B6LifecycleService.rejectNoEffect(
+            ctx,
+            'SETTINGS_READ_FAILED',
+            settingsResult && settingsResult.error ? settingsResult.error : null
+          );
+          if (!rejected.ok) return rejected;
+          return settingsResult && !settingsResult.ok
+            ? settingsResult
+            : Result.fail('SETTINGS_READ_FAILED', 'Unable to read clinic settings for confirmed change');
+        }
+        const settings = settingsResult.data;
+        const parsedWorkStart = ChangeService._parseHourMinuteText(settings.work_start);
+        if (!parsedWorkStart) {
+          const rejected = B6LifecycleService.rejectNoEffect(ctx, 'INVALID_WORK_START_SETTINGS', null);
+          if (!rejected.ok) return rejected;
+          return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE', 'Invalid work_start in Settings');
+        }
+        const clinicWorkStartDisplay = ChangeService._formatArabicClinicTime(
+          parsedWorkStart.hour,
+          parsedWorkStart.minute
+        );
+        const slotDurationMinutes = SettingsRepository.getSlotDurationInfo(settings).minutes;
+
         const reservedUntil = DateUtils.addMinutes(
           Clock.now(),
           Config.SYSTEM_POLICY.RESERVATION_TIMEOUT_MINUTES
@@ -306,11 +342,6 @@ const ChangeService = {
         if (!busResult.ok) {
           return B6LifecycleService.enterUnresolved(ctx, 'PATIENT_PRESENTATION_UNAVAILABLE', busResult.error);
         }
-        const workStartResult = ChangeService._getClinicWorkStartDisplay();
-        if (!workStartResult.ok) {
-          return B6LifecycleService.enterUnresolved(ctx, 'PATIENT_PRESENTATION_UNAVAILABLE', workStartResult.error);
-        }
-
         const confirmResult = SlotRepository.atomicUpdate(newSlot.slot_id, function(freshNew) {
           if (freshNew.phone !== phone) {
             return Result.fail(
@@ -348,7 +379,7 @@ const ChangeService = {
         const startMs = LegacySlotTimeParser.toComparableTime(newSlot.sort_key);
         const startTime = startMs !== null ? DateUtils.fromTimestamp(startMs) : null;
         const endTime = startTime
-          ? DateUtils.addMinutes(startTime, SettingsRepository.getSlotDurationMinutes())
+          ? DateUtils.addMinutes(startTime, slotDurationMinutes)
           : null;
         if (!startTime || !endTime) {
           return B6LifecycleService.enterUnresolved(
@@ -548,7 +579,7 @@ const ChangeService = {
           time: newSlot.time,
           calendarEventId: ctx.calendarEventId,
           busNumber: busResult.data.busNumber,
-          clinicWorkStartDisplay: workStartResult.data,
+          clinicWorkStartDisplay: clinicWorkStartDisplay,
           releasePending: completion.data.releasePending === true
         });
       }

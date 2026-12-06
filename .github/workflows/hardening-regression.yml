@@ -31,7 +31,11 @@ jobs:
           set -euo pipefail
           node --check Infrastructure/GoogleCalendar.js
           node --check Infrastructure/GoogleSheets.js
+          node --check Repositories/SlotRepository.js
+          node --check Application/MaintenanceService.js
+          node --check tests/HardeningExpiredReservationCleanup.test.js
           node --check Application/BookingService.js
+          node --check tests/HardeningBookingConfirmationEfficiency.test.js
           node --check Application/B6LifecycleService.js
           node --check AvailabilityArchiveRepository.js
           node --check RetentionService.js
@@ -70,6 +74,12 @@ jobs:
           node --check Utils/DateUtils.js
           node --check Utils/IdGenerator.js
           node --check tests/HardeningPatientRescheduleService.test.js
+
+      - name: Targeted Booking confirmation operation-efficiency test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningBookingConfirmationEfficiency.test.js
 
       - name: Targeted Calendar verification test
         shell: bash
@@ -130,6 +140,12 @@ jobs:
           node tests/HardeningWebhookInteractiveList.test.js
           node tests/HardeningTelegramT3Worker.test.js
           node tests/HardeningTelegramT4.test.js
+          node tests/HardeningPatientInteractiveIntentMap.test.js
+          node tests/HardeningConversationStatePersistence.test.js
+          node tests/HardeningConversationDoctorSession.test.js
+          node tests/HardeningMessagingPolicyTelegramFallback.test.js
+          node tests/HardeningPatientRescheduleSessionRepository.test.js
+          node tests/HardeningRegressionRouterBookingLookup.test.js
 
       - name: Targeted Schedule Promotion Ledger repository schema test
         shell: bash
@@ -143,6 +159,21 @@ jobs:
           set -euo pipefail
           node tests/HardeningSchedulePromotion.test.js
 
+      - name: Targeted batched expired reservation cleanup test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningExpiredReservationCleanup.test.js
+          node tests/HardeningMaintenanceService.test.js
+
+      - name: Targeted locked slot expiration test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check Repositories/SlotRepository.js
+          node --check tests/HardeningSlotExpiration.test.js
+          node tests/HardeningSlotExpiration.test.js
+
       - name: Full hardening regression
         shell: bash
         run: |
@@ -151,3 +182,9 @@ jobs:
             echo "===== ${test_file} ====="
             node "${test_file}"
           done
+
+      - name: Cloudflare WhatsApp Worker unit test
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run gateway:cloudflare:test

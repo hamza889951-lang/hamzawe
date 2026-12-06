@@ -141,63 +141,232 @@ const SlotRepository = {
     return Result.ok(Object.assign({ slotId: slotId }, decision.data));
   },
 
-  cleanupExpiredReservation: function(slotId, nowMs) {
-    return Lock.runExclusive('maintenance', function() {
-      var slot = SlotRepository.findById(slotId);
-      if (!slot) {
-        return Result.fail('NOT_FOUND', 'Slot ' + slotId + ' does not exist');
+  /**
+   * Expire open slots as one repository-owned critical section.
+   * Candidate discovery and final state/time validation use the same fresh
+   * snapshot while holding the script-wide lock shared with atomic slot writes.
+   * Only the status column is written; row snapshots are never written back.
+   */
+  expirePassedFreeSlots: function(nowMs) {
+    return Lock.runExclusive('maintenance-expiration', function() {
+      var rows;
+      try {
+        rows = GoogleSheets.getAllRows(Config.VOCABULARY.SHEETS.AVAILABILITY);
+      } catch (e) {
+        return Result.fail('SLOT_EXPIRATION_READ_FAILED',
+          'Failed to read Availability during expiration', { message: e.message });
       }
 
-      if (slot.status !== Config.VOCABULARY.STATUS.RESERVED) {
-        return Result.ok({
-          status: 'SKIPPED_STATE',
-          slotId: slotId,
-          currentStatus: slot.status
-        });
-      }
-
-      var until = Number(slot.reserved_until_unix);
-      if (isNaN(until)) {
-        return Result.ok({
-          status: 'SKIPPED_STATE',
-          slotId: slotId,
-          reason: 'INVALID_EXPIRY'
-        });
-      }
-
-      if (until >= nowMs) {
-        return Result.ok({
-          status: 'SKIPPED_NOT_EXPIRED',
-          slotId: slotId,
-          reservedUntilUnix: until
-        });
-      }
-
-      var updated = GoogleSheets.updateRowByColumn(
-        Config.VOCABULARY.SHEETS.AVAILABILITY,
-        'slot_id',
-        slotId,
-        {
-          status: Config.VOCABULARY.STATUS.FREE,
-          patient_name: '',
-          phone: '',
-          reserved_until: '',
-          reserved_until_unix: ''
+      var seenIds = {};
+      var rowNumbers = [];
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!row || !row.slot_id || !Number.isInteger(row._rowNumber)) {
+          return Result.fail('SLOT_EXPIRATION_INVALID_ROW',
+            'Availability contains a row without a valid slot_id/row number',
+            { rowNumber: row && row._rowNumber });
         }
-      );
+        var id = String(row.slot_id);
+        if (seenIds[id]) {
+          return Result.fail('SLOT_EXPIRATION_DUPLICATE_SLOT_ID',
+            'Duplicate slot_id prevents safe expiration',
+            { slotId: id });
+        }
+        seenIds[id] = true;
 
-      if (!updated) {
-        return Result.fail(
-          'UPDATE_FAILED',
-          'Failed to update slot ' + slotId + ' during cleanup',
-          { slotId: slotId }
-        );
+        if (row.status !== Config.VOCABULARY.STATUS.FREE) continue;
+        var slotTime = LegacySlotTimeParser.toComparableTime(row.sort_key);
+        if (slotTime === null || slotTime >= nowMs) continue;
+        rowNumbers.push(row._rowNumber);
       }
+
+      if (rowNumbers.length === 0) return Result.ok({ expired: 0, writes: 0 });
+      try {
+        var write = GoogleSheets.updateColumnValuesByRowNumbers(
+          Config.VOCABULARY.SHEETS.AVAILABILITY,
+          'status',
+          rowNumbers,
+          Config.VOCABULARY.STATUS.EXPIRED
+        );
+        return Result.ok({ expired: write.updated, writes: write.writes });
+      } catch (e) {
+        return Result.fail('SLOT_EXPIRATION_WRITE_FAILED',
+          'Failed to write expired slot statuses', { message: e.message });
+      }
+    });
+  },
+
+  /**
+   * Clean all expired RESERVED holds from one fresh Availability snapshot.
+   * Discovery, identity checks, expiry checks, StateMachine validation and
+   * writes share the script-wide lock. This replaces per-candidate point
+   * reads/lock acquisitions while preserving the final freshness boundary.
+   */
+  cleanupExpiredReservations: function(nowMs, targetSlotId, lockKey) {
+    return Lock.runExclusive(lockKey || 'maintenance-reservation-cleanup', function() {
+      var rows;
+      try {
+        rows = GoogleSheets.getAllRows(Config.VOCABULARY.SHEETS.AVAILABILITY);
+      } catch (e) {
+        return Result.fail('RESERVATION_CLEANUP_READ_FAILED',
+          'Failed to read Availability during expired reservation cleanup', { message: e.message });
+      }
+      var seenIds = {};
+      var rowNumbers = [];
+      var staleExpiryMarkerRowNumbers = [];
+      var skipped = 0;
+      var targetRow = null;
+      var targetOutcome = null;
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!row || !row.slot_id || !Number.isInteger(row._rowNumber) || row._rowNumber < 2) {
+          return Result.fail('RESERVATION_CLEANUP_INVALID_ROW',
+            'Availability contains a row without a valid slot identity/row number',
+            { rowNumber: row && row._rowNumber });
+        }
+        var id = String(row.slot_id);
+        if (seenIds[id]) {
+          return Result.fail('RESERVATION_CLEANUP_DUPLICATE_SLOT_ID',
+            'Duplicate slot_id prevents safe reservation cleanup', { slotId: id });
+        }
+        seenIds[id] = true;
+        if (targetSlotId && id === String(targetSlotId)) targetRow = row;
+        if (targetSlotId && id !== String(targetSlotId)) continue;
+        var rawUntil = row.reserved_until_unix;
+        // A prior run may have released the slot but failed while clearing
+        // reserved_until_unix. FREE rows with a remaining marker are safe,
+        // independent reconciliation candidates; retry this metadata cleanup
+        // without re-entering the reservation lifecycle.
+        if (row.status === Config.VOCABULARY.STATUS.FREE) {
+          if (rawUntil !== '' && rawUntil !== null && rawUntil !== undefined &&
+              !(typeof rawUntil === 'string' && rawUntil.trim() === '')) {
+            staleExpiryMarkerRowNumbers.push(row._rowNumber);
+            if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
+          } else if (targetSlotId) {
+            targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
+          }
+          continue;
+        }
+        if (row.status !== Config.VOCABULARY.STATUS.RESERVED) {
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', currentStatus: row.status };
+          continue;
+        }
+        // Empty/missing timestamps are not epoch zero. Fail closed by
+        // leaving the reservation untouched and reporting it as skipped.
+        if (rawUntil === '' || rawUntil === null || rawUntil === undefined ||
+            (typeof rawUntil === 'string' && rawUntil.trim() === '')) {
+          skipped++;
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', reason: 'INVALID_EXPIRY' };
+          continue;
+        }
+        var until = Number(rawUntil);
+        if (!isFinite(until)) {
+          skipped++;
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_STATE', reason: 'INVALID_EXPIRY' };
+          continue;
+        }
+        if (until >= nowMs) {
+          if (targetSlotId) targetOutcome = { status: 'SKIPPED_NOT_EXPIRED', reservedUntilUnix: until };
+          continue;
+        }
+        var nextStatus = StateMachine.resolve(row.status, 'CleanupReservation');
+        if (nextStatus !== Config.VOCABULARY.STATUS.FREE) {
+          return Result.fail('RESERVATION_CLEANUP_INVALID_TRANSITION',
+            'StateMachine rejected expired reservation cleanup', { slotId: id, status: row.status });
+        }
+        rowNumbers.push(row._rowNumber);
+      }
+      if (targetSlotId && !targetRow) {
+        return Result.fail('NOT_FOUND', 'Slot ' + targetSlotId + ' does not exist');
+      }
+      if (!rowNumbers.length && !staleExpiryMarkerRowNumbers.length) {
+        return Result.ok(Object.assign({
+          cleaned: 0,
+          skipped: targetSlotId && targetOutcome ? 1 : skipped,
+          writes: 0,
+          staleExpiryMarkersCleared: 0
+        }, targetSlotId ? targetOutcome || { status: 'SKIPPED_STATE', currentStatus: targetRow.status } : {}));
+      }
+      // Sheets does not provide a transaction across multiple setValues calls.
+      // Keep the expiry marker and RESERVED state until patient ownership fields
+      // are cleared; publish FREE only after that succeeds. The final marker
+      // stage also includes FREE rows left with stale metadata by an earlier
+      // partial failure, making the last stage safely retryable on a later run.
+      var completedWrites = 0;
+      function writeStage(targetRows, fields, stage) {
+        if (!targetRows.length) return null;
+        try {
+          var result = GoogleSheets.updateRowsFieldsByRowNumbers(
+            Config.VOCABULARY.SHEETS.AVAILABILITY, targetRows, fields
+          );
+          completedWrites += result.writes || 0;
+          return null;
+        } catch (error) {
+          var writeDetails = error.details || {};
+          completedWrites += writeDetails.completedWrites || 0;
+          return Result.fail('RESERVATION_CLEANUP_PARTIAL_WRITE',
+            'Expired reservation cleanup stopped during ' + stage,
+            {
+              stage: stage,
+              message: error.message,
+              candidateCount: targetRows.length,
+              // Number of rows whose complete field set for THIS stage was
+              // confirmed by successful range writes. The failed range is
+              // excluded because its persisted effects are unknown.
+              completedRows: writeDetails.completedRows || 0,
+              completedWrites: completedWrites,
+              failedRange: writeDetails.failedRange || null,
+              retryable: true
+            });
+        }
+      }
+
+      var failure = writeStage(rowNumbers, {
+        patient_name: '',
+        reserved_until: ''
+      }, 'CLEAR_NON_OWNER_FIELDS');
+      if (failure) return failure;
+
+      // Keep phone as the last ownership lookup key until all other patient
+      // fields have cleared. It is written alone before the state transition.
+      failure = writeStage(rowNumbers, { phone: '' }, 'CLEAR_OWNER_PHONE');
+      if (failure) return failure;
+
+      failure = writeStage(rowNumbers, {
+        status: Config.VOCABULARY.STATUS.FREE
+      }, 'RELEASE_RESERVATION');
+      if (failure) return failure;
+
+      // Include rows left FREE with stale markers by a previous run. If this
+      // write fails, the next invocation rediscovers them independently.
+      var markerRows = rowNumbers.concat(staleExpiryMarkerRowNumbers).sort(function(a, b) { return a - b; });
+      failure = writeStage(markerRows, { reserved_until_unix: '' }, 'CLEAR_EXPIRY_MARKER');
+      if (failure) return failure;
 
       return Result.ok({
-        status: 'CLEANED',
-        slotId: slotId
+        cleaned: rowNumbers.length,
+        skipped: skipped,
+        writes: completedWrites,
+        staleExpiryMarkersCleared: staleExpiryMarkerRowNumbers.length,
+        status: targetSlotId ? (rowNumbers.length ? 'CLEANED' : (targetOutcome ? targetOutcome.status : 'SKIPPED_STATE')) : undefined,
+        slotId: targetSlotId || undefined
       });
+    });
+  },
+
+  // Compatibility API retained for existing callers. It delegates to the
+  // same locked, fresh-snapshot, StateMachine-validated, staged cleanup path
+  // instead of maintaining a second single-row mutation implementation.
+  cleanupExpiredReservation: function(slotId, nowMs) {
+    var result = SlotRepository.cleanupExpiredReservations(nowMs, slotId, 'maintenance');
+    if (!result.ok) return result;
+    return Result.ok({
+      status: result.data.status || (result.data.cleaned > 0 ? 'CLEANED' : 'SKIPPED_STATE'),
+      slotId: slotId,
+      currentStatus: result.data.currentStatus,
+      reason: result.data.reason,
+      reservedUntilUnix: result.data.reservedUntilUnix,
+      staleExpiryMarkersCleared: result.data.staleExpiryMarkersCleared || 0
     });
   },
 

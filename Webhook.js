@@ -23,7 +23,7 @@ function doPost(e) {
         stage: 'END',
         success: false,
         durationMs: null,
-        error: e && e.postData ? e.postData.contents : 'NO_POST_DATA'
+        error: 'INVALID_OR_UNVERIFIED_ENVELOPE'
       });
       return ContentService.createTextOutput('IGNORED');
     }

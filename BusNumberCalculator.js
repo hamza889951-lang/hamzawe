@@ -43,7 +43,7 @@ const BusNumberCalculator = {
    * @param {Object} slot
    * @returns {Result} data: { busNumber: number }
    */
-  fromSlot(slot) {
+  fromSlot(slot, settingsSnapshot) {
     if (!slot) {
       return Result.fail('BUS_CALC_ERROR', 'Slot is missing');
     }
@@ -59,13 +59,13 @@ const BusNumberCalculator = {
         return Result.fail('BUS_CALC_ERROR', 'Invalid slot sort_key');
       }
 
-      return this.fromTime(new Date(comparableMs));
+      return this.fromTime(new Date(comparableMs), settingsSnapshot);
     }
 
     if (!slot.time) {
       return Result.fail('BUS_CALC_ERROR', 'Slot has no time field');
     }
-    return this.fromTime(slot.time);
+    return this.fromTime(slot.time, settingsSnapshot);
   },
 
   /**
@@ -73,15 +73,25 @@ const BusNumberCalculator = {
    * @param {Date|string} timeValue
    * @returns {Result} data: { busNumber: number }
    */
-  fromTime(timeValue) {
+  fromTime(timeValue, settingsSnapshot) {
     if (!timeValue) {
       return Result.fail('BUS_CALC_ERROR', 'No time value provided');
     }
 
     try {
-      var settings = SettingsRepository.getAll();
+      // A caller may supply one explicit, operation-scoped Settings snapshot.
+      // Without it, preserve the legacy one-argument behavior for all existing
+      // call sites.
+      var settings = settingsSnapshot === undefined
+        ? SettingsRepository.getAll()
+        : settingsSnapshot;
+      if (!settings || typeof settings !== 'object') {
+        return Result.fail('BUS_CALC_ERROR', 'Settings snapshot is unavailable');
+      }
       var workStart = settings.work_start;
-      var slotDuration = SettingsRepository.getSlotDurationMinutes();
+      var slotDuration = settingsSnapshot === undefined
+        ? SettingsRepository.getSlotDurationMinutes()
+        : SettingsRepository.getSlotDurationInfo(settings).minutes;
 
       if (!workStart || !slotDuration || slotDuration <= 0) {
         return Result.fail('BUS_CALC_ERROR', 'Missing work_start or slot duration in Settings');

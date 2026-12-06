@@ -217,6 +217,127 @@ const GoogleSheets = {
   },
 
   /**
+   * Write one named column for explicit physical row numbers.
+   * Only consecutive rows are grouped; no unrelated columns or rows are
+   * included in a write range. The caller owns synchronization/revalidation.
+   */
+  updateColumnValuesByRowNumbers: function(sheetName, columnName, rowNumbers, value) {
+    if (!rowNumbers || rowNumbers.length === 0) return { updated: 0 };
+    var sheet = this._getSheet(sheetName);
+    var lastRow = sheet.getLastRow();
+    var lastColumn = sheet.getLastColumn();
+    var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+    var columnIndex = headers.indexOf(columnName);
+    if (columnIndex < 0) throw new Error('COLUMN_NOT_FOUND: ' + columnName);
+
+    var sorted = rowNumbers.slice().sort(function(a, b) { return a - b; });
+    for (var i = 0; i < sorted.length; i++) {
+      if (!Number.isInteger(sorted[i]) || sorted[i] < 2 || sorted[i] > lastRow) {
+        throw new Error('INVALID_ROW_NUMBER: ' + sorted[i]);
+      }
+      if (i > 0 && sorted[i] === sorted[i - 1]) {
+        throw new Error('DUPLICATE_ROW_NUMBER: ' + sorted[i]);
+      }
+    }
+
+    var writes = 0;
+    var start = 0;
+    while (start < sorted.length) {
+      var end = start + 1;
+      while (end < sorted.length && sorted[end] === sorted[end - 1] + 1) end++;
+      var count = end - start;
+      var values = [];
+      for (var j = 0; j < count; j++) values.push([value]);
+      sheet.getRange(sorted[start], columnIndex + 1, count, 1).setValues(values);
+      writes++;
+      start = end;
+    }
+    return { updated: sorted.length, writes: writes };
+  },
+
+  /**
+   * Update the same named fields on explicit physical rows. The caller must
+   * hold the script-wide lock and must have freshly revalidated every row.
+   * Consecutive rows and consecutive columns are grouped; unrelated cells
+   * are never included in a write range.
+   */
+  updateRowsFieldsByRowNumbers: function(sheetName, rowNumbers, fields) {
+    if (!rowNumbers || rowNumbers.length === 0) return { updated: 0, writes: 0 };
+    var keys = Object.keys(fields || {});
+    if (!keys.length) return { updated: 0, writes: 0 };
+    var sheet = this._getSheet(sheetName);
+    var lastRow = sheet.getLastRow();
+    var lastColumn = sheet.getLastColumn();
+    var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+    var updates = [];
+    keys.forEach(function(key) {
+      var index = headers.indexOf(key);
+      if (index < 0) throw new Error('COLUMN_NOT_FOUND: ' + key);
+      updates.push({ column: index + 1, value: fields[key] });
+    });
+    updates.sort(function(a, b) { return a.column - b.column; });
+    var sorted = rowNumbers.slice().sort(function(a, b) { return a - b; });
+    for (var i = 0; i < sorted.length; i++) {
+      if (!Number.isInteger(sorted[i]) || sorted[i] < 2 || sorted[i] > lastRow) {
+        throw new Error('INVALID_ROW_NUMBER: ' + sorted[i]);
+      }
+      if (i > 0 && sorted[i] === sorted[i - 1]) {
+        throw new Error('DUPLICATE_ROW_NUMBER: ' + sorted[i]);
+      }
+    }
+    var writes = 0;
+    // A row is complete only after every requested column range for its
+    // contiguous row group has completed successfully.
+    var completedRows = 0;
+    var rowStart = 0;
+    while (rowStart < sorted.length) {
+      var rowEnd = rowStart + 1;
+      while (rowEnd < sorted.length && sorted[rowEnd] === sorted[rowEnd - 1] + 1) rowEnd++;
+      var rowCount = rowEnd - rowStart;
+      var colStart = 0;
+      while (colStart < updates.length) {
+        var colEnd = colStart + 1;
+        while (colEnd < updates.length && updates[colEnd].column === updates[colEnd - 1].column + 1) colEnd++;
+        var run = updates.slice(colStart, colEnd);
+        var values = [];
+        for (var r = 0; r < rowCount; r++) {
+          values.push(run.map(function(update) { return update.value; }));
+        }
+        try {
+          for (var c = 0; c < run.length; c++) {
+            if (typeof run[c].value === 'string') {
+              sheet.getRange(sorted[rowStart], run[c].column, rowCount, 1).setNumberFormat('@');
+            }
+          }
+          sheet.getRange(sorted[rowStart], run[0].column, rowCount, run.length).setValues(values);
+          writes++;
+        } catch (error) {
+          var partial = new Error('BATCH_ROW_WRITE_FAILED: ' + error.message);
+          partial.code = 'BATCH_ROW_WRITE_FAILED';
+          partial.details = {
+            completedWrites: writes,
+            // Excludes the failed range: a thrown setValues does not prove
+            // whether any of its cells changed.
+            completedRows: completedRows,
+            failedRange: {
+              startRow: sorted[rowStart],
+              rowCount: rowCount,
+              startColumn: run[0].column,
+              columnCount: run.length
+            },
+            message: error.message
+          };
+          throw partial;
+        }
+        colStart = colEnd;
+      }
+      completedRows += rowCount;
+      rowStart = rowEnd;
+    }
+    return { updated: sorted.length, writes: writes, completedRows: completedRows };
+  },
+
+  /**
    * Update one fresh row located by a point lookup rather than rereading the
    * entire sheet. First-match semantics are preserved.
    */
@@ -235,18 +356,42 @@ const GoogleSheets = {
     );
     if (rowNumber === null) return false;
 
+    // Resolve the requested columns once, then write only contiguous runs.
+    // A whole-row write is deliberately avoided: unrelated cells may contain
+    // formulas or values owned by another operation.
+    var updates = [];
     Object.keys(fields).forEach(function(key) {
       var fieldColIndex = headers.indexOf(key);
       if (fieldColIndex !== -1) {
-        var cell = sheet.getRange(rowNumber, fieldColIndex + 1);
-        // Preserve string storage values; Sheets otherwise may coerce ISO-like
-        // strings into Date values, changing their representation on readback.
-        if (typeof fields[key] === 'string') {
-          cell.setNumberFormat('@');
-        }
-        cell.setValue(fields[key]);
+        updates.push({ column: fieldColIndex + 1, value: fields[key] });
       }
     });
+
+    updates.sort(function(a, b) { return a.column - b.column; });
+
+    var start = 0;
+    while (start < updates.length) {
+      var end = start + 1;
+      while (end < updates.length &&
+             updates[end].column === updates[end - 1].column + 1) {
+        end++;
+      }
+
+      var run = updates.slice(start, end);
+      var values = run.map(function(update) { return update.value; });
+
+      // Keep ISO-like strings as literal text without touching formats in
+      // unrelated cells. Formatting is applied before the single run write.
+      for (var i = 0; i < run.length; i++) {
+        if (typeof run[i].value === 'string') {
+          sheet.getRange(rowNumber, run[i].column).setNumberFormat('@');
+        }
+      }
+
+      sheet.getRange(rowNumber, run[0].column, 1, run.length).setValues([values]);
+      start = end;
+    }
+
     return true;
   },
 

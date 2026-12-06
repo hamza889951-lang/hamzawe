@@ -98,6 +98,14 @@ function makeHarness(options = {}) {
       setValue(value) {
         rows[row - 2][col - 1] = value;
         calls.writes.push({ type: 'value', row, col, value });
+      },
+      setValues(values) {
+        for (let r = 0; r < values.length; r++) {
+          for (let c = 0; c < values[r].length; c++) {
+            rows[row + r - 2][col + c - 1] = values[r][c];
+          }
+        }
+        calls.writes.push({ type: 'values', row, col, values });
       }
     };
   }

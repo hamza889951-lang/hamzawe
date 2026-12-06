@@ -102,7 +102,11 @@ function createSandbox() {
       if (!sheet) throw new Error('SHEET_NOT_FOUND: ' + name);
       if (state.failRead[name]) throw new Error('INJECTED_READ_FAILURE: ' + name);
       state.events.push('read:' + name);
-      return sheet.rows.map(function(r) { return Object.assign({}, r); });
+      return sheet.rows.map(function(r, index) {
+        var copy = Object.assign({}, r);
+        if (name === 'Availability') copy._rowNumber = index + 2;
+        return copy;
+      });
     },
     queryRows: function(name, predicateFn) {
       return sandbox.GoogleSheets.getAllRows(name).filter(predicateFn);
@@ -146,6 +150,19 @@ function createSandbox() {
         }
       }
       return false;
+    },
+    updateRowsFieldsByRowNumbers: function(name, rowNumbers, fields) {
+      const sheet = state.sheets[name];
+      if (!sheet) throw new Error('SHEET_NOT_FOUND: ' + name);
+      state.events.push('batchUpdate:' + name);
+      if (state.failUpdate) throw new Error('INJECTED_BATCH_WRITE_FAILURE');
+      rowNumbers.forEach(function(rowNumber) {
+        Object.keys(fields).forEach(function(key) {
+          if (sheet.headers.indexOf(key) !== -1) sheet.rows[rowNumber - 2][key] = fields[key];
+        });
+      });
+      state.writes.push({ name: name, rows: rowNumbers.slice(), fields: Object.assign({}, fields) });
+      return { updated: rowNumbers.length, writes: 1 };
     },
     updateBatch: function() { throw new Error('TD01_MUST_NOT_UPDATE_BATCH'); },
     deleteRowsByNumbers: function() { state.deletes += 1; throw new Error('TD01_MUST_NOT_DELETE'); }
@@ -531,7 +548,7 @@ test('TD01-F4 — success payload shape is exactly {slotId} + decision.data', fu
 
 test('TD01-G1 — ReminderService.markReminderSent writes through the fixed boundary', function() {
   reset();
-  seedSlot({ slot_id: 'SLT_G1' });
+  seedSlot({ slot_id: 'SLT_G1', status: 'CONFIRMED', is_available: true });
 
   const result = sandbox.ReminderService.markReminderSent('SLT_G1');
 

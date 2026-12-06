@@ -8,11 +8,10 @@
  *   إلى الخدمة المناسبة. يستلم context كائنًا يحتوي phone + message
  *   (وقابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
  *   دون تغيير توقيع الدالة.
- * - تطبيع رقم الهاتف قبل قراءة المحادثة: WhatsAppAdapter لا يطبّع
- *   الرقم حسب عقده، لذلك Router مسؤول عن استدعاء
- *   PhoneUtils.normalize() داخليًا قبل ConversationRepository.findByPhone().
- *   هذا ضروري لأن Router يعتمد على حالة Conversation لتوجيه الطلب —
- *   فأي اختلاف في صيغة الرقم سيؤدي إلى توجيه خاطئ.
+ * - تطبيع رقم الهاتف قبل تسليمه إلى BookingService: WhatsAppAdapter لا
+ *   يطبّع الرقم حسب عقده، لذلك Router يستدعي PhoneUtils.normalize().
+ *   BookingService يملك قراءة Conversation الوحيدة للمسار العادي، ويعيد
+ *   توجيهًا محدودًا للحالات الخاصة؛ Router لا يقرأ Conversations مباشرة.
  * - M4-A Doctor Identity gate عبر DoctorAuthorizationService:
  *   Actor مصرح له فقط يدخل DoctorControlEntry؛ أي أخرى (unknown /
  *   unauthorized / identity failure) تنساب إلى patient routing الحالي.
@@ -87,9 +86,8 @@ const Router = {
 
     // ─────────────────────────────
     // 1. تطبيع رقم الهاتف (قرار مشرف)
-    //    WhatsAppAdapter لا يطبّع الرقم حسب عقده، وRouter يعتمد على
-    //    ConversationRepository.findByPhone() لتحديد حالة المحادثة.
-    //    أي اختلاف في صيغة الرقم = توجيه خاطئ.
+    //    WhatsAppAdapter لا يطبّع الرقم حسب عقده. BookingService owns
+    //    the Conversation lookup after this normalization boundary.
     // ─────────────────────────────
     var phone = PhoneUtils.normalize(rawPhone);
 
@@ -137,12 +135,22 @@ const Router = {
       }
     }
 
-    // ─────────────────────────────
-    // 3. تحديد حالة المحادثة الحالية
-    // ─────────────────────────────
-    var conversation = ConversationRepository.findByPhone(phone);
-    var currentState = conversation ? conversation.state : null;
-
+    // BookingService owns the single fresh Conversation lookup. Ordinary
+    // states are handled there; special states return a bounded route directive.
+    if (typeof BookingService === 'undefined' ||
+        !BookingService ||
+        typeof BookingService.handleIncomingMessageFromRouter !== 'function') {
+      return Result.fail('BOOKING_ROUTER_HANDOFF_UNAVAILABLE',
+        'BookingService router handoff boundary is unavailable');
+    }
+    var bookingDispatchResult = BookingService.handleIncomingMessageFromRouter(phone, message);
+    if (!bookingDispatchResult || !bookingDispatchResult.ok) {
+      return bookingDispatchResult || Result.fail('BOOKING_ROUTER_HANDOFF_FAILED',
+        'BookingService returned no dispatch Result');
+    }
+    var routeDirective = bookingDispatchResult.data && bookingDispatchResult.data._routerDispatch;
+    if (!routeDirective) return bookingDispatchResult;
+    var currentState = routeDirective.conversationState;
     var normalizedMessage = (message || '').trim();
 
     // ─────────────────────────────
@@ -206,8 +214,7 @@ const Router = {
       if (typeof PatientDisruptionService !== 'undefined') {
         return PatientDisruptionService.handleIncomingMessage(phone, message);
       }
-      // Boundary absent (partial/older bundle) — fail closed to the ordinary
-      // patient flow rather than throwing on the webhook entry point.
+      return BookingService.handleUnsupportedRouterState(phone);
     }
 
     // --- PATIENT-RESCHEDULING-INTERACTIVE-v1 entry ---
@@ -239,7 +246,7 @@ const Router = {
       return CancelService.cancelAppointment(phone);
     }
 
-    // --- كل شيء آخر → BookingService ---
-    return BookingService.handleIncomingMessage(phone, message);
+    // Remaining Router-owned state: BOOKED with a non-action message.
+    return BookingService.handleBookedFallback();
   }
 };
