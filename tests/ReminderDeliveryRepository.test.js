@@ -101,7 +101,7 @@ function reset() {
   failStateWrite = false;
   rows.push({
     reminder_key: '__META__', record_type: 'META', state: 'READY',
-    schema_version: '1', cutover_at_ms: String(nowMs - 1000)
+    schema_version: '1', cutover_at_ms: String(nowMs - 24 * 60 * 60 * 1000)
   });
   sandbox.SlotRepository.slot = {
     slot_id: 'slot-1', calendar_event_id: 'event-1',
@@ -138,6 +138,20 @@ test('missing schema header fails closed', function() {
   sandbox.GoogleSheets.getHeaders = original;
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'REMINDER_LEDGER_SCHEMA_INVALID');
+});
+
+test('legacy appointment eligible at cutover is suppressed even without a seed row', function() {
+  reset();
+  rows[0].cutover_at_ms = String(nowMs - 60 * 60 * 1000);
+  const result = repoApi.claim('slot-1', nowMs);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.claimed, false);
+  assert.strictEqual(result.data.state, 'LEGACY_UNKNOWN');
+  const legacy = rows.find(function(row) { return row.record_type === 'DELIVERY'; });
+  assert.strictEqual(legacy.state, 'LEGACY_UNKNOWN');
+  assert.strictEqual(legacy.error_code, 'LEGACY_CUTOVER_WINDOW');
+  assert.strictEqual(repoApi.claim('slot-1', nowMs + 60000).data.claimed, false);
+  assert.strictEqual(rows.filter(function(row) { return row.record_type === 'DELIVERY'; }).length, 1);
 });
 
 test('first claim persists IN_PROGRESS and a repeated claim is suppressed', function() {
