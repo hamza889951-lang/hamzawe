@@ -81,6 +81,7 @@ sandbox.SlotRepository = {
 };
 sandbox.ReminderDeliveryRepository = {
   records: {},
+  beginExecution: function() {},
   buildIdentity: function(slotValue) {
     if (!slotValue || !slotValue.slot_id || !slotValue.calendar_event_id) {
       return fail('REMINDER_IDENTITY_INCOMPLETE', 'missing identity');
