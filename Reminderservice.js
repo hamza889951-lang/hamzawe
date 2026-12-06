@@ -33,13 +33,32 @@ const ReminderService = {
       );
     }
 
+    var candidates = queryResult.data || [];
+    if (candidates.length === 0) return Result.ok([]);
+
+    // Presentation is not booking authority. Capture one explicit Settings
+    // snapshot for this batch so patient text and template metadata agree.
+    var settingsResult;
     try {
-      var jobs = queryResult.data.map(function(slot) {
+      settingsResult = SettingsRepository.getSettingsResult();
+    } catch (settingsError) {
+      settingsResult = Result.fail('SETTINGS_READ_FAILED',
+        settingsError && settingsError.message ? settingsError.message : String(settingsError));
+    }
+    var settingsSnapshot = settingsResult && settingsResult.ok === true
+      ? settingsResult.data
+      : null;
+
+    try {
+      var jobs = candidates.map(function(slot) {
+        var presentation = ReminderService._prepareReminderPresentation(
+          slot, settingsSnapshot
+        );
         return {
           slotId: slot.slot_id,
           phone: slot.phone,
-          message: ReminderService._buildReminderMessage(slot),
-          deliveryOptions: ReminderService._buildReminderDeliveryOptions(slot)
+          message: ReminderService._buildReminderMessage(slot, presentation),
+          deliveryOptions: ReminderService._buildReminderDeliveryOptions(slot, presentation)
         };
       });
       return Result.ok(jobs);
@@ -230,15 +249,31 @@ const ReminderService = {
     return false;
   },
 
-  _buildReminderDeliveryOptions: function(slot) {
-    var busResult = BusNumberCalculator.fromSlot(slot);
-    var workStartResult = ReminderService._getClinicWorkStartDisplay();
+  _prepareReminderPresentation: function(slot, settingsSnapshot) {
     var dateDisplay = DateUtils.formatDateDisplay(slot.date);
+    var workStartResult = this._getClinicWorkStartDisplay(settingsSnapshot);
+    var busResult = settingsSnapshot
+      ? BusNumberCalculator.fromSlot(slot, settingsSnapshot)
+      : Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
+          'Settings snapshot is unavailable');
 
-    if (busResult.ok && workStartResult.ok) {
+    return {
+      dateDisplay: dateDisplay,
+      busResult: busResult,
+      workStartResult: workStartResult
+    };
+  },
+
+  _buildReminderDeliveryOptions: function(slot, presentation) {
+    var dateDisplay = presentation.dateDisplay;
+    if (presentation.busResult.ok && presentation.workStartResult.ok) {
       return {
         kind: 'REMINDER',
-        templateParameters: [dateDisplay, busResult.data.busNumber, workStartResult.data],
+        templateParameters: [
+          dateDisplay,
+          presentation.busResult.data.busNumber,
+          presentation.workStartResult.data
+        ],
         buttonPayloads: [
           'HAMZAWE_CHANGE',
           'HAMZAWE_CANCEL'
@@ -256,33 +291,32 @@ const ReminderService = {
     };
   },
 
-  _buildReminderMessage: function(slot) {
-    var busResult = BusNumberCalculator.fromSlot(slot);
-    var workStartResult = ReminderService._getClinicWorkStartDisplay();
-    var dateDisplay = DateUtils.formatDateDisplay(slot.date);
-
-    if (busResult.ok && workStartResult.ok) {
-      return 'تذكير: موعدك اقترب بتاريخ ' + dateDisplay +
-        ' — رقم الباص: ' + busResult.data.busNumber +
-        '\nيبدأ دوام العيادة الساعة ' + workStartResult.data +
+  _buildReminderMessage: function(slot, presentation) {
+    if (presentation.busResult.ok && presentation.workStartResult.ok) {
+      return 'تذكير: موعدك اقترب بتاريخ ' + presentation.dateDisplay +
+        ' — رقم الباص: ' + presentation.busResult.data.busNumber +
+        '\\nيبدأ دوام العيادة الساعة ' + presentation.workStartResult.data +
         '. يرجى الحضور ضمن وقت دوام العيادة.';
     }
 
     // Fail closed for patient presentation: never reveal slot.time as a fallback.
-    return 'تذكير: موعدك اقترب بتاريخ ' + dateDisplay +
+    return 'تذكير: موعدك اقترب بتاريخ ' + presentation.dateDisplay +
       '. تعذّر تحديد رقم الباص حاليًا؛ يرجى التواصل مع العيادة.';
   },
 
-  _getClinicWorkStartDisplay: function() {
+  _getClinicWorkStartDisplay: function(settingsSnapshot) {
+    if (!settingsSnapshot || typeof settingsSnapshot !== 'object') {
+      return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
+        'Settings snapshot is unavailable');
+    }
     try {
-      var settings = SettingsRepository.getAll();
-      var parsed = ReminderService._parseHourMinuteText(settings.work_start);
+      var parsed = ReminderService._parseHourMinuteText(settingsSnapshot.work_start);
       if (!parsed) return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE', 'Invalid work_start in Settings');
       return Result.ok(ReminderService._formatArabicClinicTime(parsed.hour, parsed.minute));
     } catch (e) {
       return Result.fail(
         'PATIENT_PRESENTATION_UNAVAILABLE',
-        e.message || 'Unable to read clinic work_start for patient presentation'
+        e.message || 'Unable to format clinic work_start for patient presentation'
       );
     }
   },
