@@ -295,7 +295,7 @@ const ReminderService = {
     if (presentation.busResult.ok && presentation.workStartResult.ok) {
       return 'تذكير: موعدك اقترب بتاريخ ' + presentation.dateDisplay +
         ' — رقم الباص: ' + presentation.busResult.data.busNumber +
-        '\\nيبدأ دوام العيادة الساعة ' + presentation.workStartResult.data +
+        '\nيبدأ دوام العيادة الساعة ' + presentation.workStartResult.data +
         '. يرجى الحضور ضمن وقت دوام العيادة.';
     }
 
