@@ -385,7 +385,7 @@ run('one Settings snapshot and one bus calculation per candidate feed both rende
     assert.strictEqual(job.deliveryOptions.kind, 'REMINDER');
     assert.strictEqual(job.deliveryOptions.templateParameters[1], 'B1');
     assert.ok(job.message.indexOf('رقم الباص: B1') !== -1);
-    assert.ok(job.message.indexOf('09:00') === -1, 'display uses the existing Arabic time formatter');
+    assert.ok(job.message.indexOf('09:00 صباحًا') !== -1, 'display uses the existing Arabic time formatter');
     assert.ok(job.message.indexOf('PRIVATE-TIME') === -1);
     assert.ok(job.deliveryOptions.templateParameters.indexOf('PRIVATE-TIME-ONE') === -1);
     assert.ok(job.deliveryOptions.templateParameters.indexOf('PRIVATE-TIME-TWO') === -1);
@@ -439,7 +439,7 @@ run('BusNumberCalculator accepts an explicit snapshot and preserves legacy one-a
   };
   vm.runInContext(
     fs.readFileSync(path.join(ROOT, 'BusNumberCalculator.js'), 'utf8') +
-      '\\nthis.Calculator = BusNumberCalculator;',
+      '\nthis.Calculator = BusNumberCalculator;',
     calculatorSandbox,
     { filename: 'BusNumberCalculator.js' }
   );
