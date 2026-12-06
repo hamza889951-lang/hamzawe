@@ -1,6 +1,6 @@
 # TD-01 — Reminder Delivery Reliability Implementation Report
 
-**Status:** IMPLEMENTED IN CODE / CI VERIFIED / PRODUCTION ACTIVATION BLOCKED  
+**Status:** IMPLEMENTED IN CODE / CI VERIFIED / TD-01 NOT CLOSED — TELEGRAM RETRY BLOCKER + PRODUCTION CUTOVER BLOCKED  
 **Work branch:** `fix/td-01-reminder-delivery-reliability`  
 **Target branch:** `refactor/operation-centric-cleanup` (dependent on PR #105; PR #105 remains OPEN / DRAFT / NOT MERGED)
 
@@ -57,24 +57,23 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 ## 3. Tests and CI evidence
 
 Latest code-bearing SHA:
-`e97c9c18846e8c431dacf420deecf51f719bf615`
+`073e3456ce6a434775a5f1911382d71d504480f2` (runtime repository guard); test update `cd42e78f1713ef6825132fbde6bf937f4940ce0e`; report/contract HEAD `829844bbc06cefeeee603c7e7f9be52e6cdb397b`
 
 Subsequent commits only aligned documentation and PR metadata; they did not alter runtime code.
 
 GitHub Actions:
 - Workflow: Hardening Regression
-- Run: `47679322939` (#1412)
-- Result: SUCCESS on PR HEAD `154f1ebf6a871e5ebf79a5339c442be279f69bb2`.
-- Pull-request event run: `47679328816` — SUCCESS on the same PR HEAD.
+- Push run: `47682304573` (#1420) — SUCCESS on HEAD `829844bbc06cefeeee603c7e7f9be52e6cdb397b`.
+- Pull-request event run: `47682310330` — SUCCESS on the same HEAD.
 
 Targeted tests:
-- `tests/ReminderDeliveryRepository.test.js`: 14/14 PASS.
+- `tests/ReminderDeliveryRepository.test.js`: 15/15 PASS.
 - `tests/ReminderServiceReliability.test.js`: 27/27 PASS.
 - Syntax checks: PASS.
 - Full `tests/Hardening*.test.js` regression: PASS.
 - Existing WhatsApp/Telegram, Router, booking, and Cloudflare Worker regression steps in the workflow: PASS.
 
-The tests include claim suppression, duplicate keys, missing schema/META, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and nested overlapping invocations.
+The tests include claim suppression, duplicate keys, missing schema/META, legacy cutover-window suppression, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and nested overlapping invocations.
 
 ## 4. Independent implementation review
 
@@ -89,6 +88,14 @@ Reviewed the final change set against the target refactor branch:
 The claim is persisted before the provider call; terminal state is committed after its evidence fields; and failures during state persistence leave IN_PROGRESS as a duplicate-suppression barrier.
 
 ## 5. Remaining risks and blockers
+
+**BLOCKER — Telegram adapter retries an ambiguous send internally**
+- The unchanged `Infrastructure/TelegramAdapter.js` can issue a second Worker/Hub POST after a transport exception or 5xx, using the same `requestId`.
+- Its code comments explicitly acknowledge that Telebot Creator's request ring is bounded and that a send accepted but not persisted by TBC can be repeated.
+- The Reminder ledger suppresses later Scheduler retries, but cannot suppress this second POST inside the same adapter call.
+- This violates the strongest no-duplicate objective for Telegram unless the adapter is changed to stop after an ambiguous attempt or TBC documents durable idempotency covering the case.
+- `TelegramAdapter.js` was outside the frozen file allowlist and was not modified. Contract amendment / scope authorization is required before changing it.
+- Until resolved, do not claim at-most-once provider request semantics for Telegram.
 
 **BLOCKER — production cutover not authorized or performed**
 - The `ReminderDeliveries` sheet and META row do not yet exist in the live spreadsheet.
@@ -108,6 +115,6 @@ The claim is persisted before the provider call; terminal state is committed aft
 
 ## 6. Closure decision
 
-TD-01 code implementation and CI regression are complete, but TD-01 is **not CLOSED** operationally. Closure requires the separately authorized legacy cutover and a live Apps Script/Sheets validation plan. No Apps Script deployment, clasp push, Cloudflare deployment, production migration, or live data write has occurred.
+TD-01 implementation and CI regression are complete, but TD-01 is **not CLOSED**. Closure is blocked by the Telegram adapter's internal retry after ambiguous outcomes, and separately by the unperformed legacy cutover plus live Apps Script/Sheets validation. The cutover-window guard added to the repository suppresses legacy appointments already eligible at cutover even if their individual LEGACY_UNKNOWN seed row is absent; it does not replace seeding historical Reminder_sent=TRUE records as SENT. No Apps Script deployment, clasp push, Cloudflare deployment, production migration, or live data write has occurred.
 
 **Delivery guarantee:** duplicate suppression / at-most-once automatic sending for ambiguous outcomes. Not Exactly-Once Delivery.
