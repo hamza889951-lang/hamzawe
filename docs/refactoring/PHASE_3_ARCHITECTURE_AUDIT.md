@@ -393,3 +393,20 @@ No runtime, latency, quota, or production Sheets performance improvement is clai
 - No Apps Script execution or clasp operation.
 - No production Sheets/Calendar access.
 - No Cloudflare or Meta/Telegram configuration changes.
+
+
+## P3-4 implementation resolution — 2026-12-06
+
+**Status: RESOLVED — ordinary-path duplicate lookup removed.**
+
+Router no longer reads Conversations directly. It calls `BookingService.handleIncomingMessageFromRouter()`, which validates the phone and owns one fresh Conversation lookup. Ordinary patient states are handled immediately from that same row. Router-owned special states return only a bounded `_routerDispatch.conversationState` directive; Router remains the sole dispatcher.
+
+The handoff is not a reusable row snapshot. Reschedule/disruption application services retain their fresh persisted-session reads and state/phase checks. `PatientRescheduleService.begin()` now verifies that the current Conversation state matches RESERVED→WAITING_CONFIRMATION or CONFIRMED→BOOKED before opening a new session. BOOKED retains authoritative Availability reconciliation. Direct `BookingService.handleIncomingMessage()` remains backward compatible.
+
+| Path | Before | After |
+|---|---:|---:|
+| Ordinary patient inbound | Router + BookingService point-read (2) | BookingService point-read (1) |
+| Reschedule/disruption special path | route read + authoritative session read | route read + authoritative session read |
+| BOOKED special path | route read + Availability reconciliation | route read + Availability reconciliation |
+
+The remaining special-path reads are intentional and have different responsibilities. No global cache, cross-request snapshot, new lock, or lifecycle was introduced.
