@@ -262,7 +262,7 @@ const ReminderService = {
       } else if (classification.state === 'UNKNOWN') {
         unknown++;
         sendFailed++;
-        recordFailure(job.slotId, 'SEND_UNKNOWN', sendResult,
+        recordFailure(job.slotId, 'SEND', sendResult,
           'REMINDER_SEND_OUTCOME_UNKNOWN', 'Provider outcome is unknown; automatic retry suppressed');
       } else {
         sendFailed++;
