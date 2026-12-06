@@ -102,6 +102,10 @@ The claim is persisted before the provider call; terminal state is committed aft
 - Existing rows have not been seeded.
 - Therefore the new sender must not be deployed or activated yet.
 
+**PROVIDER STATUS LIMITATION**
+- Meta's documented send response provides a message ID on acceptance, while later sent/delivered/read/failed status is reported through webhooks. The current Cloudflare WhatsApp gateway logs `META_STATUS_EVENTS_IGNORED` and returns the status count without persisting or reconciling those events. Therefore the current system cannot use Meta status webhooks to resolve a previously UNKNOWN reminder.
+- The reviewed public Meta send contract did not expose an idempotency-key parameter. Telegram Bot API `sendMessage` documents a returned `Message` / `message_id`, not the TBC wrapper's `requestId`; no durable TBC idempotency guarantee or retention period was verified.
+
 **UNTESTED RISK**
 - **UNTESTED RISK:** real Apps Script LockService contention and Google Sheets visibility under truly concurrent executions were not exercised. The unit harness stubs Lock.runExclusive synchronously; the nested invocation test verifies the durable IN_PROGRESS barrier after claim, not simultaneous claim contention.
 - Actual Meta acceptance/delivery and Telegram Hub/TBC acceptance were not tested.
