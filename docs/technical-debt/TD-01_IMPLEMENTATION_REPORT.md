@@ -59,13 +59,15 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 Code/test HEAD after the Telegram reminder retry-suppression implementation and both reminder-kind policy assertions:
 `4b3c00b757557c98c133c7eb0ef8da35dc89c405`.
 
-The current PR HEAD is `b790eb650962b641a9ae5eed9b43b99b298d2bc8`; the only commit after the code/test HEAD is this report/documentation update.
+The documentation-only validation snapshot at PR HEAD `d94fef7c3ec4c04c2ae72f4903e5e7ba5922434d` contains no runtime or test changes after the code/test HEAD.
 
 GitHub Actions:
 - Code/test push run #1457 (`47683706259`) — SUCCESS on `4b3c00b757557c98c133c7eb0ef8da35dc89c405`.
 - Code/test pull-request run #1458 (`47683713715`) — SUCCESS on the same SHA.
 - Latest PR-head push run #1459 (`47683718957`) — SUCCESS on `b790eb650962b641a9ae5eed9b43b99b298d2bc8`.
 - Latest PR-head pull-request run #1460 (`47683725062`) — SUCCESS on the same SHA.
+- Validation-snapshot push run #1463 (`47683843362`) — SUCCESS on `d94fef7c3ec4c04c2ae72f4903e5e7ba5922434d`.
+- Validation-snapshot pull-request run #1464 (`47683850045`) — SUCCESS on the same SHA.
 - All four runs completed syntax checks, targeted reminder tests, the full hardening regression, and Cloudflare Worker unit tests.
 
 Targeted tests:
