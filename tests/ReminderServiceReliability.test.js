@@ -101,7 +101,7 @@ sandbox.ReminderDeliveryRepository = {
     const identity = this.buildIdentity(slotValue).data;
     const existing = this.records[identity.reminderKey];
     if (existing && !(existing.state === 'FAILED' && existing.retryable === true)) {
-      return ok({ claimed: false, state: existing.state });
+      return ok({ claimed: false, state: existing.state, identity: identity });
     }
     const attempt = existing ? existing.attempt + 1 : 1;
     this.records[identity.reminderKey] = { state: 'IN_PROGRESS', retryable: false, attempt: attempt };
@@ -435,6 +435,7 @@ run('ledger SENT prevents retry after compatibility marker failure', function() 
   const retry = service.processPendingReminders(function() { deliveries++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); });
   assert.strictEqual(retry.ok, true);
   assert.strictEqual(deliveries, 1, 'ledger SENT suppresses provider retry despite marker failure');
+  assert.strictEqual(candidate.Reminder_sent, 'TRUE', 'the compatibility marker is reconciled without provider delivery');
 });
 
 run('atomic reminder claim suppresses overlapping invocations', function() {
