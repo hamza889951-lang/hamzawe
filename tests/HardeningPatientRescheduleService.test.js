@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.resolve(__dirname, '../Application/PatientRe
 let nowMs = Date.parse('2026-11-23T09:00:00.000Z');
 const phone = '9647000000000';
 let session = null;
+let conversationStateOverride = null;
 let sourceSlot = { slot_id: 'SOURCE', phone: phone, status: 'RESERVED', patient_name: 'Patient' };
 let targetSlot = {
   slot_id: 'TARGET_1', phone: '', status: 'FREE', is_available: true,
@@ -48,7 +49,9 @@ sandbox.DateUtils = {
 };
 sandbox.ConversationRepository = {
   getPatientRescheduleSession: () => sandbox.Result.ok({
-    exists: !!session,
+    exists: true,
+    state: conversationStateOverride || (session ? session.reschedule_phase :
+      (sourceSlot.status === 'RESERVED' ? 'WAITING_CONFIRMATION' : 'BOOKED')),
     session: session ? Object.assign({}, session, {
       reschedule_candidate_ids: Array.isArray(session.reschedule_candidate_ids)
         ? JSON.stringify(session.reschedule_candidate_ids) : session.reschedule_candidate_ids
@@ -163,6 +166,12 @@ assert.ok(telegramPage.data.reply.indexOf('إلغاء') !== -1);
 assert.strictEqual(service._parseIntent('تاريخ مخصص').intent, 'RESCHEDULE_CUSTOM_DATE');
 assert.strictEqual(service._parseIntent('إلغاء').intent, 'RESCHEDULE_CANCEL');
 assert.strictEqual(service._parseIntent('رجوع').intent, 'RESCHEDULE_BACK');
+
+conversationStateOverride = 'BOOKED';
+const staleBegin = service.begin(phone, 'RESERVED', 'WHATSAPP');
+assert.strictEqual(staleBegin.ok, false);
+assert.strictEqual(staleBegin.error.code, 'RESCHEDULE_SOURCE_STATE_STALE');
+conversationStateOverride = null;
 
 const started = service.begin(phone, 'RESERVED', 'WHATSAPP');
 assert.strictEqual(started.ok, true);
