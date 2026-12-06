@@ -83,8 +83,10 @@ Required columns:
 - `provider_message_id`
 - `error_code`
 - `retryable`
+- `schema_version` (META row only; currently `1`)
+- `cutover_at_ms` (META row only; UTC epoch milliseconds)
 
-A single META row records schema version, readiness, and cutover timestamp. Duplicate reminder_key rows are a hard integrity failure: fail closed and do not send.
+A single META row uses `reminder_key=__META__`, `record_type=META`, `state=READY`, `schema_version=1`, and `cutover_at_ms` to record schema version, readiness, and cutover timestamp. Duplicate reminder_key rows are a hard integrity failure: fail closed and do not send.
 
 The repository must require the sheet and exact required headers to exist. Runtime code must NOT auto-create or mutate sheet structure. Missing sheet, missing header, duplicate key, or read failure means no send.
 
