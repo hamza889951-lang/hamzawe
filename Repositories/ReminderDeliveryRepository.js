@@ -162,6 +162,11 @@ const ReminderDeliveryRepository = {
 
       var ledger = ReminderDeliveryRepository._readLedger(identity.reminderKey);
       if (!ledger.ok) return ledger;
+      var cutoverAtMs = Number(ledger.data.meta.cutover_at_ms);
+      if (cutoverAtMs > nowMs) {
+        return Result.fail('REMINDER_LEDGER_CUTOVER_IN_FUTURE',
+          'Reminder delivery ledger cutover timestamp is in the future; delivery is blocked');
+      }
       var existing = ledger.data.record;
       if (existing) {
         var state = String(existing.state || '');
@@ -195,7 +200,6 @@ const ReminderDeliveryRepository = {
       // A reminder already inside the lead window at the recorded cutover
       // has unknowable pre-ledger history. Suppress it even if the operator
       // omitted a per-slot LEGACY_UNKNOWN seed row during preparation.
-      var cutoverAtMs = Number(ledger.data.meta.cutover_at_ms);
       var wasEligibleAtCutover = identity.scheduledForMs > cutoverAtMs &&
         identity.scheduledForMs <= cutoverAtMs +
           Config.SYSTEM_POLICY.REMINDER_LEAD_MINUTES * 60000;
