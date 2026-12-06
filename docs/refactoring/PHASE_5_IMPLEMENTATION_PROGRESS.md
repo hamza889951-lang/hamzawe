@@ -5,7 +5,7 @@
 **Audit baseline:** `bd447beba871a8557c50694ed0aefecebf0bba1d`  
 **Audit commit:** `caa0bb15a17e698cc8f22ca70c59f768f84beb74`  
 **Frozen contract commit:** `4f117c6499a53daa5d17f11663a7fc0c84c8e96e`  
-**Final documentation commit:** pending  
+**Final documentation report:** `4ff7c08b808c5b7b20266ea73f5de6d0d9c81f50`  
 **Main baseline:** `60823504cca78412169b411084c01d7c7448425d`  
 **PR:** #105 — OPEN / DRAFT / NOT MERGED
 
@@ -17,7 +17,7 @@ The exact-ref audit found no safe, constitution-compatible source change:
 
 - AppointmentRepository remains required as the ADR-010 compatibility boundary; B6 lifecycle ownership is active, and B4 claim methods are migration-only.
 - Three appointment-shaped wrappers have no current production caller, but remain part of the reserved compatibility surface; no evidence justified deleting them.
-- LegacySlotTimeParser is referenced by 13 production paths and six tests (19 exact-ref search results) and remains the canonical parser under ADR-016 / TD-06.
+- LegacySlotTimeParser has 19 exact-ref search results: 14 production call sites and five test call sites and remains the canonical parser under ADR-016 / TD-06.
 - CommandExecutor is used by five application services and remains required by CAS-011.
 - Result.js remains the CAS-008 result contract.
 - CalendarRepository / GoogleCalendar preserve application/infrastructure separation and distinct B6 lifecycle correlation behavior.
