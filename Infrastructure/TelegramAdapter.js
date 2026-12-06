@@ -248,8 +248,8 @@ const TelegramAdapter = {
 
   /**
    * يرسل رسالة إلى Cloudflare Telegram Worker؛ Worker وحده يملك Bot Token.
-   * لا توجد إعادة محاولة تلقائية لأن timeout بعد قبول Telegram للرسالة
-   * قد يجعل إعادة الإرسال تنتج رسالة مكررة.
+   * ترسل سياسات التذكير retryAmbiguous=false لمنع POST ثانٍ بعد نتيجة غامضة؛
+   * بقية المستدعين يحتفظون بسلوك إعادة المحاولة الافتراضي السابق.
    */
   sendMessage: function(chatId, text, replyMarkup, requestId, sendPolicy) {
     if (!this._numericString(chatId) || typeof text !== 'string' || text === '' ||
