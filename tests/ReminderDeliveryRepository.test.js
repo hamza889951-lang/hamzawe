@@ -15,6 +15,7 @@ const headers = [
 const rows = [];
 let failAppend = false;
 let failUpdate = false;
+let failStateWrite = false;
 const nowMs = Date.parse('2026-10-14T08:00:00.000Z');
 
 const sandbox = vm.createContext({});
@@ -65,7 +66,7 @@ sandbox.GoogleSheets = {
     rows.push(Object.assign({}, row));
   },
   updateRowByColumn: function(sheet, column, value, fields) {
-    if (failUpdate) throw new Error('update injected failure');
+    if (failUpdate || (failStateWrite && Object.prototype.hasOwnProperty.call(fields, 'state'))) throw new Error('update injected failure');
     const row = rows.find(function(item) { return String(item[column]) === String(value); });
     if (!row) return false;
     Object.assign(row, fields);
@@ -90,6 +91,7 @@ function reset() {
   rows.length = 0;
   failAppend = false;
   failUpdate = false;
+  failStateWrite = false;
   rows.push({
     reminder_key: '__META__', record_type: 'META', state: 'READY',
     schema_version: '1', cutover_at_ms: String(nowMs - 1000)
@@ -217,6 +219,21 @@ test('provider state write failure leaves IN_PROGRESS as a suppression barrier',
   const retry = repoApi.claim('slot-1', nowMs + 1000);
   assert.strictEqual(retry.data.claimed, false);
   assert.strictEqual(retry.data.state, 'IN_PROGRESS');
+});
+
+test('terminal state is written last so partial evidence writes retain IN_PROGRESS', function() {
+  reset();
+  const claim = repoApi.claim('slot-1', nowMs);
+  failStateWrite = true;
+  const transition = repoApi.transition(claim.data.identity.reminderKey, 'SENT', {
+    provider: 'META_CLOUD', provider_message_id: 'wamid.1', retryable: false
+  });
+  failStateWrite = false;
+  assert.strictEqual(transition.ok, false);
+  const record = rows.find(function(row) { return row.record_type === 'DELIVERY'; });
+  assert.strictEqual(record.state, 'IN_PROGRESS');
+  assert.strictEqual(record.provider_message_id, 'wamid.1');
+  assert.strictEqual(repoApi.claim('slot-1', nowMs + 1000).data.claimed, false);
 });
 
 test('canceled or rescheduled slot cannot be claimed', function() {
