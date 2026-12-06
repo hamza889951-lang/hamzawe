@@ -57,14 +57,14 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 ## 3. Tests and CI evidence
 
 Latest code-bearing SHA:
-`073e3456ce6a434775a5f1911382d71d504480f2` (runtime repository guard); test update `cd42e78f1713ef6825132fbde6bf937f4940ce0e`; report/contract HEAD `829844bbc06cefeeee603c7e7f9be52e6cdb397b`
+`073e3456ce6a434775a5f1911382d71d504480f2` (runtime repository guard); latest test update `1acf97a95620b449b88f660c4e86697660e805dc`; implementation/docs HEAD verified by CI `19cf5d1d1e025f4d48ab6a9cf78ac862ab689933`
 
 Subsequent commits only aligned documentation and PR metadata; they did not alter runtime code.
 
 GitHub Actions:
 - Workflow: Hardening Regression
-- Push run: `47682304573` (#1420) — SUCCESS on HEAD `829844bbc06cefeeee603c7e7f9be52e6cdb397b`.
-- Pull-request event run: `47682310330` — SUCCESS on the same HEAD.
+- Push run: `47682455222` (#1428) — SUCCESS on HEAD `19cf5d1d1e025f4d48ab6a9cf78ac862ab689933`.
+- Pull-request event run: `47682458958` (#1429) — SUCCESS on the same HEAD.
 
 Targeted tests:
 - `tests/ReminderDeliveryRepository.test.js`: 15/15 PASS.
@@ -117,4 +117,4 @@ The claim is persisted before the provider call; terminal state is committed aft
 
 TD-01 implementation and CI regression are complete, but TD-01 is **not CLOSED**. Closure is blocked by the Telegram adapter's internal retry after ambiguous outcomes, and separately by the unperformed legacy cutover plus live Apps Script/Sheets validation. The cutover-window guard added to the repository suppresses legacy appointments already eligible at cutover even if their individual LEGACY_UNKNOWN seed row is absent; it does not replace seeding historical Reminder_sent=TRUE records as SENT. No Apps Script deployment, clasp push, Cloudflare deployment, production migration, or live data write has occurred.
 
-**Delivery guarantee:** duplicate suppression / at-most-once automatic sending for ambiguous outcomes. Not Exactly-Once Delivery.
+**Delivery guarantee:** the Reminder ledger suppresses later Scheduler executions for SENT, UNKNOWN, and unresolved IN_PROGRESS records; the ReminderService does not automatically retry UNKNOWN. This is not a system-wide at-most-once provider-request guarantee because TelegramAdapter can issue an internal second POST after an ambiguous first POST. Exactly-Once Delivery is not established.
