@@ -6,7 +6,7 @@
 
 ## 1. Baseline and scope
 
-The implementation was performed on top of the refactoring branch rather than directly on `main`, because PR #105 is still open and its 220-commit refactor has not been merged. The implementation/test/config/workflow/contract change set is seven files; this report is the eighth PR file.
+The implementation was performed on top of the refactoring branch rather than directly on `main`, because PR #105 is still open and its 220-commit refactor has not been merged. The initial implementation/test/config/workflow/contract change set contained seven files plus this report. After the explicitly authorized Telegram retry-suppression amendment and focused regression additions, the PR contains eleven changed files.
 
 No changes were made to Scheduler orchestration, BookingService, Router, Booking Lifecycle, WhatsApp routing, Telegram Hub/Worker, Telebot Creator, Meta Webhooks, secrets, live Sheets/Calendar, or deployment configuration. The authorized scope amendment changed only the Apps Script Telegram adapter retry policy for reminder sends and the corresponding MessagingPolicyService call policy.
 
