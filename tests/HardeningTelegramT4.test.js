@@ -340,10 +340,10 @@ test('T4-O7 — MessagingPolicyService disables ambiguous retry only for reminde
   };
   sandbox.ULID = { generate: () => 'test-ulid' };
   vm.runInContext(
-    fs.readFileSync(path.join(ROOT, 'Application/MessagingPolicyService.js'), 'utf8') +
-      '\nthis.MessagingPolicyService = MessagingPolicyService;',
+    fs.readFileSync(path.join(ROOT, 'Application/MessagingPolicyService.js'), 'utf8'),
     sandbox
   );
+  sandbox.MessagingPolicyService = vm.runInContext('MessagingPolicyService', sandbox);
 
   const reminder = sandbox.MessagingPolicyService.sendProactive(
     PHONE, 'تذكير الموعد', { kind: 'REMINDER' }
