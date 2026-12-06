@@ -181,7 +181,10 @@ Allowed implementation files (subject to final diff review):
 - `Reminderservice.js`
 - `Application/MessagingPolicyService.js` (only explicit outcome classification if needed)
 - `Infrastructure/WhatsAppAdapter.js` (only normalized delivery outcome metadata if needed)
-- focused Reminder reliability/provider tests
+- `Infrastructure/TelegramAdapter.js` (only a narrowly scoped option to suppress a second POST after an ambiguous outcome for reminder sends; no Worker/Hub/TBC changes)
+- `Application/MessagingPolicyService.js` (pass the no-ambiguous-retry option only for `REMINDER` and `REMINDER_NO_BUS` proactive kinds)
+- `tests/HardeningTelegramT4.test.js` and `tests/TelegramReminderRetryPolicy.test.js` (focused adapter/policy regression coverage only)
+- `.github/workflows/hardening-regression.yml` (register the focused regression test)
 - this contract and a TD-01 progress/closure report.
 
 Out of scope:
@@ -260,3 +263,17 @@ The repository-level test harness substitutes `Lock.runExclusive` with a synchro
 
 - **Meta WhatsApp Cloud API:** Meta's documented successful `POST /messages` response contains `messages[0].id`. This is the provider message identifier available to persist after API acceptance; it is not itself proof of delivery to the patient's device. Meta documents message-status webhooks as the mechanism for observing later status changes. The current Cloudflare WhatsApp gateway explicitly logs `META_STATUS_EVENTS_IGNORED` and returns `ignoredStatuses`; it does not persist or reconcile those status events. Therefore HAMZAWE currently has no status-webhook recovery path for a previously UNKNOWN WhatsApp send. No idempotency-key parameter was identified in the public send request contract reviewed; do not assume provider-side idempotency.
 - **Telegram Bot API:** the documented `sendMessage` success response is a `Message` containing `message_id`; the documented Bot API method does not expose the Hub's `requestId` as a Telegram-side idempotency key. The requestId is an integration-layer value passed through the TBC Hub. No authoritative TBC documentation establishing durable deduplication or a retention period was verified. The bounded request-ring behavior is currently supported by the existing adapter's own code comments only.
+
+
+## 15. Authorized scope amendment — Telegram ambiguous retry suppression (2026-12-06)
+
+The user explicitly approved a narrow TD-01 scope amendment after review identified that `TelegramAdapter.sendMessage` can issue a second Worker/Hub POST after an ambiguous transport exception or upstream 5xx response.
+
+Implementation is limited to:
+- Add an optional send-policy argument to `TelegramAdapter.sendMessage`; preserve existing behavior for all callers that omit it.
+- When `retryAmbiguous: false` is supplied, return the first ambiguous outcome immediately and issue no second Worker/Hub POST. This applies to transport exceptions and ambiguous 5xx responses, including malformed 5xx responses.
+- `MessagingPolicyService` supplies this option only for `REMINDER` and `REMINDER_NO_BUS` proactive Telegram sends. Disruption and other non-reminder sends retain the existing default retry behavior.
+- Definitive pre-upstream failures (for example configuration/redirect rejection) retain their existing classification. This amendment does not reinterpret ambiguous responses as definite failures and does not enable WhatsApp fallback after UNKNOWN.
+- Add focused regression tests proving one POST for ambiguous reminder outcomes, preservation of the ambiguous error, and unchanged default retry behavior for non-reminder sends.
+
+Explicit exclusions remain unchanged: no Telegram Worker, Hub, Telebot Creator, Meta, secrets, routing, Booking Engine, Scheduler orchestration, live Sheets/Calendar, clasp, or deployment changes. This amendment removes one known duplicate-request path at the Apps Script adapter boundary; it does not establish end-to-end at-most-once delivery or Exactly-Once Delivery.
