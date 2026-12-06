@@ -61,6 +61,8 @@ const ReminderService = {
         return {
           slotId: slot.slot_id,
           phone: slot.phone,
+          calendarEventId: slot.calendar_event_id || '',
+          scheduledForMs: LegacySlotTimeParser.toComparableTime(slot.sort_key),
           message: ReminderService._buildReminderMessage(slot, presentation),
           deliveryOptions: ReminderService._buildReminderDeliveryOptions(slot, presentation)
         };
@@ -79,26 +81,79 @@ const ReminderService = {
     if (typeof sendFn !== 'function') {
       return Result.fail('REMINDER_SEND_FUNCTION_INVALID', 'A reminder send function is required');
     }
+    if (typeof ReminderDeliveryRepository === 'undefined') {
+      return Result.fail('REMINDER_LEDGER_UNAVAILABLE', 'Reminder delivery ledger repository is unavailable');
+    }
 
     var jobsResult = this.collectPendingReminders();
     if (!jobsResult || !jobsResult.ok) return jobsResult || Result.fail(
-      'REMINDER_CANDIDATE_READ_FAILED',
-      'Unable to collect pending reminders'
+      'REMINDER_CANDIDATE_READ_FAILED', 'Unable to collect pending reminders'
     );
 
     var jobs = jobsResult.data || [];
-    var sent = 0;
-    var sendFailed = 0;
-    var markFailed = 0;
-    var skipped = 0;
-    var failures = [];
+    var sent = 0, sendFailed = 0, markFailed = 0, skipped = 0;
+    var unknown = 0, claimFailed = 0, failures = [];
+
+    function recordFailure(slotId, phase, result, fallbackCode, fallbackMessage) {
+      var error = result && result.error ? result.error : {};
+      var failure = {
+        slotId: slotId || null,
+        phase: phase,
+        code: error.code || fallbackCode,
+        message: error.message || fallbackMessage
+      };
+      failures.push(failure);
+      ReminderService._writeFailureLog(failure);
+    }
+
+    function classifyFailure(result) {
+      var error = result && result.error ? result.error : {};
+      var code = String(error.code || '');
+      var httpCode = Number(error.details && error.details.httpCode);
+      if (code === 'WHATSAPP_CONFIG_MISSING' ||
+          code === 'WHATSAPP_INSTANCE_IDENTITY_MISMATCH' ||
+          code === 'WHATSAPP_RECIPIENT_INVALID' ||
+          code === 'WHATSAPP_MESSAGE_INVALID' ||
+          code === 'TELEGRAM_DISABLED' ||
+          code === 'TELEGRAM_NOT_CONFIGURED') {
+        return { state: 'FAILED', retryable: true };
+      }
+      if (isFinite(httpCode) && httpCode >= 400 && httpCode < 500 && httpCode !== 408) {
+        return { state: 'FAILED', retryable: true };
+      }
+      if (code === 'TELEGRAM_BOT_BLOCKED' || code === 'TELEGRAM_HUB_REJECTED') {
+        return { state: 'FAILED', retryable: false };
+      }
+      return { state: 'UNKNOWN', retryable: false };
+    }
 
     for (var i = 0; i < jobs.length; i++) {
       var job = jobs[i];
+      var nowMs = Clock.now().getTime();
 
-      // Candidate discovery is only a snapshot. Re-read the canonical slot
-      // immediately before delivery so a cancellation, operational closure,
-      // prior reminder, or deleted row observed after collection is not sent.
+      // Fresh slot validation is repeated inside the repository's atomic claim.
+      var claimResult;
+      try {
+        claimResult = ReminderDeliveryRepository.claim(job.slotId, nowMs);
+      } catch (claimError) {
+        claimResult = Result.fail('REMINDER_CLAIM_EXCEPTION',
+          claimError && claimError.message ? claimError.message : String(claimError));
+      }
+      if (!claimResult || claimResult.ok !== true) {
+        claimFailed++;
+        recordFailure(job.slotId, 'CLAIM', claimResult,
+          'REMINDER_CLAIM_FAILED', 'Unable to claim reminder delivery');
+        continue;
+      }
+      if (!claimResult.data || claimResult.data.claimed !== true) {
+        skipped++;
+        continue;
+      }
+      var identity = claimResult.data.identity;
+
+      // Revalidate once more after the durable claim and immediately before
+      // invoking the provider. A change after this read remains an unavoidable
+      // cross-service race; the global lock is never held during network I/O.
       var freshResult;
       try {
         freshResult = SlotRepository.findByIdResult(job.slotId);
@@ -106,89 +161,110 @@ const ReminderService = {
         freshResult = Result.fail('REMINDER_SLOT_REVALIDATION_FAILED',
           readError && readError.message ? readError.message : String(readError));
       }
-      if (!freshResult || freshResult.ok !== true) {
-        sendFailed++;
-        var revalidationError = freshResult && freshResult.error ? freshResult.error : {};
-        var revalidationFailure = {
-          slotId: job.slotId || null,
-          phase: 'REVALIDATE',
-          code: revalidationError.code || 'REMINDER_SLOT_REVALIDATION_FAILED',
-          message: revalidationError.message || 'Unable to revalidate reminder candidate'
-        };
-        failures.push(revalidationFailure);
-        this._writeFailureLog(revalidationFailure);
-        continue;
-      }
-      var freshSlot = freshResult.data;
-      if (!freshSlot ||
-          freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
-          !SlotRepository.isOperationallyAvailable(freshSlot.is_available) ||
-          ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent)) {
-        skipped++;
-        continue;
-      }
+      var freshSlot = freshResult && freshResult.ok === true ? freshResult.data : null;
+      var freshIdentity = freshSlot
+        ? ReminderDeliveryRepository.buildIdentity(freshSlot)
+        : Result.fail('REMINDER_SLOT_REVALIDATION_FAILED', 'Slot unavailable');
+      var sameIdentity = freshIdentity && freshIdentity.ok === true &&
+        freshIdentity.data.reminderKey === identity.reminderKey;
+      var stillEligible = freshSlot &&
+        freshSlot.status === Config.VOCABULARY.STATUS.CONFIRMED &&
+        SlotRepository.isOperationallyAvailable(freshSlot.is_available) &&
+        !ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent) &&
+        sameIdentity;
 
-      if (typeof freshSlot.phone !== 'string' || !freshSlot.phone.trim()) {
-        skipped++;
+      if (!stillEligible) {
+        var notAttempted = ReminderDeliveryRepository.transition(
+          identity.reminderKey, 'FAILED',
+          { retryable: true, error_code: 'SLOT_CHANGED_BEFORE_SEND' }
+        );
+        if (!notAttempted.ok) {
+          claimFailed++;
+          recordFailure(job.slotId, 'CLAIM_RELEASE', notAttempted,
+            'REMINDER_CLAIM_FINALIZE_FAILED', 'Unable to close unattempted reminder claim');
+        } else {
+          skipped++;
+        }
         continue;
       }
 
       var sendResult;
       try {
         sendResult = sendFn(freshSlot.phone, job.message, job.deliveryOptions);
-      } catch (e) {
-        sendFailed++;
-        var thrownFailure = {
-          slotId: job.slotId || null,
-          phase: 'SEND',
-          code: 'REMINDER_SEND_EXCEPTION',
-          message: e && e.message ? e.message : String(e)
-        };
-        failures.push(thrownFailure);
-        this._writeFailureLog(thrownFailure);
-        continue;
+      } catch (sendError) {
+        sendResult = Result.fail('REMINDER_SEND_EXCEPTION',
+          sendError && sendError.message ? sendError.message : String(sendError));
       }
 
-      if (!sendResult || sendResult.ok !== true) {
-        sendFailed++;
-        var sendError = sendResult && sendResult.error ? sendResult.error : {};
-        var sendFailure = {
-          slotId: job.slotId || null,
-          phase: 'SEND',
-          code: sendError.code || 'REMINDER_SEND_FAILED',
-          message: sendError.message || 'Send function did not confirm success'
-        };
-        failures.push(sendFailure);
-        this._writeFailureLog(sendFailure);
-        continue;
-      }
-
-      // Sending and persisting Reminder_sent are not atomic. Do not claim
-      // completion unless both operations succeed; marker failure can permit
-      // a later retry and therefore a duplicate provider send.
-      var markResult;
-      try {
-        markResult = ReminderService.markReminderSent(job.slotId);
-      } catch (e) {
-        markResult = Result.fail(
-          'REMINDER_MARK_EXCEPTION',
-          e && e.message ? e.message : String(e)
+      var providerMessageId = sendResult && sendResult.ok === true &&
+        sendResult.data && (sendResult.data.providerMessageId || sendResult.data.telegramMessageId);
+      if (sendResult && sendResult.ok === true && providerMessageId) {
+        var providerName = sendResult.data.provider ||
+          (sendResult.data.telegramMessageId ? 'TELEGRAM_BOT' : 'META_CLOUD');
+        var sentTransition = ReminderDeliveryRepository.transition(
+          identity.reminderKey, 'SENT',
+          {
+            provider: providerName,
+            provider_message_id: String(providerMessageId),
+            error_code: '',
+            retryable: false
+          }
         );
+        if (!sentTransition || sentTransition.ok !== true) {
+          // Durable IN_PROGRESS remains a duplicate-suppression barrier.
+          markFailed++;
+          recordFailure(job.slotId, 'PERSIST_SENT', sentTransition,
+            'REMINDER_SENT_STATE_WRITE_FAILED',
+            'Provider accepted reminder but SENT state could not be confirmed');
+          continue;
+        }
+
+        // Compatibility marker is secondary to the ledger. If it fails, SENT
+        // remains authoritative and future runs must not call the provider.
+        var markResult;
+        try {
+          markResult = ReminderService.markReminderSent(job.slotId);
+        } catch (markError) {
+          markResult = Result.fail('REMINDER_MARK_EXCEPTION',
+            markError && markError.message ? markError.message : String(markError));
+        }
+        if (markResult && markResult.ok === true) {
+          sent++;
+        } else {
+          markFailed++;
+          recordFailure(job.slotId, 'MARK', markResult,
+            'REMINDER_MARK_FAILED',
+            'Reminder acceptance is recorded but Reminder_sent marker failed');
+        }
+        continue;
       }
 
-      if (markResult && markResult.ok === true) {
-        sent++;
+      var classification = classifyFailure(sendResult);
+      var failedTransition = ReminderDeliveryRepository.transition(
+        identity.reminderKey,
+        classification.state,
+        {
+          retryable: classification.retryable,
+          error_code: sendResult && sendResult.error && sendResult.error.code
+            ? String(sendResult.error.code) : 'REMINDER_SEND_OUTCOME_UNKNOWN'
+        }
+      );
+      if (!failedTransition || failedTransition.ok !== true) {
+        // If even the state update fails, IN_PROGRESS is intentionally retained
+        // and will be treated as non-retryable on all future runs.
+        claimFailed++;
+        recordFailure(job.slotId, 'PERSIST_OUTCOME', failedTransition,
+          'REMINDER_OUTCOME_STATE_WRITE_FAILED',
+          'Unable to persist provider outcome; claim remains blocking');
+      } else if (classification.state === 'UNKNOWN') {
+        unknown++;
+        sendFailed++;
+        recordFailure(job.slotId, 'SEND_UNKNOWN', sendResult,
+          'REMINDER_SEND_OUTCOME_UNKNOWN', 'Provider outcome is unknown; automatic retry suppressed');
       } else {
-        markFailed++;
-        var markError = markResult && markResult.error ? markResult.error : {};
-        var markFailure = {
-          slotId: job.slotId || null,
-          phase: 'MARK',
-          code: markError.code || 'REMINDER_MARK_FAILED',
-          message: markError.message || 'Reminder was sent but its sent marker was not confirmed'
-        };
-        failures.push(markFailure);
-        this._writeFailureLog(markFailure);
+        sendFailed++;
+        recordFailure(job.slotId, 'SEND_FAILED', sendResult,
+          'REMINDER_SEND_FAILED', 'Provider definitively rejected or was not called');
       }
     }
 
@@ -197,16 +273,15 @@ const ReminderService = {
       total: jobs.length,
       sendFailed: sendFailed,
       markFailed: markFailed,
-      failed: sendFailed + markFailed,
+      claimFailed: claimFailed,
+      unknown: unknown,
+      failed: sendFailed + markFailed + claimFailed,
       skipped: skipped
     };
-
     if (summary.failed > 0) {
-      return Result.fail(
-        'REMINDER_PARTIAL_FAILURE',
+      return Result.fail('REMINDER_PARTIAL_FAILURE',
         'One or more reminders could not be completed',
-        { counts: summary, failures: failures }
-      );
+        { counts: summary, failures: failures });
     }
     return Result.ok(summary);
   },
