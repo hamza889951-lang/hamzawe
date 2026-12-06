@@ -306,3 +306,19 @@ The repository primitive is still a global ScriptLock despite the phone-labelled
 ## Contract clarification — P3-8 patient intent catalog (2026-12-05)
 
 The duplicated patient interactive button-ID → canonical-input mapping is moved into an immutable, provider-neutral `Domain/PatientInteractiveIntentMap.js`. WhatsApp composes that patient map with its own WhatsApp-only doctor intent map. Telegram consumes only the shared patient map and continues to reject doctor/admin identifiers. Provider parsing, callback syntax, contact ownership, button labels, rendering, and transport capabilities remain in their respective adapters.
+
+
+## P3-4 implementation clarification — single application-owned lookup (2026-12-06)
+
+- Router remains the only dispatcher and retains the doctor authorization gate.
+- Router calls `BookingService.handleIncomingMessageFromRouter(phone, message)`.
+- BookingService owns phone normalization/validation and performs one fresh Conversation lookup.
+- Ordinary states are processed immediately from that same row.
+- Special states return only `{ _routerDispatch: { conversationState } }`; BookingService does not call other services or pass a reusable row snapshot.
+- Reschedule/disruption services continue loading their own authoritative persisted sessions. A new reschedule entry additionally verifies the expected ordinary Conversation state before persisting a session.
+- BOOKED retains authoritative Availability reconciliation. Slot-level LockService/atomic-update, B6, recovery, and write verification remain unchanged.
+- Direct `BookingService.handleIncomingMessage(rawPhone, rawMessage)` remains supported.
+- No global cache, cross-request state, new lock, PropertiesService lock, or lifecycle was introduced.
+- Router fails closed if the new BookingService handoff boundary is unavailable.
+
+P3-4 acceptance is measured on the ordinary patient path: exactly one Conversation point-read across Router→BookingService. Special-route session and Availability reads remain intentionally separate because they validate different authoritative state.
