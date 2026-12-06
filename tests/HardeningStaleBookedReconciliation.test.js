@@ -95,7 +95,18 @@ sandbox.BookingService = {
   handleIncomingMessage: function() {
     bookingCalls += 1;
     return sandbox.Result.ok({ reply: 'BOOKING_DISPATCHED', conversationState: 'WAITING_NAME' });
-  }
+  },
+  handleIncomingMessageFromRouter: function(phone, message) {
+    if (conversationState === sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED ||
+        (conversationState === sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION &&
+         String(message).trim() === '2')) {
+      return sandbox.Result.ok({ _routerDispatch: { conversationState: conversationState } });
+    }
+    bookingCalls += 1;
+    return sandbox.Result.ok({ reply: 'BOOKING_DISPATCHED', conversationState: conversationState });
+  },
+  handleBookedFallback: function() { return sandbox.Result.ok({ reply: 'BOOKED_FALLBACK' }); },
+  handleUnsupportedRouterState: function() { return sandbox.Result.ok({ reply: 'UNKNOWN_FALLBACK' }); }
 };
 
 load('Application/ActiveAppointmentReconciliationService.js', 'ActiveAppointmentReconciliationService');
