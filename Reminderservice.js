@@ -149,7 +149,27 @@ const ReminderService = {
         continue;
       }
       if (!claimResult.data || claimResult.data.claimed !== true) {
-        skipped++;
+        if (claimResult.data && claimResult.data.state === 'SENT' && claimResult.data.identity) {
+          // SENT is authoritative. Repair only the legacy compatibility marker;
+          // never call the provider while reconciling a completed ledger record.
+          var reconcileMarker;
+          try {
+            reconcileMarker = ReminderService.markReminderSent(job.slotId, claimResult.data.identity);
+          } catch (reconcileError) {
+            reconcileMarker = Result.fail('REMINDER_MARK_RECONCILE_EXCEPTION',
+              reconcileError && reconcileError.message ? reconcileError.message : String(reconcileError));
+          }
+          if (!reconcileMarker || reconcileMarker.ok !== true) {
+            markFailed++;
+            recordFailure(job.slotId, 'MARK_RECONCILE', reconcileMarker,
+              'REMINDER_MARK_RECONCILE_FAILED',
+              'SENT ledger exists but compatibility marker reconciliation failed');
+          } else {
+            skipped++;
+          }
+        } else {
+          skipped++;
+        }
         continue;
       }
       var identity = claimResult.data.identity;
