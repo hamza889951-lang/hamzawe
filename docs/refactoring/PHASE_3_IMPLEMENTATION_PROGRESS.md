@@ -1,6 +1,6 @@
 # Phase 3 — Implementation Progress
 
-**Status:** IN PROGRESS  
+**Status:** COMPLETED WITH DOCUMENTED LIMITATIONS  
 **Branch:** `refactor/operation-centric-cleanup`  
 **PR:** #105 — OPEN / DRAFT / NOT MERGED  
 **Frozen contract:** `PHASE_3_IMPLEMENTATION_CONTRACT.md`
@@ -314,7 +314,7 @@ Focused Phase 3 suites on this HEAD:
 | P3-1 Conversation transition persistence | VERIFIED | Results propagated through ordinary and disruption state writers; failure paths covered |
 | P3-2 Doctor UX coherent read | VERIFIED | One explicit schema read + one conversation point-read; same row snapshot |
 | P3-3 Doctor UX mutation serialization | VERIFIED WITH LIMITATION | Global ScriptLock critical section; no true per-phone mutex in current Lock primitive |
-| P3-4 Router / BookingService lookup consolidation | DEFERRED | Duplicate read retained as a freshness guard; removing it would trust stale state |
+| P3-4 Router / BookingService lookup consolidation | VERIFIED / CLOSED | Implemented one Conversation point-read on ordinary patient Router→BookingService path; special-route and BOOKED authoritative reads remain distinct |
 | P3-5 WhatsApp inbound privacy | VERIFIED | Raw malformed payload no longer logged; sentinel test passes |
 | P3-6 Telegram proactive outcome | VERIFIED | Ambiguous outcomes suppress WhatsApp fallback; explicit rejection/no-attempt can fall back |
 | P3-7 Reschedule operation reduction | VERIFIED | One schema check + one fresh row snapshot + retained read-back; lock/lifecycle unchanged |
@@ -331,9 +331,9 @@ Focused Phase 3 suites on this HEAD:
 
 ### Phase verdict
 
-**PHASE 3 PARTIALLY COMPLETED**
+**PHASE 3 COMPLETED WITH DOCUMENTED LIMITATIONS**
 
-The implemented packages P3-1, P3-2, P3-3 (with global-lock limitation), P3-5, P3-6, P3-7, and P3-8 pass the full CI regression on the exact HEAD above. P3-4 remains deferred for a documented freshness/concurrency reason. Do not label Phase 3 COMPLETED until P3-4 is either safely implemented or explicitly removed from the acceptance scope by an approved contract revision.
+The implemented packages P3-1 through P3-8 are complete within the frozen Phase 3 scope. P3-4 was subsequently implemented under the existing contract clarification and verified on implementation HEAD `6f805c4bc8769008e0e7901637d0837c54196e0c` by Hardening Regression run #1341 (`47624142027`) — SUCCESS. The ordinary patient Router→BookingService path performs one Conversation point-read; special-route session reads and BOOKED Availability reconciliation remain separate authoritative checks. The complete regression was then rerun successfully on the final Phase 4 PR HEAD `e6ead7b898e15b38fe66ed35470f53633041d75a` by run #1356 (`47626306920`), which includes the Phase 3 code. Accordingly, Phase 3 is COMPLETED with the limitations below retained as debt / untested risk, not as incomplete packages.
 
 
 ## P3-4 final implementation — 2026-12-06
@@ -365,3 +365,15 @@ Exact implementation SHA and CI result will be recorded after the final-head wor
 - No merge, Apps Script/clasp, deployment, live Sheets/Calendar access, Worker/Meta/Telegram configuration, or production-side operation occurred.
 
 **P3-4: VERIFIED / CLOSED.** The ordinary patient Router→BookingService path now performs one Conversation point-read. Special-route session and Availability reads remain intentionally separate and are not classified as duplicate ordinary lookups. PR #105 remains OPEN / DRAFT / NOT MERGED.
+
+
+## Phase 3 final closure reconciliation — 2026-12-06
+
+**Final Phase 3 package:** P3-1 through P3-8 — COMPLETED.  
+**P3-4 implementation HEAD:** `6f805c4bc8769008e0e7901637d0837c54196e0c`.  
+**P3-4 verification:** Hardening Regression #1341 (`47624142027`) — SUCCESS on that exact SHA.  
+**Subsequent full-regression revalidation:** Hardening Regression #1356 (`47626306920`) — SUCCESS on final PR HEAD `e6ead7b898e15b38fe66ed35470f53633041d75a`.
+
+The earlier P3-4 deferral was superseded by the implementation and verification recorded in the sections above. The earlier partial-completion verdict is historical and is superseded by this closure reconciliation. No P3 package was skipped or removed from scope.
+
+**Retained limitations:** global ScriptLock contention in doctor UX; no live parallel Apps Script execution; Sheets multi-range non-atomicity; no exactly-once guarantee for Telegram/provider delivery; no live provider/Worker/Hub/Sheets/Calendar acceptance tests. These remain OPEN / UNTESTED RISK and are not claimed resolved by Phase 3.
