@@ -229,3 +229,22 @@ TD-01 may be CLOSED only when:
 Live Apps Script concurrency, actual Google Sheets atomicity under the deployed identity, Meta delivery, Telegram Hub/TBC delivery, and patient-device delivery remain UNTESTED RISK until separately validated.
 
 **No Exactly-Once Delivery claim is permitted. SENT means provider acceptance, not confirmed patient-device delivery.**
+
+
+## 14. Implementation review addendum — 2026-12-06
+
+### Legacy cutover defense-in-depth
+
+The repository additionally checks the META `cutover_at_ms` when no delivery row exists. If the appointment instant was already inside the configured reminder lead window at cutover, the repository writes a `LEGACY_UNKNOWN` suppression row and does not claim or send it. This protects against an incomplete per-slot legacy seed for that cutover window. The controlled cutover must still seed historical `Reminder_sent=TRUE` rows as `SENT` and validate counts; the runtime guard does not replace that migration review.
+
+### Newly verified Telegram adapter limitation — BLOCKER
+
+The existing `Infrastructure/TelegramAdapter.js` performs up to two Worker/Hub POST attempts with the same `requestId` after transport exceptions or 5xx responses. Its own code comments state that the Telebot Creator request ring is bounded and that a send accepted but not persisted by TBC can still be repeated.
+
+Therefore:
+- The Reminder ledger prevents a later Scheduler execution from retrying an `UNKNOWN` operation.
+- It does **not** prevent the Telegram adapter's internal second POST within the same call from reaching Telegram twice if the first request was accepted but the Hub/TBC deduplication record was not durably retained.
+- A repeated `requestId` is not proven to provide durable provider idempotency.
+- This limitation is outside the frozen implementation file allowlist; no TelegramAdapter, Worker, Hub, or TBC code was changed.
+
+**Closure blocker:** before claiming the no-duplicate objective for Telegram, the implementation contract must be amended to permit a narrow TelegramAdapter change that suppresses internal retries after an ambiguous outcome, or Telebot Creator must provide a documented durable idempotency guarantee covering this case. No such external guarantee is currently verified. TD-01 remains NOT CLOSED, and production activation remains blocked.
