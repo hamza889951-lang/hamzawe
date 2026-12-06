@@ -13,6 +13,10 @@ const ROOT = path.resolve(__dirname, '..');
 const sandbox = vm.createContext({ console: console });
 const fixedNow = new Date('2026-10-14T08:00:00.000Z');
 const logEntries = [];
+let settingsReadCalls = 0;
+let busCalculationCalls = 0;
+let settingsReadFailure = null;
+let busCalculationFailure = null;
 
 sandbox.Result = {
   ok: function(data) { return { ok: true, data: data, error: null }; },
@@ -36,8 +40,21 @@ sandbox.LegacySlotTimeParser = {
     return Number.isFinite(parsed) ? parsed : null;
   }
 };
-sandbox.BusNumberCalculator = { fromSlot: function() { return sandbox.Result.ok({ busNumber: 'B1' }); } };
-sandbox.SettingsRepository = { getAll: function() { return { work_start: '09:00' }; } };
+ sandbox.BusNumberCalculator = {
+  fromSlot: function(slotValue, settingsSnapshot) {
+    busCalculationCalls++;
+    if (busCalculationFailure) return busCalculationFailure;
+    if (!settingsSnapshot) return sandbox.Result.fail('BUS_CALC_ERROR', 'missing settings snapshot');
+    return sandbox.Result.ok({ busNumber: 'B1' });
+  }
+};
+sandbox.SettingsRepository = {
+  getSettingsResult: function() {
+    settingsReadCalls++;
+    if (settingsReadFailure) return settingsReadFailure;
+    return sandbox.Result.ok({ work_start: '09:00' });
+  }
+};
 sandbox.SlotRepository = {
   rows: [],
   queryFailure: null,
@@ -86,9 +103,13 @@ function slot(id, start, extra) {
     date: '2026-10-14'
   }, extra || {});
 }
+let totalTests = 0;
+let passedTests = 0;
 function run(name, fn) {
+  totalTests++;
   try {
     fn();
+    passedTests++;
     console.log('PASS', name);
   } catch (e) {
     console.error('FAIL', name);
@@ -98,6 +119,10 @@ function run(name, fn) {
 }
 function reset(rows) {
   sandbox.SlotRepository.rows = rows || [];
+  settingsReadCalls = 0;
+  busCalculationCalls = 0;
+  settingsReadFailure = null;
+  busCalculationFailure = null;
   sandbox.SlotRepository.queryFailure = null;
   sandbox.SlotRepository.markBehavior = null;
   sandbox.SlotRepository.revalidationFailure = null;
@@ -337,4 +362,99 @@ run('unknown provider outcome followed by retry may duplicate a delivered remind
   assert.strictEqual(providerAccepted, 2);
 });
 
-if (process.exitCode !== 1) console.log('16/16 PASS');
+run('empty candidate collection does not read Settings', function() {
+  reset([]);
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.length, 0);
+  assert.strictEqual(settingsReadCalls, 0);
+  assert.strictEqual(busCalculationCalls, 0);
+});
+
+run('one Settings snapshot and one bus calculation per candidate feed both renderers', function() {
+  reset([
+    slot('snapshot-one', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-TIME-ONE' }),
+    slot('snapshot-two', '2026-10-14T10:30:00.000Z', { time: 'PRIVATE-TIME-TWO' })
+  ]);
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(settingsReadCalls, 1);
+  assert.strictEqual(busCalculationCalls, 2);
+  assert.strictEqual(result.data.length, 2);
+  result.data.forEach(function(job) {
+    assert.strictEqual(job.deliveryOptions.kind, 'REMINDER');
+    assert.strictEqual(job.deliveryOptions.templateParameters[1], 'B1');
+    assert.ok(job.message.indexOf('رقم الباص: B1') !== -1);
+    assert.ok(job.message.indexOf('09:00') === -1, 'display uses the existing Arabic time formatter');
+    assert.ok(job.message.indexOf('PRIVATE-TIME') === -1);
+    assert.ok(job.deliveryOptions.templateParameters.indexOf('PRIVATE-TIME-ONE') === -1);
+    assert.ok(job.deliveryOptions.templateParameters.indexOf('PRIVATE-TIME-TWO') === -1);
+  });
+});
+
+run('Settings snapshot failure preserves the no-bus patient-safe fallback', function() {
+  reset([slot('settings-failed', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-EXACT-TIME' })]);
+  settingsReadFailure = fail('SETTINGS_READ_FAILED', 'Settings unavailable');
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(settingsReadCalls, 1);
+  assert.strictEqual(busCalculationCalls, 0);
+  assert.strictEqual(result.data[0].deliveryOptions.kind, 'REMINDER_NO_BUS');
+  assert.strictEqual(result.data[0].deliveryOptions.templateParameters.length, 1);
+  assert.ok(result.data[0].message.indexOf('PRIVATE-EXACT-TIME') === -1);
+});
+
+run('bus calculation failure uses no-bus fallback without exposing exact slot time', function() {
+  reset([slot('bus-failed', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-EXACT-TIME' })]);
+  busCalculationFailure = fail('BUS_CALC_ERROR', 'calculation failed');
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data[0].deliveryOptions.kind, 'REMINDER_NO_BUS');
+  assert.ok(result.data[0].message.indexOf('PRIVATE-EXACT-TIME') === -1);
+});
+
+run('BusNumberCalculator accepts an explicit snapshot and preserves legacy one-argument calls', function() {
+  const calculatorSandbox = vm.createContext({});
+  let legacyReads = 0;
+  calculatorSandbox.Result = sandbox.Result;
+  calculatorSandbox.LegacySlotTimeParser = {
+    toComparableTime: function(value) { return Date.parse(value); }
+  };
+  calculatorSandbox.DateUtils = {
+    normalizeTime: function(value) {
+      if (value instanceof Date) {
+        return String(value.getUTCHours()).padStart(2, '0') + ':' +
+          String(value.getUTCMinutes()).padStart(2, '0');
+      }
+      return value || null;
+    }
+  };
+  calculatorSandbox.SettingsRepository = {
+    getAll: function() { legacyReads++; return { work_start: '09:00' }; },
+    getSlotDurationMinutes: function() { legacyReads++; return 30; },
+    getSlotDurationInfo: function(settings) {
+      return { minutes: Number(settings['Slot Duration (min)']) > 0
+        ? Number(settings['Slot Duration (min)']) : 30 };
+    }
+  };
+  vm.runInContext(
+    fs.readFileSync(path.join(ROOT, 'BusNumberCalculator.js'), 'utf8') +
+      '\\nthis.Calculator = BusNumberCalculator;',
+    calculatorSandbox,
+    { filename: 'BusNumberCalculator.js' }
+  );
+  const slotValue = { sort_key: '2026-10-14T10:00:00.000Z' };
+  const snapshotResult = calculatorSandbox.Calculator.fromSlot(slotValue, {
+    work_start: '09:00',
+    'Slot Duration (min)': 30
+  });
+  assert.strictEqual(snapshotResult.ok, true);
+  assert.strictEqual(snapshotResult.data.busNumber, 3);
+  assert.strictEqual(legacyReads, 0, 'explicit snapshot must not reread Settings');
+  const legacyResult = calculatorSandbox.Calculator.fromSlot(slotValue);
+  assert.strictEqual(legacyResult.ok, true);
+  assert.strictEqual(legacyResult.data.busNumber, 3);
+  assert.strictEqual(legacyReads, 2, 'one-argument API retains the legacy Settings reads');
+});
+
+if (process.exitCode !== 1) console.log(passedTests + '/' + totalTests + ' PASS');
