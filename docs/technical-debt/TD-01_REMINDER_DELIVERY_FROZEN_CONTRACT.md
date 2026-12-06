@@ -277,3 +277,8 @@ Implementation is limited to:
 - Add focused regression tests proving one POST for ambiguous reminder outcomes, preservation of the ambiguous error, and unchanged default retry behavior for non-reminder sends.
 
 Explicit exclusions remain unchanged: no Telegram Worker, Hub, Telebot Creator, Meta, secrets, routing, Booking Engine, Scheduler orchestration, live Sheets/Calendar, clasp, or deployment changes. This amendment removes one known duplicate-request path at the Apps Script adapter boundary; it does not establish end-to-end at-most-once delivery or Exactly-Once Delivery.
+
+
+## 16. Additional fail-closed validation — cutover timestamp (2026-12-06)
+
+Independent review identified that a syntactically valid but future-dated META `cutover_at_ms` could otherwise pass readiness validation. The repository now rejects any claim when `cutover_at_ms > nowMs` with `REMINDER_LEDGER_CUTOVER_IN_FUTURE`, before reading/reclaiming a delivery row or creating a new claim. This is a narrow validation hardening within the existing frozen ledger contract; it does not create or alter the live META row. A focused regression test proves that no DELIVERY row is appended for a future cutover timestamp.
