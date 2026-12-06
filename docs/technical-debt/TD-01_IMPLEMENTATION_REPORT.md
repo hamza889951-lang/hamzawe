@@ -6,7 +6,7 @@
 
 ## 1. Baseline and scope
 
-The implementation was performed on top of the refactoring branch rather than directly on `main`, because PR #105 is still open and its 220-commit refactor has not been merged. The TD-01 change set is limited to seven files in the diff against the refactoring branch.
+The implementation was performed on top of the refactoring branch rather than directly on `main`, because PR #105 is still open and its 220-commit refactor has not been merged. The implementation/test/config/workflow/contract change set is seven files; this report is the eighth PR file.
 
 No changes were made to Scheduler orchestration, BookingService, Router, Booking Lifecycle, WhatsApp routing, Telegram Hub/Worker, Meta Webhooks, secrets, live Sheets/Calendar, or deployment configuration.
 
@@ -57,11 +57,11 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 ## 3. Tests and CI evidence
 
 Latest tested HEAD:
-`d8f0b1dbb65502a0b551cf2738afe608b622f66c`
+`e97c9c18846e8c431dacf420deecf51f719bf615`
 
 GitHub Actions:
 - Workflow: Hardening Regression
-- Run: `47678881432` (#1405)
+- Run: `47679124583` (#1408)
 - Result: SUCCESS on the exact HEAD above.
 
 Targeted tests:
