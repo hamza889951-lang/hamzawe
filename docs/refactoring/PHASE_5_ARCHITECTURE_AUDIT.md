@@ -38,7 +38,7 @@ This is a deliberate preserve decision, not a claim that every method is current
 
 ## 3. Findings — LegacySlotTimeParser
 
-The parser is not isolated dead code. Exact-ref reference search found 19 references across production services and tests, including:
+The parser is not isolated dead code. Exact-ref reference search found 19 references in total: 14 production call sites and five test call sites, including:
 
 - `Slotselection.js`
 - `BusNumberCalculator.js`
