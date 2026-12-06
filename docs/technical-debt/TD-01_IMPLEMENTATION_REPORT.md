@@ -73,7 +73,7 @@ Targeted tests:
 - Full `tests/Hardening*.test.js` regression: PASS.
 - Existing WhatsApp/Telegram, Router, booking, and Cloudflare Worker regression steps in the workflow: PASS.
 
-The tests include claim suppression, duplicate keys, missing schema/META, legacy cutover-window suppression, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and nested overlapping invocations.
+The tests include claim suppression, duplicate keys, missing schema/META, legacy cutover-window suppression, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and a nested second invocation that observes the first durable claim.
 
 ## 4. Independent implementation review
 
@@ -103,7 +103,7 @@ The claim is persisted before the provider call; terminal state is committed aft
 - Therefore the new sender must not be deployed or activated yet.
 
 **UNTESTED RISK**
-- Real Apps Script LockService behavior and Google Sheets concurrent writes were not exercised against the live Apps Script runtime.
+- **UNTESTED RISK:** real Apps Script LockService contention and Google Sheets visibility under truly concurrent executions were not exercised. The unit harness stubs Lock.runExclusive synchronously; the nested invocation test verifies the durable IN_PROGRESS barrier after claim, not simultaneous claim contention.
 - Actual Meta acceptance/delivery and Telegram Hub/TBC acceptance were not tested.
 - The cancellation/reschedule race between the final fresh read and the external provider request cannot be made atomic across Sheets and provider APIs.
 - Provider acceptance is not proof of patient-device delivery.
