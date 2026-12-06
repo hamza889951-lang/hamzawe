@@ -113,11 +113,12 @@ const ReminderService = {
       var httpCode = Number(error.details && error.details.httpCode);
       if (code === 'WHATSAPP_CONFIG_MISSING' ||
           code === 'WHATSAPP_INSTANCE_IDENTITY_MISMATCH' ||
-          code === 'WHATSAPP_RECIPIENT_INVALID' ||
-          code === 'WHATSAPP_MESSAGE_INVALID' ||
           code === 'TELEGRAM_DISABLED' ||
           code === 'TELEGRAM_NOT_CONFIGURED') {
         return { state: 'FAILED', retryable: true };
+      }
+      if (code === 'WHATSAPP_RECIPIENT_INVALID' || code === 'WHATSAPP_MESSAGE_INVALID') {
+        return { state: 'FAILED', retryable: false };
       }
       if (isFinite(httpCode) && httpCode === 429) {
         return { state: 'FAILED', retryable: true };
