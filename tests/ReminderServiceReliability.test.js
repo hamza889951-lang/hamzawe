@@ -371,6 +371,15 @@ run('empty candidate collection does not read Settings', function() {
   assert.strictEqual(busCalculationCalls, 0);
 });
 
+run('malformed successful candidate payload fails closed', function() {
+  reset([]);
+  sandbox.SlotRepository.queryResult = function() { return ok(null); };
+  const result = service.collectPendingReminders();
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'REMINDER_CANDIDATE_RESULT_INVALID');
+  assert.strictEqual(settingsReadCalls, 0);
+});
+
 run('one Settings snapshot and one bus calculation per candidate feed both renderers', function() {
   reset([
     slot('snapshot-one', '2026-10-14T10:00:00.000Z', { time: 'PRIVATE-TIME-ONE' }),
