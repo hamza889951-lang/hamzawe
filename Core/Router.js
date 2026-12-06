@@ -8,11 +8,10 @@
  *   إلى الخدمة المناسبة. يستلم context كائنًا يحتوي phone + message
  *   (وقابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
  *   دون تغيير توقيع الدالة.
- * - تطبيع رقم الهاتف قبل قراءة المحادثة: WhatsAppAdapter لا يطبّع
- *   الرقم حسب عقده، لذلك Router مسؤول عن استدعاء
- *   PhoneUtils.normalize() داخليًا قبل ConversationRepository.findByPhone().
- *   هذا ضروري لأن Router يعتمد على حالة Conversation لتوجيه الطلب —
- *   فأي اختلاف في صيغة الرقم سيؤدي إلى توجيه خاطئ.
+ * - تطبيع رقم الهاتف قبل تسليمه إلى BookingService: WhatsAppAdapter لا
+ *   يطبّع الرقم حسب عقده، لذلك Router يستدعي PhoneUtils.normalize().
+ *   BookingService يملك قراءة Conversation الوحيدة للمسار العادي، ويعيد
+ *   توجيهًا محدودًا للحالات الخاصة؛ Router لا يقرأ Conversations مباشرة.
  * - M4-A Doctor Identity gate عبر DoctorAuthorizationService:
  *   Actor مصرح له فقط يدخل DoctorControlEntry؛ أي أخرى (unknown /
  *   unauthorized / identity failure) تنساب إلى patient routing الحالي.
@@ -87,9 +86,8 @@ const Router = {
 
     // ─────────────────────────────
     // 1. تطبيع رقم الهاتف (قرار مشرف)
-    //    WhatsAppAdapter لا يطبّع الرقم حسب عقده، وRouter يعتمد على
-    //    ConversationRepository.findByPhone() لتحديد حالة المحادثة.
-    //    أي اختلاف في صيغة الرقم = توجيه خاطئ.
+    //    WhatsAppAdapter لا يطبّع الرقم حسب عقده. BookingService owns
+    //    the Conversation lookup after this normalization boundary.
     // ─────────────────────────────
     var phone = PhoneUtils.normalize(rawPhone);
 
