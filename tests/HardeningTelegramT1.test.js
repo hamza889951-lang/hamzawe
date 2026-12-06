@@ -77,7 +77,12 @@ function createRouterSandbox() {
     handleIncomingMessage: function(phone, message) {
       state.patientCalls.push({ phone: phone, message: message });
       return sandbox.Result.ok({ reply: 'PATIENT_REPLY', conversationState: 'MENU_MAIN' });
-    }
+    },
+    handleIncomingMessageFromRouter: function(phone, message) {
+      return this.handleIncomingMessage(phone, message);
+    },
+    handleBookedFallback: function() { return sandbox.Result.ok({ reply: 'BOOKED_FALLBACK' }); },
+    handleUnsupportedRouterState: function(phone) { return this.handleIncomingMessage(phone, 'unsupported'); }
   };
 
   return { sandbox: sandbox, state: state };
