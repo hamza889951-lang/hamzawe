@@ -182,3 +182,9 @@ jobs:
             echo "===== ${test_file} ====="
             node "${test_file}"
           done
+
+      - name: Cloudflare WhatsApp Worker unit test
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run gateway:cloudflare:test
