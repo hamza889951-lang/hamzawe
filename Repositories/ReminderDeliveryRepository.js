@@ -224,16 +224,26 @@ const ReminderDeliveryRepository = {
           'Reminder delivery state transition is not allowed',
           { from: current.state, to: nextState });
       }
-      var update = Object.assign({
-        state: nextState,
-        updated_at_ms: Clock.now().getTime()
-      }, fields || {});
+      var updatedAt = Clock.now().getTime();
+      var metadata = Object.assign({ updated_at_ms: updatedAt }, fields || {});
+      delete metadata.state;
       try {
-        var written = GoogleSheets.updateRowByColumn(
-          ReminderDeliveryRepository.SHEET_NAME, 'reminder_key', reminderKey, update
+        // Persist provider evidence/retryability first. The state column is
+        // the commit point and is written last: partial metadata writes leave
+        // IN_PROGRESS as the duplicate-suppression barrier.
+        if (Object.keys(metadata).length) {
+          var metadataWritten = GoogleSheets.updateRowByColumn(
+            ReminderDeliveryRepository.SHEET_NAME, 'reminder_key', reminderKey, metadata
+          );
+          if (!metadataWritten) return Result.fail('REMINDER_STATE_WRITE_FAILED',
+            'Reminder metadata update did not affect a row');
+        }
+        var stateWritten = GoogleSheets.updateRowByColumn(
+          ReminderDeliveryRepository.SHEET_NAME, 'reminder_key', reminderKey,
+          { state: nextState, updated_at_ms: updatedAt }
         );
-        if (!written) return Result.fail('REMINDER_STATE_WRITE_FAILED',
-          'Reminder state update did not affect a row');
+        if (!stateWritten) return Result.fail('REMINDER_STATE_WRITE_FAILED',
+          'Reminder state commit did not affect a row');
       } catch (e) {
         return Result.fail('REMINDER_STATE_WRITE_FAILED',
           'Unable to persist reminder state', { message: e.message || String(e) });
