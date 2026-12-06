@@ -254,6 +254,63 @@ run('send success with marker failure is not reported as completed', function() 
   assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_MARK_FAILED'; }));
 });
 
+run('2xx-like success without provider message id is UNKNOWN and cannot be retried', function() {
+  reset([slot('missing-provider-id', '2026-10-14T10:00:00.000Z')]);
+  let sends = 0;
+  const first = service.processPendingReminders(function() {
+    sends++;
+    return ok({ provider: 'META_CLOUD', providerMessageId: null });
+  });
+  assert.strictEqual(first.ok, false);
+  assert.strictEqual(first.error.details.counts.unknown, 1);
+  const retry = service.processPendingReminders(function() { sends++; return ok({ providerMessageId: 'wamid.late' }); });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(sends, 1);
+});
+
+run('explicit 4xx non-acceptance is terminal FAILED and not automatically retried', function() {
+  reset([slot('explicit-reject', '2026-10-14T10:00:00.000Z')]);
+  let sends = 0;
+  const first = service.processPendingReminders(function() {
+    sends++;
+    return fail('WHATSAPP_SEND_FAILED', 'rejected', { httpCode: 400 });
+  });
+  assert.strictEqual(first.ok, false);
+  const retry = service.processPendingReminders(function() { sends++; return ok({ providerMessageId: 'wamid.retry' }); });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(sends, 1);
+});
+
+run('HTTP 429 definitive rejection is retryable without duplicating an accepted send', function() {
+  reset([slot('rate-limited', '2026-10-14T10:00:00.000Z')]);
+  let sends = 0;
+  const first = service.processPendingReminders(function() {
+    sends++;
+    return fail('WHATSAPP_RATE_LIMITED', 'rate limited', { httpCode: 429 });
+  });
+  assert.strictEqual(first.ok, false);
+  const retry = service.processPendingReminders(function() {
+    sends++;
+    return ok({ providerMessageId: 'wamid.retry', provider: 'META_CLOUD' });
+  });
+  assert.strictEqual(retry.ok, true);
+  assert.strictEqual(sends, 2);
+  assert.strictEqual(retry.data.sent, 1);
+});
+
+run('slot reuse after provider acceptance cannot receive the old reminder marker', function() {
+  const candidate = slot('reused-slot', '2026-10-14T10:00:00.000Z');
+  reset([candidate]);
+  const result = service.processPendingReminders(function() {
+    candidate.calendar_event_id = 'new-event-instance';
+    candidate.sort_key = '2026-10-14T10:30:00.000Z';
+    return ok({ providerMessageId: 'wamid.old', provider: 'META_CLOUD' });
+  });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.details.counts.markFailed, 1);
+  assert.strictEqual(candidate.Reminder_sent, '');
+});
+
 run('empty candidate set is successful with zero counts', function() {
   reset([]);
   const result = service.processPendingReminders(function() { throw new Error('must not send'); });
