@@ -183,7 +183,7 @@ Allowed implementation files (subject to final diff review):
 - `Infrastructure/WhatsAppAdapter.js` (only normalized delivery outcome metadata if needed)
 - `Infrastructure/TelegramAdapter.js` (only a narrowly scoped option to suppress a second POST after an ambiguous outcome for reminder sends; no Worker/Hub/TBC changes)
 - `Application/MessagingPolicyService.js` (pass the no-ambiguous-retry option only for `REMINDER` and `REMINDER_NO_BUS` proactive kinds)
-- `tests/HardeningTelegramT4.test.js` and `tests/TelegramReminderRetryPolicy.test.js` (focused adapter/policy regression coverage only)
+- `tests/HardeningTelegramT4.test.js` (focused adapter/policy regression coverage only)
 - `.github/workflows/hardening-regression.yml` (register the focused regression test)
 - this contract and a TD-01 progress/closure report.
 
