@@ -49,6 +49,8 @@ jobs:
           node --check tests/HardeningPatientNameValidation.test.js
           node --check tests/HardeningRetentionArchive.test.js
           node --check Reminderservice.js
+          node --check Repositories/ReminderDeliveryRepository.js
+          node --check tests/ReminderDeliveryRepository.test.js
           node --check tests/ReminderServiceReliability.test.js
           node --check Webhook.js
           node --check SettingsRepository.js
@@ -122,6 +124,12 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningRetentionArchive.test.js
+
+      - name: Targeted Reminder Delivery Ledger repository test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/ReminderDeliveryRepository.test.js
 
       - name: Targeted Reminder Service reliability test
         shell: bash
