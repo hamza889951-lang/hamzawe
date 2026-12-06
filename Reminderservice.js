@@ -194,6 +194,8 @@ const ReminderService = {
         freshSlot.status === Config.VOCABULARY.STATUS.CONFIRMED &&
         SlotRepository.isOperationallyAvailable(freshSlot.is_available) &&
         !ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent) &&
+        identity.scheduledForMs > Clock.now().getTime() &&
+        identity.scheduledForMs <= Clock.now().getTime() + Config.SYSTEM_POLICY.REMINDER_LEAD_MINUTES * 60000 &&
         sameIdentity;
 
       if (!stillEligible) {
