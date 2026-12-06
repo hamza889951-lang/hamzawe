@@ -61,15 +61,26 @@ const ReminderDeliveryRepository = {
     }
   },
 
-  _readLedger: function() {
+  _readLedger: function(reminderKey) {
     var headers;
-    var rows;
+    var metaLookup;
+    var recordLookup = { rows: [], truncated: false };
     try {
       headers = GoogleSheets.getHeaders(this.SHEET_NAME);
-      rows = GoogleSheets.getAllRows(this.SHEET_NAME);
+      metaLookup = GoogleSheets.findRowsByColumnValue(
+        this.SHEET_NAME, 'reminder_key', this.META_KEY, 2
+      );
+      if (reminderKey && reminderKey !== this.META_KEY) {
+        recordLookup = GoogleSheets.findRowsByColumnValue(
+          this.SHEET_NAME, 'reminder_key', reminderKey, 2
+        );
+      }
     } catch (e) {
       return Result.fail('REMINDER_LEDGER_READ_FAILED',
         'Reminder delivery ledger is unavailable', { message: e.message || String(e) });
+    }
+    if (!Array.isArray(headers)) {
+      return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID', 'Reminder ledger headers are invalid');
     }
     var headerSeen = {};
     for (var h = 0; h < headers.length; h++) {
@@ -86,35 +97,32 @@ const ReminderDeliveryRepository = {
           'Reminder delivery ledger is missing required header: ' + this.HEADERS[i]);
       }
     }
-    if (!Array.isArray(rows)) {
-      return Result.fail('REMINDER_LEDGER_READ_INVALID', 'Reminder ledger rows are invalid');
+    if (!metaLookup || !Array.isArray(metaLookup.rows) ||
+        metaLookup.truncated === true || metaLookup.rows.length !== 1) {
+      return Result.fail('REMINDER_LEDGER_NOT_READY',
+        'Reminder delivery ledger must contain exactly one META row');
     }
-    var meta = [];
-    var byKey = {};
-    for (var r = 0; r < rows.length; r++) {
-      var row = rows[r];
-      if (!row || !row.reminder_key) {
-        return Result.fail('REMINDER_LEDGER_ROW_INVALID',
-          'Reminder ledger contains a row without reminder_key', { rowNumber: row && row._rowNumber });
-      }
-      var key = String(row.reminder_key);
-      if (byKey[key]) {
-        return Result.fail('REMINDER_LEDGER_DUPLICATE_KEY',
-          'Duplicate reminder_key prevents safe delivery', { reminderKey: key });
-      }
-      byKey[key] = row;
-      if (key === this.META_KEY) meta.push(row);
-    }
-    if (meta.length !== 1 ||
-        meta[0].record_type !== 'META' ||
-        meta[0].state !== 'READY' ||
-        String(meta[0].schema_version) !== this.SCHEMA_VERSION ||
-        !isFinite(Number(meta[0].cutover_at_ms)) ||
-        Number(meta[0].cutover_at_ms) <= 0) {
+    var meta = metaLookup.rows[0];
+    if (meta.record_type !== 'META' ||
+        meta.state !== 'READY' ||
+        String(meta.schema_version) !== this.SCHEMA_VERSION ||
+        !isFinite(Number(meta.cutover_at_ms)) ||
+        Number(meta.cutover_at_ms) <= 0) {
       return Result.fail('REMINDER_LEDGER_NOT_READY',
         'Reminder delivery ledger has no valid one-time cutover META row');
     }
-    return Result.ok({ rows: rows, byKey: byKey, meta: meta[0] });
+    if (!recordLookup || !Array.isArray(recordLookup.rows)) {
+      return Result.fail('REMINDER_LEDGER_READ_INVALID',
+        'Reminder ledger point lookup returned an invalid result');
+    }
+    if (recordLookup.truncated === true || recordLookup.rows.length > 1) {
+      return Result.fail('REMINDER_LEDGER_DUPLICATE_KEY',
+        'Duplicate reminder_key prevents safe delivery', { reminderKey: reminderKey });
+    }
+    return Result.ok({
+      meta: meta,
+      record: recordLookup.rows.length ? recordLookup.rows[0] : null
+    });
   },
 
   _isEligibleSlot: function(slot, identity, nowMs) {
@@ -146,9 +154,9 @@ const ReminderDeliveryRepository = {
         return Result.ok({ claimed: false, reason: 'SLOT_NOT_ELIGIBLE', identity: identity });
       }
 
-      var ledger = ReminderDeliveryRepository._readLedger();
+      var ledger = ReminderDeliveryRepository._readLedger(identity.reminderKey);
       if (!ledger.ok) return ledger;
-      var existing = ledger.data.byKey[identity.reminderKey];
+      var existing = ledger.data.record;
       if (existing) {
         var state = String(existing.state || '');
         if (state === 'FAILED' && (existing.retryable === true || String(existing.retryable).toUpperCase() === 'TRUE')) {
@@ -210,7 +218,7 @@ const ReminderDeliveryRepository = {
 
   transition: function(reminderKey, nextState, fields) {
     return Lock.runExclusive('reminder-state:' + reminderKey, function() {
-      var ledger = ReminderDeliveryRepository._readLedger();
+      var ledger = ReminderDeliveryRepository._readLedger(reminderKey);
       if (!ledger.ok) return ledger;
       var current = ledger.data.byKey[reminderKey];
       if (!current || current.record_type !== 'DELIVERY') {
@@ -254,9 +262,9 @@ const ReminderDeliveryRepository = {
 
   get: function(reminderKey) {
     return Lock.runExclusive('reminder-read:' + reminderKey, function() {
-      var ledger = ReminderDeliveryRepository._readLedger();
+      var ledger = ReminderDeliveryRepository._readLedger(reminderKey);
       if (!ledger.ok) return ledger;
-      var row = ledger.data.byKey[reminderKey] || null;
+      var row = ledger.data.record;
       return Result.ok(row);
     });
   }
