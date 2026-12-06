@@ -90,7 +90,9 @@ sandbox.ReminderDeliveryRepository = {
       reminderKind: 'REMINDER_240M_V1', scheduledForMs: Date.parse(slotValue.sort_key) });
   },
   claim: function(slotId, nowMs) {
-    const slotValue = sandbox.SlotRepository.rows.find(function(row) { return row.slot_id === slotId; });
+    const freshResult = sandbox.SlotRepository.findByIdResult(slotId);
+    if (!freshResult || freshResult.ok !== true) return freshResult || fail('SLOT_READ_FAILED', 'read failed');
+    const slotValue = freshResult.data;
     if (!slotValue || slotValue.status !== 'CONFIRMED' ||
         !sandbox.SlotRepository.isOperationallyAvailable(slotValue.is_available) ||
         sandbox.ReminderService._isReminderAlreadySent(slotValue.Reminder_sent)) {
@@ -234,7 +236,7 @@ run('thrown send exception does not stop later reminders', function() {
   const result = service.processPendingReminders(function() {
     calls++;
     if (calls === 1) throw new Error('network timeout');
-    return ok({});
+    return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' });
   });
   assert.strictEqual(calls, 2);
   assert.strictEqual(result.ok, false);
@@ -304,7 +306,7 @@ run('slot revalidation read failure prevents send and is reported', function() {
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.details.counts.sendFailed, 1);
   assert.strictEqual(sendCalls, 0);
-  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_REVALIDATE_FAILED'; }));
+  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_CLAIM_FAILED'; }));
 });
 
 
