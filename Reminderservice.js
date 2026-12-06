@@ -226,7 +226,7 @@ const ReminderService = {
         // remains authoritative and future runs must not call the provider.
         var markResult;
         try {
-          markResult = ReminderService.markReminderSent(job.slotId);
+          markResult = ReminderService.markReminderSent(job.slotId, identity);
         } catch (markError) {
           markResult = Result.fail('REMINDER_MARK_EXCEPTION',
             markError && markError.message ? markError.message : String(markError));
@@ -289,7 +289,7 @@ const ReminderService = {
     return Result.ok(summary);
   },
 
-  markReminderSent: function(slotId) {
+  markReminderSent: function(slotId, expectedIdentity) {
     return SlotRepository.atomicUpdate(slotId, function(freshSlot) {
       if (!freshSlot ||
           freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
@@ -297,6 +297,15 @@ const ReminderService = {
         return Result.fail('REMINDER_SLOT_NOT_ELIGIBLE',
           'Reminder marker requires a currently confirmed and operationally available slot',
           { slotId: slotId, status: freshSlot && freshSlot.status });
+      }
+      if (expectedIdentity) {
+        var currentStartMs = LegacySlotTimeParser.toComparableTime(freshSlot.sort_key);
+        if (String(freshSlot.calendar_event_id || '') !== expectedIdentity.calendarEventId ||
+            currentStartMs !== expectedIdentity.scheduledForMs) {
+          return Result.fail('REMINDER_SLOT_IDENTITY_CHANGED',
+            'Reminder marker cannot be applied to a different appointment instance',
+            { slotId: slotId });
+        }
       }
       if (ReminderService._isReminderAlreadySent(freshSlot.Reminder_sent)) {
         return Result.ok({});
