@@ -352,12 +352,19 @@ test('T4-O7 — MessagingPolicyService disables ambiguous retry only for reminde
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(calls[0][4].retryAmbiguous, false);
 
+  const noBusReminder = sandbox.MessagingPolicyService.sendProactive(
+    PHONE, 'تذكير الموعد', { kind: 'REMINDER_NO_BUS' }
+  );
+  assert.strictEqual(noBusReminder.ok, true);
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls[1][4].retryAmbiguous, false);
+
   const disruption = sandbox.MessagingPolicyService.sendProactive(
     PHONE, 'اقتراح بديل', { kind: 'DISRUPTION_PROPOSAL' }
   );
   assert.strictEqual(disruption.ok, true);
-  assert.strictEqual(calls.length, 2);
-  assert.strictEqual(calls[1][4], undefined,
+  assert.strictEqual(calls.length, 3);
+  assert.strictEqual(calls[2][4], undefined,
     'non-reminder proactive kinds preserve the adapter default');
 });
 
