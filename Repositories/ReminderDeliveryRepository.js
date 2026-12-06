@@ -13,6 +13,8 @@ const ReminderDeliveryRepository = {
   SHEET_NAME: 'ReminderDeliveries',
   SCHEMA_VERSION: '1',
   META_KEY: '__META__',
+  _schemaValidated: false,
+  beginExecution: function() { this._schemaValidated = false; },
   REMINDER_KIND: 'REMINDER_240M_V1',
   HEADERS: [
     'reminder_key', 'record_type', 'slot_id', 'calendar_event_id',
@@ -62,11 +64,12 @@ const ReminderDeliveryRepository = {
   },
 
   _readLedger: function(reminderKey) {
-    var headers;
+    var headers = null;
+    var validateSchema = !this._schemaValidated;
     var metaLookup;
     var recordLookup = { rows: [], truncated: false };
     try {
-      headers = GoogleSheets.getHeaders(this.SHEET_NAME);
+      if (validateSchema) headers = GoogleSheets.getHeaders(this.SHEET_NAME);
       metaLookup = GoogleSheets.findRowsByColumnValue(
         this.SHEET_NAME, 'reminder_key', this.META_KEY, 2
       );
@@ -79,23 +82,26 @@ const ReminderDeliveryRepository = {
       return Result.fail('REMINDER_LEDGER_READ_FAILED',
         'Reminder delivery ledger is unavailable', { message: e.message || String(e) });
     }
-    if (!Array.isArray(headers)) {
-      return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID', 'Reminder ledger headers are invalid');
-    }
-    var headerSeen = {};
-    for (var h = 0; h < headers.length; h++) {
-      var headerName = String(headers[h] || '');
-      if (headerSeen[headerName]) {
-        return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID',
-          'Reminder delivery ledger contains a duplicate header: ' + headerName);
+    if (validateSchema) {
+      if (!Array.isArray(headers)) {
+        return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID', 'Reminder ledger headers are invalid');
       }
-      headerSeen[headerName] = true;
-    }
-    for (var i = 0; i < this.HEADERS.length; i++) {
-      if (headers.indexOf(this.HEADERS[i]) === -1) {
-        return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID',
-          'Reminder delivery ledger is missing required header: ' + this.HEADERS[i]);
+      var headerSeen = {};
+      for (var h = 0; h < headers.length; h++) {
+        var headerName = String(headers[h] || '');
+        if (headerSeen[headerName]) {
+          return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID',
+            'Reminder delivery ledger contains a duplicate header: ' + headerName);
+        }
+        headerSeen[headerName] = true;
       }
+      for (var i = 0; i < this.HEADERS.length; i++) {
+        if (headers.indexOf(this.HEADERS[i]) === -1) {
+          return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID',
+            'Reminder delivery ledger is missing required header: ' + this.HEADERS[i]);
+        }
+      }
+      this._schemaValidated = true;
     }
     if (!metaLookup || !Array.isArray(metaLookup.rows) ||
         metaLookup.truncated === true || metaLookup.rows.length !== 1) {
