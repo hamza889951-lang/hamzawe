@@ -439,7 +439,7 @@ run('ledger SENT prevents retry after compatibility marker failure', function() 
   assert.strictEqual(candidate.Reminder_sent, 'TRUE', 'the compatibility marker is reconciled without provider delivery');
 });
 
-run('atomic reminder claim suppresses overlapping invocations', function() {
+run('nested second invocation observes durable IN_PROGRESS and skips provider send', function() {
   const candidate = slot('overlap', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let deliveries = 0;
