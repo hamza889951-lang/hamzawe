@@ -262,11 +262,18 @@ const MessagingPolicyService = {
       return { outcome: 'NOT_ATTEMPTED', result: null };
     }
 
+    // Reminder delivery is duplicate-suppression-first: after an ambiguous
+    // Worker/Hub result, do not issue a second POST within this same call.
+    // Other proactive kinds retain the adapter's existing default behavior.
+    var sendPolicy = (kind === this.KINDS.REMINDER || kind === this.KINDS.REMINDER_NO_BUS)
+      ? { retryAmbiguous: false }
+      : undefined;
     var sent = TelegramAdapter.sendMessage(
       binding.data.externalId,
       text,
       TelegramAdapter.buildReplyMarkup(options),
-      'pr_' + ULID.generate()
+      'pr_' + ULID.generate(),
+      sendPolicy
     );
     if (sent.ok) return { outcome: 'SENT', result: sent };
 
