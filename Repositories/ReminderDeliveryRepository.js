@@ -175,7 +175,7 @@ const ReminderDeliveryRepository = {
           }
           return Result.ok({ claimed: true, identity: identity, attempt: retryUpdate.attempt_count });
         }
-        return Result.ok({ claimed: false, reason: state || 'EXISTING_STATE', state: state });
+        return Result.ok({ claimed: false, reason: state || 'EXISTING_STATE', state: state, identity: identity });
       }
 
       var row = {
