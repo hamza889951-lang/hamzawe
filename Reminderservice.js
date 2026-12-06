@@ -266,7 +266,7 @@ const ReminderService = {
           'REMINDER_SEND_OUTCOME_UNKNOWN', 'Provider outcome is unknown; automatic retry suppressed');
       } else {
         sendFailed++;
-        recordFailure(job.slotId, 'SEND_FAILED', sendResult,
+        recordFailure(job.slotId, 'SEND', sendResult,
           'REMINDER_SEND_FAILED', 'Provider definitively rejected or was not called');
       }
     }
