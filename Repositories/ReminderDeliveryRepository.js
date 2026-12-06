@@ -71,6 +71,15 @@ const ReminderDeliveryRepository = {
       return Result.fail('REMINDER_LEDGER_READ_FAILED',
         'Reminder delivery ledger is unavailable', { message: e.message || String(e) });
     }
+    var headerSeen = {};
+    for (var h = 0; h < headers.length; h++) {
+      var headerName = String(headers[h] || '');
+      if (headerSeen[headerName]) {
+        return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID',
+          'Reminder delivery ledger contains a duplicate header: ' + headerName);
+      }
+      headerSeen[headerName] = true;
+    }
     for (var i = 0; i < this.HEADERS.length; i++) {
       if (headers.indexOf(this.HEADERS[i]) === -1) {
         return Result.fail('REMINDER_LEDGER_SCHEMA_INVALID',
@@ -142,7 +151,7 @@ const ReminderDeliveryRepository = {
       var existing = ledger.data.byKey[identity.reminderKey];
       if (existing) {
         var state = String(existing.state || '');
-        if (state === 'FAILED' && existing.retryable === true) {
+        if (state === 'FAILED' && (existing.retryable === true || String(existing.retryable).toUpperCase() === 'TRUE')) {
           var retryUpdate = {
             state: 'IN_PROGRESS',
             attempt_count: Number(existing.attempt_count || 0) + 1,
