@@ -311,6 +311,17 @@ run('slot reuse after provider acceptance cannot receive the old reminder marker
   assert.strictEqual(candidate.Reminder_sent, '');
 });
 
+run('missing fresh recipient is persisted as non-retryable failure without provider call', function() {
+  const candidate = slot('missing-phone', '2026-10-14T10:00:00.000Z', { phone: '' });
+  reset([candidate]);
+  let sends = 0;
+  const result = service.processPendingReminders(function() { sends++; return ok({ providerMessageId: 'wamid.nope' }); });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.details.counts.sendFailed, 1);
+  assert.strictEqual(sends, 0);
+  assert.strictEqual(sandbox.ReminderDeliveryRepository.records['missing-phone|event-missing-phone'].retryable, false);
+});
+
 run('empty candidate set is successful with zero counts', function() {
   reset([]);
   const result = service.processPendingReminders(function() { throw new Error('must not send'); });
