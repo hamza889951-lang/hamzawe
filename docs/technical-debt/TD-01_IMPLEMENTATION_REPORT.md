@@ -57,14 +57,14 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 ## 3. Tests and CI evidence
 
 Latest code-bearing SHA:
-`073e3456ce6a434775a5f1911382d71d504480f2` (runtime repository guard); latest test update `1acf97a95620b449b88f660c4e86697660e805dc`; implementation/docs HEAD verified by CI `19cf5d1d1e025f4d48ab6a9cf78ac862ab689933`
+`073e3456ce6a434775a5f1911382d71d504480f2` (runtime repository guard); latest test update `1acf97a95620b449b88f660c4e86697660e805dc`; latest code/test CI-verified HEAD `ae2c9e52fa519197565c6296292d8a2e3266d303`. Subsequent commits `14570b95049575b04ee61551e8412530b155d8e5` and `b8b7c3e3e019cbeb847299867fed5e9899884152` are documentation-only.
 
 Subsequent commits only aligned documentation and PR metadata; they did not alter runtime code.
 
 GitHub Actions:
 - Workflow: Hardening Regression
-- Push run: `47682455222` (#1428) — SUCCESS on HEAD `19cf5d1d1e025f4d48ab6a9cf78ac862ab689933`.
-- Pull-request event run: `47682458958` (#1429) — SUCCESS on the same HEAD.
+- Push run: `47682568448` (#1430) — SUCCESS on HEAD `ae2c9e52fa519197565c6296292d8a2e3266d303`.
+- Pull-request event run: `47682574401` (#1431) — SUCCESS on the same HEAD.
 
 Targeted tests:
 - `tests/ReminderDeliveryRepository.test.js`: 15/15 PASS.
