@@ -243,6 +243,15 @@ sandbox.ConversationRepository = {
     return sandbox.Result.ok({ state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN });
   }
 };
+sandbox.BookingService = {
+  handleIncomingMessageFromRouter: function() {
+    return sandbox.Result.ok({ _routerDispatch: {
+      conversationState: sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+    }});
+  },
+  handleBookedFallback: function() { return sandbox.Result.ok({ reply: 'BOOKED_FALLBACK' }); },
+  handleUnsupportedRouterState: function() { return sandbox.Result.ok({ reply: 'UNKNOWN_FALLBACK' }); }
+};
 
 load('Repositories/B6LifecycleRepository.js', 'B6LifecycleRepository');
 load('Repositories/B6RecoveryAuditRepository.js', 'B6RecoveryAuditRepository');
