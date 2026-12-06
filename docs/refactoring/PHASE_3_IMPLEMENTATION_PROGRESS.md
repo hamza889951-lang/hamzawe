@@ -334,3 +334,19 @@ Focused Phase 3 suites on this HEAD:
 **PHASE 3 PARTIALLY COMPLETED**
 
 The implemented packages P3-1, P3-2, P3-3 (with global-lock limitation), P3-5, P3-6, P3-7, and P3-8 pass the full CI regression on the exact HEAD above. P3-4 remains deferred for a documented freshness/concurrency reason. Do not label Phase 3 COMPLETED until P3-4 is either safely implemented or explicitly removed from the acceptance scope by an approved contract revision.
+
+
+## P3-4 final implementation — 2026-12-06
+
+**Status: IMPLEMENTED — CI PENDING.**
+
+- Removed Router's direct Conversation lookup.
+- Added the BookingService-owned router entry and bounded special-state directive.
+- Ordinary patient routes now perform one Conversation point-read instead of two.
+- Preserved direct BookingService entry compatibility.
+- Added stale source-state validation to reschedule entry.
+- Preserved special-session reads, BOOKED Availability reconciliation, B6, LockService, and slot-level atomic updates.
+- Added a focused lookup-consolidation regression test and reschedule stale-state coverage.
+- No Apps Script/clasp, live Sheets/Calendar, Worker, Meta, Telegram configuration, deployment, or merge operation was performed.
+
+Exact implementation SHA and CI result will be recorded after the final-head workflow completes.
