@@ -88,33 +88,64 @@ const BookingService = {
    * @returns {Result} data: { reply: string, conversationState: string }
    */
   handleIncomingMessage(rawPhone, rawMessage) {
+    return this._handleIncomingMessage(rawPhone, rawMessage, false);
+  },
+
+  /**
+   * Router entry: BookingService owns the one fresh Conversation lookup.
+   * Ordinary states are handled from that same row; special states return
+   * only a bounded route directive for Router to dispatch.
+   */
+  handleIncomingMessageFromRouter(rawPhone, rawMessage) {
+    return this._handleIncomingMessage(rawPhone, rawMessage, true);
+  },
+
+  _handleIncomingMessage(rawPhone, rawMessage, routerDispatch) {
     const normalizedPhone = PhoneUtils.normalize(rawPhone);
     const phoneCheck = Validators.validatePhone(normalizedPhone);
     if (!phoneCheck.ok) return phoneCheck;
     const phone = phoneCheck.data;
-
     const conversation = ConversationRepository.findByPhone(phone);
 
-    if (!conversation) {
-      return this._handleFirstContact(phone);
+    if (routerDispatch && conversation &&
+        this._requiresRouterDispatch(conversation.state, rawMessage)) {
+      return Result.ok({ _routerDispatch: { conversationState: conversation.state } });
     }
+    if (!conversation) return this._handleFirstContact(phone);
 
     switch (conversation.state) {
       case Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN:
         return this._handleMenuMain(phone);
-
       case Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME:
         return this._handleWaitingName(phone, rawMessage);
-
       case Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION:
         return this._handleWaitingConfirmation(phone, rawMessage, conversation);
-
       case Config.VOCABULARY.CONVERSATION_STATE.BOOKED:
         return this._handleBooked();
-
       default:
         return this._handleUnknownState(phone);
     }
+  },
+
+  _requiresRouterDispatch(conversationState, rawMessage) {
+    const state = Config.VOCABULARY.CONVERSATION_STATE;
+    const rescheduleStates = [
+      'RESCHEDULE_MENU', 'RESCHEDULE_DATE_SELECTION', 'RESCHEDULE_BUS_SELECTION',
+      'RESCHEDULE_CONFIRMATION', 'RESCHEDULE_PROCESSING'
+    ];
+    return conversationState === state.BOOKED ||
+      conversationState === state.WAITING_DISRUPTION_CONFIRMATION ||
+      rescheduleStates.indexOf(conversationState) !== -1 ||
+      (conversationState === state.WAITING_CONFIRMATION &&
+       String(rawMessage === undefined || rawMessage === null ? '' : rawMessage).trim() === '2');
+  },
+
+  handleBookedFallback() {
+    return this._handleBooked();
+  },
+
+  handleUnsupportedRouterState(rawPhone) {
+    return this._handleUnknownState(PhoneUtils.normalize(rawPhone));
   },
 
   // ─────────────────────────────────────
