@@ -68,7 +68,7 @@ Targeted tests:
 - `tests/ReminderServiceReliability.test.js`: 27/27 PASS.
 - `tests/HardeningTelegramT4.test.js`: 16/16 PASS, including T4-O6 and T4-O7.
 - T4-O6 verifies that transport exceptions and ambiguous 5xx outcomes produce exactly one Apps Script Worker/Hub POST for opted-in reminder sends, retaining `TELEGRAM_HUB_UNREACHABLE`.
-- T4-O7 verifies that `REMINDER` passes `retryAmbiguous:false`, while `DISRUPTION_PROPOSAL` retains the default behavior.
+- T4-O7 verifies that both `REMINDER` and `REMINDER_NO_BUS` pass `retryAmbiguous:false`, while `DISRUPTION_PROPOSAL` retains the default behavior.
 - Syntax checks, full `tests/Hardening*.test.js` regression, and Cloudflare Worker unit tests: PASS.
 
 The tests include claim suppression, duplicate keys, missing schema/META, legacy cutover-window suppression, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and a nested second invocation that observes the first durable claim.
