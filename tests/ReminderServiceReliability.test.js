@@ -119,6 +119,10 @@ function run(name, fn) {
 }
 function reset(rows) {
   sandbox.SlotRepository.rows = rows || [];
+  sandbox.SlotRepository.queryResult = function(predicate) {
+    if (this.queryFailure) return this.queryFailure;
+    return sandbox.Result.ok(this.rows.filter(predicate));
+  };
   settingsReadCalls = 0;
   busCalculationCalls = 0;
   settingsReadFailure = null;
