@@ -422,7 +422,7 @@ run('BusNumberCalculator accepts an explicit snapshot and preserves legacy one-a
   };
   calculatorSandbox.DateUtils = {
     normalizeTime: function(value) {
-      if (value instanceof Date) {
+      if (value && typeof value.getUTCHours === 'function') {
         return String(value.getUTCHours()).padStart(2, '0') + ':' +
           String(value.getUTCMinutes()).padStart(2, '0');
       }
