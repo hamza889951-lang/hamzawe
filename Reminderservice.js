@@ -85,6 +85,7 @@ const ReminderService = {
       return Result.fail('REMINDER_LEDGER_UNAVAILABLE', 'Reminder delivery ledger repository is unavailable');
     }
 
+    ReminderDeliveryRepository.beginExecution();
     var jobsResult = this.collectPendingReminders();
     if (!jobsResult || !jobsResult.ok) return jobsResult || Result.fail(
       'REMINDER_CANDIDATE_READ_FAILED', 'Unable to collect pending reminders'
