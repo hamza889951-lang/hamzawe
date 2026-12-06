@@ -137,12 +137,22 @@ const Router = {
       }
     }
 
-    // ─────────────────────────────
-    // 3. تحديد حالة المحادثة الحالية
-    // ─────────────────────────────
-    var conversation = ConversationRepository.findByPhone(phone);
-    var currentState = conversation ? conversation.state : null;
-
+    // BookingService owns the single fresh Conversation lookup. Ordinary
+    // states are handled there; special states return a bounded route directive.
+    if (typeof BookingService === 'undefined' ||
+        !BookingService ||
+        typeof BookingService.handleIncomingMessageFromRouter !== 'function') {
+      return Result.fail('BOOKING_ROUTER_HANDOFF_UNAVAILABLE',
+        'BookingService router handoff boundary is unavailable');
+    }
+    var bookingDispatchResult = BookingService.handleIncomingMessageFromRouter(phone, message);
+    if (!bookingDispatchResult || !bookingDispatchResult.ok) {
+      return bookingDispatchResult || Result.fail('BOOKING_ROUTER_HANDOFF_FAILED',
+        'BookingService returned no dispatch Result');
+    }
+    var routeDirective = bookingDispatchResult.data && bookingDispatchResult.data._routerDispatch;
+    if (!routeDirective) return bookingDispatchResult;
+    var currentState = routeDirective.conversationState;
     var normalizedMessage = (message || '').trim();
 
     // ─────────────────────────────
@@ -206,8 +216,7 @@ const Router = {
       if (typeof PatientDisruptionService !== 'undefined') {
         return PatientDisruptionService.handleIncomingMessage(phone, message);
       }
-      // Boundary absent (partial/older bundle) — fail closed to the ordinary
-      // patient flow rather than throwing on the webhook entry point.
+      return BookingService.handleUnsupportedRouterState(phone);
     }
 
     // --- PATIENT-RESCHEDULING-INTERACTIVE-v1 entry ---
@@ -239,7 +248,7 @@ const Router = {
       return CancelService.cancelAppointment(phone);
     }
 
-    // --- كل شيء آخر → BookingService ---
-    return BookingService.handleIncomingMessage(phone, message);
+    // Remaining Router-owned state: BOOKED with a non-action message.
+    return BookingService.handleBookedFallback();
   }
 };
