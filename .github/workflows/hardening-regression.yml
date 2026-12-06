@@ -68,6 +68,7 @@ jobs:
           node --check Application/PatientRescheduleService.js
           node --check Core/Router.js
           node --check Infrastructure/WhatsAppAdapter.js
+          node --check Application/MessagingPolicyService.js
           node --check Infrastructure/TelegramAdapter.js
           node --check gateway/telegram-worker.mjs
           node --check tests/HardeningTelegramT3Worker.test.js
