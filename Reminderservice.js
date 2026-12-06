@@ -269,6 +269,11 @@ const ReminderService = {
   },
 
   _buildReminderDeliveryOptions: function(slot, presentation) {
+    if (!presentation) {
+      var legacySettings = null;
+      try { legacySettings = SettingsRepository.getAll(); } catch (e) {}
+      presentation = this._prepareReminderPresentation(slot, legacySettings);
+    }
     var dateDisplay = presentation.dateDisplay;
     if (presentation.busResult.ok && presentation.workStartResult.ok) {
       return {
@@ -296,6 +301,11 @@ const ReminderService = {
   },
 
   _buildReminderMessage: function(slot, presentation) {
+    if (!presentation) {
+      var legacySettings = null;
+      try { legacySettings = SettingsRepository.getAll(); } catch (e) {}
+      presentation = this._prepareReminderPresentation(slot, legacySettings);
+    }
     if (presentation.busResult.ok && presentation.workStartResult.ok) {
       return 'تذكير: موعدك اقترب بتاريخ ' + presentation.dateDisplay +
         ' — رقم الباص: ' + presentation.busResult.data.busNumber +
@@ -309,6 +319,17 @@ const ReminderService = {
   },
 
   _getClinicWorkStartDisplay: function(settingsSnapshot) {
+    // Preserve the legacy no-argument helper contract for existing internal
+    // callers/tests. Batch preparation always passes an explicit snapshot (or
+    // null on read failure), so this fallback is never used per reminder job.
+    if (settingsSnapshot === undefined) {
+      try {
+        settingsSnapshot = SettingsRepository.getAll();
+      } catch (legacyReadError) {
+        return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
+          legacyReadError.message || 'Unable to read clinic work_start for patient presentation');
+      }
+    }
     if (!settingsSnapshot || typeof settingsSnapshot !== 'object') {
       return Result.fail('PATIENT_PRESENTATION_UNAVAILABLE',
         'Settings snapshot is unavailable');
