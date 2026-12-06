@@ -118,8 +118,11 @@ const ReminderService = {
           code === 'TELEGRAM_NOT_CONFIGURED') {
         return { state: 'FAILED', retryable: true };
       }
-      if (isFinite(httpCode) && httpCode >= 400 && httpCode < 500 && httpCode !== 408) {
+      if (isFinite(httpCode) && httpCode === 429) {
         return { state: 'FAILED', retryable: true };
+      }
+      if (isFinite(httpCode) && httpCode >= 400 && httpCode < 500 && httpCode !== 408) {
+        return { state: 'FAILED', retryable: false };
       }
       if (code === 'TELEGRAM_BOT_BLOCKED' || code === 'TELEGRAM_HUB_REJECTED') {
         return { state: 'FAILED', retryable: false };
