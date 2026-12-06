@@ -75,6 +75,16 @@ function createEnv() {
       env.calls.push({ url, options });
       if (env.sendMode === 'throw') throw new Error('network down');
       if (env.sendMode === 'retry' && env.calls.length === 1) return response(502, { ok: false, error: 'TELEGRAM_HUB_UNREACHABLE' });
+      if (env.sendMode === 'ambiguousThenBlocked') {
+        return env.calls.length === 1
+          ? response(502, { ok: false, error: 'TELEGRAM_HUB_UNREACHABLE' })
+          : response(403, { ok: false, error: 'bot_blocked' });
+      }
+      if (env.sendMode === 'ambiguousThenRejected') {
+        return env.calls.length === 1
+          ? response(502, { ok: false, error: 'TELEGRAM_HUB_UNREACHABLE' })
+          : response(400, { ok: false, error: 'INVALID_HUB_ENVELOPE' });
+      }
       if (env.sendMode === 'blocked') return response(403, { ok: false, error: 'bot_blocked' });
       if (env.sendMode === 'notconfigured') return response(503, { ok: false, error: 'HUB_SEND_NOT_CONFIGURED' });
       if (env.sendMode === 'redirect') return response(502, { ok: false, error: 'TELEGRAM_HUB_REDIRECT_REJECTED' });
@@ -286,6 +296,18 @@ test('T4-O4 — explicit pre-upstream Worker rejection is distinguished from amb
   assert.strictEqual(unknown.ok, false);
   assert.strictEqual(unknown.error.code, 'TELEGRAM_HUB_BAD_RESPONSE');
   assert.strictEqual(malformed.calls.length, 1);
+});
+
+test('T4-O5 — a definitive retry rejection cannot erase an earlier ambiguous delivery outcome', function() {
+  ['ambiguousThenBlocked', 'ambiguousThenRejected'].forEach(function(mode) {
+    const env = createEnv();
+    env.sendMode = mode;
+    const result = env.sandbox.TelegramAdapter.sendMessage(CHAT, 'possible-first-delivery', null, 'rp_ambiguous_retry');
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.error.code, 'TELEGRAM_HUB_UNREACHABLE',
+      'the first ambiguous attempt remains authoritative for cross-channel fallback safety');
+    assert.strictEqual(env.calls.length, 2);
+  });
 });
 
 test('T4-S1 — obsolete Hub direct-ingress payload is not accepted by the native envelope parser', function() {
