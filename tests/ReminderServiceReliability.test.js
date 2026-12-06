@@ -463,7 +463,13 @@ run('BusNumberCalculator accepts an explicit snapshot and preserves legacy one-a
   });
   assert.strictEqual(snapshotResult.ok, true);
   assert.strictEqual(snapshotResult.data.busNumber, 3);
-  assert.strictEqual(legacyReads, 0, 'explicit snapshot must not reread Settings');
+  const defaultDurationResult = calculatorSandbox.Calculator.fromSlot(slotValue, {
+    work_start: '09:00'
+  });
+  assert.strictEqual(defaultDurationResult.ok, true);
+  assert.strictEqual(defaultDurationResult.data.busNumber, 3,
+    'missing configured duration preserves the repository default fallback');
+  assert.strictEqual(legacyReads, 0, 'explicit snapshots must not reread Settings');
   const legacyResult = calculatorSandbox.Calculator.fromSlot(slotValue);
   assert.strictEqual(legacyResult.ok, true);
   assert.strictEqual(legacyResult.data.busNumber, 3);
