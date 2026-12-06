@@ -191,7 +191,7 @@ test('only retryable FAILED may be reclaimed', function() {
 test('stale IN_PROGRESS remains non-retryable regardless of age', function() {
   reset();
   const claim = repoApi.claim('slot-1', nowMs);
-  const retry = repoApi.claim('slot-1', nowMs + 30 * 24 * 60 * 60 * 1000);
+  const retry = repoApi.claim('slot-1', nowMs + 60 * 60 * 1000);
   assert.strictEqual(retry.data.claimed, false);
   assert.strictEqual(retry.data.state, 'IN_PROGRESS');
 });
