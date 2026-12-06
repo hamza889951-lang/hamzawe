@@ -14,6 +14,7 @@ const headers = [
 ];
 const rows = [];
 let failAppend = false;
+let headerReadCalls = 0;
 let failUpdate = false;
 let failStateWrite = false;
 const nowMs = Date.parse('2026-10-14T08:00:00.000Z');
@@ -57,7 +58,7 @@ sandbox.Utilities = {
   }
 };
 sandbox.GoogleSheets = {
-  getHeaders: function() { return headers.slice(); },
+  getHeaders: function() { headerReadCalls++; return headers.slice(); },
   getAllRows: function() { return rows.map(function(row, index) {
     return Object.assign({ _rowNumber: index + 2 }, row);
   }); },
@@ -94,6 +95,8 @@ function test(name, fn) {
 function reset() {
   rows.length = 0;
   failAppend = false;
+  headerReadCalls = 0;
+  repoApi.beginExecution();
   failUpdate = false;
   failStateWrite = false;
   rows.push({
@@ -147,6 +150,18 @@ test('first claim persists IN_PROGRESS and a repeated claim is suppressed', func
   assert.strictEqual(second.data.claimed, false);
   assert.strictEqual(rows.filter(function(r) { return r.record_type === 'DELIVERY'; }).length, 1);
   assert.strictEqual(rows[1].state, 'IN_PROGRESS');
+});
+
+test('schema validation is cached only within one reminder execution', function() {
+  reset();
+  const claim = repoApi.claim('slot-1', nowMs);
+  assert.strictEqual(claim.ok, true);
+  assert.strictEqual(headerReadCalls, 1);
+  repoApi.transition(claim.data.identity.reminderKey, 'UNKNOWN');
+  assert.strictEqual(headerReadCalls, 1);
+  repoApi.beginExecution();
+  repoApi.claim('slot-1', nowMs);
+  assert.strictEqual(headerReadCalls, 2);
 });
 
 test('append failure prevents provider claim', function() {
