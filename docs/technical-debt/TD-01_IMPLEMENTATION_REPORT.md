@@ -56,13 +56,17 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 
 ## 3. Tests and CI evidence
 
-Latest tested HEAD:
+Latest code-bearing SHA:
 `e97c9c18846e8c431dacf420deecf51f719bf615`
+
+Final PR HEAD (includes documentation-only alignment commit):
+`f73eab255ce41e4b0828bb99765ca6cd23cb161f`
 
 GitHub Actions:
 - Workflow: Hardening Regression
-- Run: `47679124583` (#1408)
-- Result: SUCCESS on the exact HEAD above.
+- Run: `47679209698` (#1410)
+- Result: SUCCESS on the exact final PR HEAD above.
+- Pull-request event run: `47679215916` — SUCCESS on the same HEAD.
 
 Targeted tests:
 - `tests/ReminderDeliveryRepository.test.js`: 14/14 PASS.
