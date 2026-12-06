@@ -350,3 +350,18 @@ The implemented packages P3-1, P3-2, P3-3 (with global-lock limitation), P3-5, P
 - No Apps Script/clasp, live Sheets/Calendar, Worker, Meta, Telegram configuration, deployment, or merge operation was performed.
 
 Exact implementation SHA and CI result will be recorded after the final-head workflow completes.
+
+
+## P3-4 final verification — 2026-12-06
+
+**Implementation HEAD:** `6f805c4bc8769008e0e7901637d0837c54196e0c`  
+**Hardening Regression:** run `47624142027` (#1341) — **SUCCESS** on that exact SHA.
+
+- Syntax checks: PASS.
+- Targeted booking, rescheduling, stale BOOKED reconciliation, doctor/channel, and other configured workflow checks: PASS.
+- New `HardeningRegressionRouterBookingLookup.test.js`: PASS.
+- Updated `HardeningPatientRescheduleService.test.js` stale source-state check: PASS.
+- Full `tests/Hardening*.test.js` regression: PASS.
+- No merge, Apps Script/clasp, deployment, live Sheets/Calendar access, Worker/Meta/Telegram configuration, or production-side operation occurred.
+
+**P3-4: VERIFIED / CLOSED.** The ordinary patient Router→BookingService path now performs one Conversation point-read. Special-route session and Availability reads remain intentionally separate and are not classified as duplicate ordinary lookups. PR #105 remains OPEN / DRAFT / NOT MERGED.
