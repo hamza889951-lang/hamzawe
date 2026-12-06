@@ -79,6 +79,42 @@ sandbox.SlotRepository = {
   markBehavior: null,
   revalidationFailure: null
 };
+sandbox.ReminderDeliveryRepository = {
+  records: {},
+  buildIdentity: function(slotValue) {
+    if (!slotValue || !slotValue.slot_id || !slotValue.calendar_event_id) {
+      return fail('REMINDER_IDENTITY_INCOMPLETE', 'missing identity');
+    }
+    return ok({ reminderKey: String(slotValue.slot_id) + '|' + String(slotValue.calendar_event_id),
+      slotId: String(slotValue.slot_id), calendarEventId: String(slotValue.calendar_event_id),
+      reminderKind: 'REMINDER_240M_V1', scheduledForMs: Date.parse(slotValue.sort_key) });
+  },
+  claim: function(slotId, nowMs) {
+    const slotValue = sandbox.SlotRepository.rows.find(function(row) { return row.slot_id === slotId; });
+    if (!slotValue || slotValue.status !== 'CONFIRMED' ||
+        !sandbox.SlotRepository.isOperationallyAvailable(slotValue.is_available) ||
+        sandbox.ReminderService._isReminderAlreadySent(slotValue.Reminder_sent)) {
+      return ok({ claimed: false, reason: 'SLOT_NOT_ELIGIBLE' });
+    }
+    const identity = this.buildIdentity(slotValue).data;
+    const existing = this.records[identity.reminderKey];
+    if (existing && !(existing.state === 'FAILED' && existing.retryable === true)) {
+      return ok({ claimed: false, state: existing.state });
+    }
+    const attempt = existing ? existing.attempt + 1 : 1;
+    this.records[identity.reminderKey] = { state: 'IN_PROGRESS', retryable: false, attempt: attempt };
+    return ok({ claimed: true, identity: identity, attempt: attempt });
+  },
+  transition: function(key, state, fields) {
+    const record = this.records[key];
+    if (!record || record.state !== 'IN_PROGRESS' ||
+        ['SENT','FAILED','UNKNOWN'].indexOf(state) === -1) {
+      return fail('REMINDER_STATE_TRANSITION_INVALID', 'invalid transition');
+    }
+    Object.assign(record, fields || {}, { state: state });
+    return ok({ reminderKey: key, state: state });
+  }
+};
 sandbox.LogRepository = { write: function(entry) { logEntries.push(entry); } };
 
 vm.runInContext(
@@ -100,6 +136,7 @@ function slot(id, start, extra) {
     is_available: true,
     Reminder_sent: '',
     sort_key: start,
+    calendar_event_id: 'event-' + id,
     date: '2026-10-14'
   }, extra || {});
 }
@@ -119,6 +156,7 @@ function run(name, fn) {
 }
 function reset(rows) {
   sandbox.SlotRepository.rows = rows || [];
+  sandbox.ReminderDeliveryRepository.records = {};
   sandbox.SlotRepository.queryResult = function(predicate) {
     if (this.queryFailure) return this.queryFailure;
     return sandbox.Result.ok(this.rows.filter(predicate));
@@ -178,7 +216,7 @@ run('successful send and marker produce completed success', function() {
 run('send failure is reported and marker is not attempted', function() {
   reset([slot('one', '2026-10-14T10:00:00.000Z')]);
   let markCalls = 0;
-  sandbox.SlotRepository.markBehavior = function() { markCalls++; return ok({}); };
+  sandbox.SlotRepository.markBehavior = function() { markCalls++; return ok({ providerMessageId: 'wamid.test', provider: 'META_CLOUD' }); };
   const result = service.processPendingReminders(function() { return fail('WHATSAPP_SEND_FAILED', 'provider rejected'); });
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.error.code, 'REMINDER_PARTIAL_FAILURE');
@@ -313,7 +351,7 @@ run('already-sent marker observed after collection prevents provider send', func
   assert.strictEqual(sendCalls, 0);
 });
 
-run('retry after successful send and failed marker can duplicate delivery', function() {
+run('ledger SENT prevents retry after compatibility marker failure', function() {
   const candidate = slot('marker-retry', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let deliveries = 0;
@@ -326,10 +364,10 @@ run('retry after successful send and failed marker can duplicate delivery', func
   sandbox.SlotRepository.markBehavior = null;
   const retry = service.processPendingReminders(function() { deliveries++; return ok({}); });
   assert.strictEqual(retry.ok, true);
-  assert.strictEqual(deliveries, 2, 'at-least-once retry can resend after marker persistence failure');
+  assert.strictEqual(deliveries, 1, 'ledger SENT suppresses provider retry despite marker failure');
 });
 
-run('overlapping Scheduler invocations can both send before the first marker', function() {
+run('atomic reminder claim suppresses overlapping invocations', function() {
   const candidate = slot('overlap', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let deliveries = 0;
@@ -344,11 +382,11 @@ run('overlapping Scheduler invocations can both send before the first marker', f
   });
   assert.strictEqual(outer.ok, true);
   assert.strictEqual(nestedResult.ok, true);
-  assert.strictEqual(deliveries, 2,
-    'interleaved invocations can both pass revalidation before either writes Reminder_sent');
+  assert.strictEqual(deliveries, 1,
+    'the nested invocation observes the durable IN_PROGRESS claim and skips');
 });
 
-run('unknown provider outcome followed by retry may duplicate a delivered reminder', function() {
+run('unknown provider outcome is never retried automatically', function() {
   const candidate = slot('unknown-send', '2026-10-14T10:00:00.000Z');
   reset([candidate]);
   let providerAccepted = 0;
@@ -363,7 +401,7 @@ run('unknown provider outcome followed by retry may duplicate a delivered remind
     return ok({});
   });
   assert.strictEqual(retry.ok, true);
-  assert.strictEqual(providerAccepted, 2);
+  assert.strictEqual(providerAccepted, 1);
 });
 
 run('empty candidate collection does not read Settings', function() {
