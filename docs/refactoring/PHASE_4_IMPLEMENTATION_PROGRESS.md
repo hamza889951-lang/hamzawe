@@ -4,8 +4,8 @@
 **Branch:** `refactor/operation-centric-cleanup`  
 **PR:** #105 — OPEN / DRAFT / NOT MERGED  
 **Baseline / pre-implementation SHA:** `84e9c5f6cce037e91876efb2f2446b78dcd16a15`  
-**Implementation SHA validated by Hardening Regression:** `a80781e33bc99e52074105ce5ccf593b6a9cd466`  
-**Hardening Regression:** run #1355 — `47626154686` — SUCCESS  
+**Final PR HEAD validated by Hardening Regression:** `e6ead7b898e15b38fe66ed35470f53633041d75a`  
+**Hardening Regression:** run #1356 — `47626306920` — SUCCESS  
 **Date:** 2026-12-06
 
 This progress log records execution of the frozen contract. It does not authorize or report merge, deployment, Apps Script/clasp, production data access, or external configuration changes.
@@ -90,7 +90,7 @@ No unrelated production source, schema, configuration, Worker, adapter, or booki
 - `node tests/ReminderServiceReliability.test.js`: **22/22 PASS** on implementation SHA `a80781e33bc99e52074105ce5ccf593b6a9cd466`.
 - Existing `HardeningPatientPresentation.test.js` regressions: PASS within full Hardening Regression.
 - Full `tests/Hardening*.test.js` regression: PASS.
-- Hardening Regression run #1355 (`47626154686`): SUCCESS on exact implementation SHA `a80781e33bc99e52074105ce5ccf593b6a9cd466`.
+- Hardening Regression run #1356 (`47626306920`): **SUCCESS on final PR HEAD `e6ead7b898e15b38fe66ed35470f53633041d75a`**. Run #1355 (`47626154686`) was an earlier successful validation on intermediate implementation SHA `a80781e33bc99e52074105ce5ccf593b6a9cd466`, not the final PR HEAD.
 
 ### Intermediate CI iterations
 
@@ -132,7 +132,7 @@ No runtime speedup, Apps Script quota saving percentage, or production integrati
 | Existing calculator call compatibility | VERIFIED | Focused test |
 | Candidate eligibility / fresh revalidation unchanged | VERIFIED | Existing reliability regressions |
 | Send / marker / Scheduler semantics unchanged | VERIFIED | Existing reliability and full regression |
-| Full Hardening Regression | VERIFIED | Run #1355 on exact implementation SHA |
+| Full Hardening Regression | VERIFIED | Run #1356 on exact final PR HEAD |
 | Residual debt documented | VERIFIED | Audit and contract |
 | Production-side actions avoided | VERIFIED | No Apps Script/clasp, Sheets/Calendar mutation, Worker, secrets, webhooks, or deployment |
 
