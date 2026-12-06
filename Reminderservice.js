@@ -33,7 +33,11 @@ const ReminderService = {
       );
     }
 
-    var candidates = queryResult.data || [];
+    var candidates = queryResult.data;
+    if (!Array.isArray(candidates)) {
+      return Result.fail('REMINDER_CANDIDATE_RESULT_INVALID',
+        'Reminder candidate query returned an invalid result payload');
+    }
     if (candidates.length === 0) return Result.ok([]);
 
     // Presentation is not booking authority. Capture one explicit Settings
