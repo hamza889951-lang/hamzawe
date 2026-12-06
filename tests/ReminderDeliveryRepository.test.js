@@ -140,6 +140,15 @@ test('missing schema header fails closed', function() {
   assert.strictEqual(result.error.code, 'REMINDER_LEDGER_SCHEMA_INVALID');
 });
 
+test('future cutover timestamp fails closed before any delivery claim', function() {
+  reset();
+  rows[0].cutover_at_ms = String(nowMs + 60 * 60 * 1000);
+  const result = repoApi.claim('slot-1', nowMs);
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'REMINDER_LEDGER_CUTOVER_IN_FUTURE');
+  assert.strictEqual(rows.filter(function(row) { return row.record_type === 'DELIVERY'; }).length, 0);
+});
+
 test('legacy appointment eligible at cutover is suppressed even without a seed row', function() {
   reset();
   rows[0].cutover_at_ms = String(nowMs - 60 * 60 * 1000);
