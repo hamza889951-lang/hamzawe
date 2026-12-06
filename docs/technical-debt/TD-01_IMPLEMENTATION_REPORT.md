@@ -56,22 +56,25 @@ No production sheet was created or modified. With a missing/unready ledger, the 
 
 ## 3. Tests and CI evidence
 
-Code/test HEAD after the Telegram retry-suppression change: `c7ff8f4f8985d729147a910c077e679fa537ccf5`. The subsequent commit `7de95262b91cf676dfc9f6eb5da93fa8a42fc2f0` only corrected the adapter API comment; it did not alter runtime behavior or tests.
+Code/test HEAD after the Telegram reminder retry-suppression implementation and both reminder-kind policy assertions:
+`4b3c00b757557c98c133c7eb0ef8da35dc89c405`.
+
+The current PR HEAD is `b790eb650962b641a9ae5eed9b43b99b298d2bc8`; the only commit after the code/test HEAD is this report/documentation update.
 
 GitHub Actions:
-- Push run #1451 (`47683463684`) — SUCCESS on `c7ff8f4f8985d729147a910c077e679fa537ccf5`.
-- Pull-request run #1452 (`47683470836`) — SUCCESS on the same SHA.
-- Both runs completed syntax checks, targeted reminder tests, the full hardening regression, and Cloudflare Worker unit tests.
+- Code/test push run #1457 (`47683706259`) — SUCCESS on `4b3c00b757557c98c133c7eb0ef8da35dc89c405`.
+- Code/test pull-request run #1458 (`47683713715`) — SUCCESS on the same SHA.
+- Latest PR-head push run #1459 (`47683718957`) — SUCCESS on `b790eb650962b641a9ae5eed9b43b99b298d2bc8`.
+- Latest PR-head pull-request run #1460 (`47683725062`) — SUCCESS on the same SHA.
+- All four runs completed syntax checks, targeted reminder tests, the full hardening regression, and Cloudflare Worker unit tests.
 
 Targeted tests:
 - `tests/ReminderDeliveryRepository.test.js`: 15/15 PASS.
 - `tests/ReminderServiceReliability.test.js`: 27/27 PASS.
-- `tests/HardeningTelegramT4.test.js`: 16/16 PASS, including T4-O6 and T4-O7.
-- T4-O6 verifies that transport exceptions and ambiguous 5xx outcomes produce exactly one Apps Script Worker/Hub POST for opted-in reminder sends, retaining `TELEGRAM_HUB_UNREACHABLE`.
+- `tests/HardeningTelegramT4.test.js`: 16/16 PASS.
+- T4-O6 verifies that transport exceptions and ambiguous 5xx outcomes produce one Apps Script Worker/Hub POST for opted-in reminder sends, preserving `TELEGRAM_HUB_UNREACHABLE`.
 - T4-O7 verifies that both `REMINDER` and `REMINDER_NO_BUS` pass `retryAmbiguous:false`, while `DISRUPTION_PROPOSAL` retains the default behavior.
 - Syntax checks, full `tests/Hardening*.test.js` regression, and Cloudflare Worker unit tests: PASS.
-
-The tests include claim suppression, duplicate keys, missing schema/META, legacy cutover-window suppression, stale IN_PROGRESS, UNKNOWN no-retry, SENT no-retry, definitive 4xx/429 handling, provider success without ID, post-send state-write failure, marker reconciliation, slot reuse, cancellation, and a nested second invocation that observes the first durable claim.
 
 ## 4. Independent implementation review
 
