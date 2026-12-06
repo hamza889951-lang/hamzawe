@@ -341,7 +341,7 @@ test('T4-O7 — MessagingPolicyService disables ambiguous retry only for reminde
   sandbox.ULID = { generate: () => 'test-ulid' };
   vm.runInContext(
     fs.readFileSync(path.join(ROOT, 'Application/MessagingPolicyService.js'), 'utf8') +
-      '\\nthis.MessagingPolicyService = MessagingPolicyService;',
+      '\nthis.MessagingPolicyService = MessagingPolicyService;',
     sandbox
   );
 
