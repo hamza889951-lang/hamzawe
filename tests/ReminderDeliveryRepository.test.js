@@ -61,6 +61,10 @@ sandbox.GoogleSheets = {
   getAllRows: function() { return rows.map(function(row, index) {
     return Object.assign({ _rowNumber: index + 2 }, row);
   }); },
+  findRowsByColumnValue: function(sheet, column, value, cap) {
+    const matches = rows.filter(function(row) { return String(row[column]) === String(value); });
+    return { rows: matches.slice(0, cap), truncated: matches.length > cap };
+  },
   appendRow: function(sheet, row) {
     if (failAppend) throw new Error('append injected failure');
     rows.push(Object.assign({}, row));
