@@ -224,7 +224,7 @@ run('send failure is reported and marker is not attempted', function() {
   assert.strictEqual(result.error.code, 'REMINDER_PARTIAL_FAILURE');
   assert.strictEqual(result.error.details.counts.sendFailed, 1);
   assert.strictEqual(markCalls, 0);
-  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_SEND_UNKNOWN_FAILED'; }));
+  assert.ok(logEntries.some(function(entry) { return entry.command === 'REMINDER_SEND_FAILED'; }));
 });
 
 run('thrown send exception does not stop later reminders', function() {
