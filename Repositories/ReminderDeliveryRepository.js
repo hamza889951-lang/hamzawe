@@ -220,7 +220,7 @@ const ReminderDeliveryRepository = {
     return Lock.runExclusive('reminder-state:' + reminderKey, function() {
       var ledger = ReminderDeliveryRepository._readLedger(reminderKey);
       if (!ledger.ok) return ledger;
-      var current = ledger.data.byKey[reminderKey];
+      var current = ledger.data.record;
       if (!current || current.record_type !== 'DELIVERY') {
         return Result.fail('REMINDER_LEDGER_RECORD_NOT_FOUND',
           'Reminder delivery record does not exist', { reminderKey: reminderKey });
