@@ -247,4 +247,10 @@ Therefore:
 - A repeated `requestId` is not proven to provide durable provider idempotency.
 - This limitation is outside the frozen implementation file allowlist; no TelegramAdapter, Worker, Hub, or TBC code was changed.
 
+
+
+### Lock verification boundary — UNTESTED RISK
+
+The repository-level test harness substitutes `Lock.runExclusive` with a synchronous direct-call stub. The service test that previously used the phrase "overlapping invocations" is a nested second invocation after the first durable claim has already been written; it proves the ledger suppression barrier, not simultaneous Apps Script execution or LockService contention. Production code does call the existing `Lock.runExclusive`, whose implementation obtains `LockService.getScriptLock()`, but real concurrent Apps Script executions and Sheets visibility under contention have not been exercised. Do not describe the current unit tests as proof of live atomic concurrency.
+
 **Closure blocker:** before claiming the no-duplicate objective for Telegram, the implementation contract must be amended to permit a narrow TelegramAdapter change that suppresses internal retries after an ambiguous outcome, or Telebot Creator must provide a documented durable idempotency guarantee covering this case. No such external guarantee is currently verified. TD-01 remains NOT CLOSED, and production activation remains blocked.
