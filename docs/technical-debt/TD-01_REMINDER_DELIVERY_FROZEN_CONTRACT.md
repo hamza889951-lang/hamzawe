@@ -116,7 +116,7 @@ Forbidden transitions:
 - SENT → any sendable state
 - stale IN_PROGRESS → NOT_STARTED based only on elapsed time or lease expiry.
 
-A failed state write after send leaves IN_PROGRESS, which is treated as UNKNOWN and blocks duplicates.
+A failed state write after send leaves IN_PROGRESS, which is treated as an unresolved UNKNOWN-equivalent suppression barrier and blocks duplicates. This avoids a concurrent Scheduler run prematurely changing a still-active attempt.
 
 ## 7. Atomic claim and lock boundary
 
