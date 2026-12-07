@@ -117,6 +117,9 @@ function slot(id, status, phone) {
   };
 }
 sandbox.SlotRepository = {
+  runBookingRecoveryExclusive: function(fn) {
+    return sandbox.Lock.runExclusive('booking-recovery', fn);
+  },
   findById: function(slotId) {
     const found = slots.find(function(item) { return item.slot_id === slotId; });
     return found ? clone(found) : null;
@@ -912,6 +915,52 @@ test('B6-33 — same operator re-entry requires the exact recoveryOwnerToken', f
   assert.strictEqual(correctToken.ok, false);
   assert.notStrictEqual(correctToken.error.code, 'B6_RECOVERY_ALREADY_OWNED');
   assert.strictEqual(JSON.parse(claim(PHONE)).recoveryOwnerToken, token);
+});
+
+test('B6-35 — recovery inspection is doctor-only, read-only, and exposes current ownership/evidence', function() {
+  reset();
+  failOldSlotFree = true;
+  publicChange();
+  const recoveryCaseId = latest(PHONE).recovery_case_id;
+  assert.ok(recoveryCaseId);
+  const beforeRows = b6Sheets.B6_LIFECYCLE.rows.length;
+  const beforeAudit = recoveryRows().length;
+  const denied = sandbox.B6LifecycleService.inspectRecoveryCase(
+    recoveryCaseId, { operatorId: 'patient-1', authorityType: 'PATIENT' }
+  );
+  assert.strictEqual(denied.ok, false);
+  assert.strictEqual(denied.error.code, 'B6_RECOVERY_AUTHORIZATION_REQUIRED');
+
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    recoveryCaseId, { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.recoveryCaseId, recoveryCaseId);
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.currentOwnership.ownershipState, 'HELD_UNRESOLVED');
+  assert.strictEqual(inspected.data.activeAppointments.length, 2);
+  assert.strictEqual(b6Sheets.B6_LIFECYCLE.rows.length, beforeRows,
+    'read-only inspection must not append lifecycle checkpoints');
+  assert.strictEqual(recoveryRows().length, beforeAudit,
+    'read-only inspection must not append recovery audit rows');
+});
+
+test('B6-36 — recovery inventory is doctor-only and reports unresolved cases without exposing full phone', function() {
+  reset();
+  failOldSlotFree = true;
+  publicChange();
+  const denied = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'patient-1', authorityType: 'PATIENT' }
+  );
+  assert.strictEqual(denied.ok, false);
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  assert.strictEqual(listed.data.totalCount, 1);
+  assert.ok(listed.data.cases[0].recoveryCaseId);
+  assert.strictEqual(listed.data.cases[0].phoneSuffix, PHONE.slice(-4));
+  assert.strictEqual(listed.data.cases[0].phone, undefined);
 });
 
 test('B6-34 — GoogleCalendar lifecycle infrastructure preserves the Advanced Calendar Service contract', function() {
