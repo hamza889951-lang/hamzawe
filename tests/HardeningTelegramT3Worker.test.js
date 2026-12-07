@@ -205,7 +205,7 @@ test('T3-O1 — signed outbound request calls Telegram sendMessage and returns o
     return new Response(JSON.stringify({ ok: true, result: { message_id: 501 } }), { status: 200 });
   };
   const payload = { timestampMs: Date.now(), requestId: 'rp_tg_1', op: 'sendMessage', chatId: CHAT,
-    text: 'مرحبا', replyMarkup: { inline_keyboard: [[{ text: 'تأكيد', callback_data: '/hz HAMZAWE_CONFIRM' }]] } };
+    text: 'مرحبا', replyMarkup: { inline_keyboard: [[{ text: 'إعادة بدء الحجز', callback_data: '/hz HAMZAWE_RECOVER_BOOKING' }]] } };
   const raw = JSON.stringify(payload);
   const res = await worker.default.fetch(request('/send', raw, { 'X-Hamzawe-Signature': hmacHex(raw, ENV.TELEGRAM_OUTBOUND_SECRET) }), ENV);
   assert.strictEqual(res.status, 200);
@@ -309,6 +309,24 @@ test('T3-H3 — opaque callback IDs and bounded reschedule tokens are accepted; 
     messageId: 'tg_cb_cb-2', callbackData: '/hz DOCTOR_APPROVE'
   }, Date.now(), ENV);
   assert.strictEqual(unknownButton.ignored, 'CALLBACK_NOT_FOR_CLINIC');
+});
+
+test('T3-H3b — recovery callback is accepted inbound while unknown and doctor callbacks remain rejected', function() {
+  const normalized = worker.normalizeHubUpdate({
+    kind: 'callback', chatId: CHAT, fromId: CHAT, callbackId: 'cb-recover-1',
+    messageId: 'tg_cb_cb-recover-1', callbackData: '/hz HAMZAWE_RECOVER_BOOKING'
+  }, Date.now(), ENV);
+  assert.strictEqual(normalized.ok, true);
+  assert.strictEqual(normalized.event.messageType, 'BUTTON');
+  assert.strictEqual(normalized.event.buttonPayload, 'HAMZAWE_RECOVER_BOOKING');
+
+  for (const payload of ['DOCTOR_APPROVE', 'UNKNOWN_ACTION']) {
+    const rejected = worker.normalizeHubUpdate({
+      kind: 'callback', chatId: CHAT, fromId: CHAT, callbackId: 'cb-reject-' + payload,
+      messageId: 'tg_cb_cb-reject-' + payload, callbackData: '/hz ' + payload
+    }, Date.now(), ENV);
+    assert.strictEqual(rejected.ignored, 'CALLBACK_NOT_FOR_CLINIC');
+  }
 });
 
 test('T3-H4 — /hub_send relays the exact signed body to TBC and returns duplicate metadata', async function() {
