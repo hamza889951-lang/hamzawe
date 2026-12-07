@@ -566,3 +566,5 @@ export default {
     }
   }
 };
+
+// Cloudflare Workers Builds redeploy trigger; no runtime behavior change.
