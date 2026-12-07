@@ -303,6 +303,38 @@ const AppointmentRepository = {
     });
   },
 
+  /** ADR-017: read B6 ownership when the caller already holds ScriptLock. */
+  getB6LifecycleOwnershipWithinScriptLock(phone) {
+    const key = this._b6LifecycleClaimKey(phone);
+    try {
+      const raw = PropertiesService.getScriptProperties().getProperty(key);
+      if (raw === null || raw === undefined) return Result.ok(null);
+      try {
+        return Result.ok(JSON.parse(raw));
+      } catch (parseError) {
+        return Result.fail('B6_OWNERSHIP_MALFORMED', parseError.message, parseError.stack);
+      }
+    } catch (e) {
+      return Result.fail('B6_OWNERSHIP_READ_FAILED', e.message, e.stack);
+    }
+  },
+
+  /** ADR-017: protect a legacy B4 change claim without re-entering ScriptLock. */
+  getChangeClaimWithinScriptLock(phone) {
+    const key = this._changeClaimKey(phone);
+    try {
+      const raw = PropertiesService.getScriptProperties().getProperty(key);
+      if (raw === null || raw === undefined) return Result.ok(null);
+      try {
+        return Result.ok(JSON.parse(raw));
+      } catch (parseError) {
+        return Result.fail('CHANGE_CLAIM_MALFORMED', parseError.message, parseError.stack);
+      }
+    } catch (e) {
+      return Result.fail('CHANGE_CLAIM_READ_FAILED', e.message, e.stack);
+    }
+  },
+
   setB6LifecycleOwnershipState(phone, ownerToken, ownershipState, metadata) {
     const key = this._b6LifecycleClaimKey(phone);
 

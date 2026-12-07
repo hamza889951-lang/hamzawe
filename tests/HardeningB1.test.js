@@ -279,14 +279,15 @@ test('A — public BookingService workflow reserves the nearest candidate once',
   assert.deepStrictEqual(attempts, ['A']);
 });
 
-test('A2 — public booking does not report WAITING_CONFIRMATION when its conversation write fails', function() {
+test('A2 — failed Conversation write returns a patient recovery action without claiming WAITING_CONFIRMATION', function() {
   const slotA = candidate('A', 120);
   configureReservation([slotA], { A: ['SUCCESS'] });
   const failedTransition = sandbox.Result.fail('CONVERSATION_NOT_FOUND', 'injected state write failure');
   const workflow = runPublicBookingWorkflow(failedTransition);
 
-  assert.strictEqual(workflow.result.ok, false);
-  assert.strictEqual(workflow.result.error.code, 'CONVERSATION_STATE_AFTER_RESERVATION_FAILED');
+  assert.strictEqual(workflow.result.ok, true);
+  assert.strictEqual(workflow.result.data.conversationState, sandbox.Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME);
+  assert.strictEqual(workflow.result.data.deliveryOptions.interactiveButtons[0].id, 'HAMZAWE_RECOVER_BOOKING');
   assert.strictEqual(workflow.movedToSlotId, 'A');
 });
 

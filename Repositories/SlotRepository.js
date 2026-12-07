@@ -104,6 +104,12 @@ const SlotRepository = {
     return SlotRepository._atomicUpdateWithoutLock(slotId, decisionFn);
   },
 
+  /** ADR-017: cross-repository recovery boundary. Do not call atomicUpdate() or another lock wrapper inside. */
+  runBookingRecoveryExclusive: function(operationFn) {
+    if (typeof operationFn !== 'function') return Result.fail('INVALID_BOOKING_RECOVERY_OPERATION', 'A booking recovery operation callback is required');
+    return Lock.runExclusive('patient-booking-recovery', operationFn, 5000);
+  },
+
   _atomicUpdateWithoutLock: function(slotId, decisionFn) {
     // TD-01: fresh read must distinguish "read succeeded, row absent"
     // (→ SLOT_NOT_FOUND) from "storage read failed" (→ Result.fail).

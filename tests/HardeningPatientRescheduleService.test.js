@@ -294,4 +294,20 @@ assert.strictEqual(targetSlot.status, 'CONFIRMED');
 assert.strictEqual(sourceSlot.status, 'FREE');
 assert.strictEqual(cleared, 5);
 
+// An expired browse session must not guess WAITING_CONFIRMATION from the
+// old source status. Keep the durable browse evidence until ADR-017 inspects
+// the authoritative Availability state through the shared recovery command.
+sourceSlot = { slot_id: 'SOURCE_EXPIRED', phone: phone, status: 'RESERVED', patient_name: 'Patient' };
+targetSlot = { slot_id: 'TARGET_EXPIRED', phone: '', status: 'FREE', is_available: true, date: '2026-11-27', sort_key: '20261127T120000' };
+const expiredStart = service.begin(phone, 'RESERVED', 'WHATSAPP');
+assert.strictEqual(expiredStart.ok, true);
+nowMs += 60 * 60 * 1000;
+const expiredReply = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'WHATSAPP' });
+assert.strictEqual(expiredReply.ok, true);
+assert.strictEqual(expiredReply.data.deliveryOptions.interactiveButtons[0].id, 'HAMZAWE_RECOVER_BOOKING');
+assert.ok(session, 'expired browse-session evidence remains until shared recovery verifies Availability');
+assert.strictEqual(cleared, 5, 'expiry must not clear or rewrite Conversation before authoritative recovery');
+assert.strictEqual(sourceSlot.status, 'RESERVED', 'expiry must not release the source appointment by assumption');
+
+console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
 console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
