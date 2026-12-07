@@ -170,6 +170,13 @@ result = recover();
 assert.strictEqual(env.conversation.state, 'MENU_MAIN');
 
 reset();
+env.slots = [slot('EXPIRED', '9647000000001')];
+result = recover();
+assertBlocked(result);
+assert.strictEqual(env.conversation.state, 'WAITING_CONFIRMATION',
+  'an unexpected referenced slot state must not be silently treated as FREE');
+
+reset();
 env.slots = [slot('RESERVED', '9647000000001')];
 result = recover();
 assert.strictEqual(env.slots[0].status, 'FREE');
@@ -351,4 +358,4 @@ assert.strictEqual(result.data.recoveryBlocked, true);
 assert.ok(result.data.reply.indexOf('لم يتم إجراء أي تغيير') !== -1);
 assert.strictEqual(env.slots[0].status, 'RESERVED');
 
-console.log('Patient booking recovery matrix: 26 safety, persistence, B6, M4-F, and idempotency checks PASS.');
+console.log('Patient booking recovery matrix: 27 safety, persistence, B6, M4-F, and idempotency checks PASS.');
