@@ -34,15 +34,23 @@ const PatientBookingRecoveryService = {
           (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
            slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
       });
-      if (read && read.ok) active = read.data || [];
+      if (!read || !read.ok) {
+        return Result.fail('BOOKING_RESTART_AVAILABILITY_UNAVAILABLE',
+          'Availability could not be read; preserve the current appointment state and retry.');
+      }
+      active = read.data || [];
     } catch (e) {
-      // Availability read trouble must not trap the conversation. The reset
-      // below clears the old flow; existing holds remain untouched.
+      return Result.fail('BOOKING_RESTART_AVAILABILITY_UNAVAILABLE',
+        'Availability could not be read; preserve the current appointment state and retry.', e.stack);
     }
 
     const confirmed = active.filter(function(slot) {
       return slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
     });
+    if (confirmed.length > 1) {
+      return Result.fail('BOOKING_RESTART_MULTIPLE_CONFIRMED_APPOINTMENTS',
+        'Multiple confirmed appointments exist; preserve state for reconciliation.');
+    }
     if (confirmed.length) {
       const appointment = confirmed[0];
       const saved = ConversationRepository.resetPatientBookingSessionWithinScriptLock(
