@@ -340,7 +340,7 @@ test('T3-H4 — /hub_send relays the exact signed body to TBC and returns duplic
   const payload = {
     clinic: ENV.TELEGRAM_CLINIC_SLUG, timestampMs: Date.now(), chatId: CHAT,
     requestId: 'rp_tg_test_1', op: 'sendMessage', text: 'رد تجريبي',
-    replyMarkup: { inline_keyboard: [[{ text: 'تأكيد', callback_data: '/hz HAMZAWE_CONFIRM' }]] }
+    replyMarkup: { inline_keyboard: [[{ text: 'إعادة بدء الحجز', callback_data: '/hz HAMZAWE_RECOVER_BOOKING' }]] }
   };
   const raw = JSON.stringify(payload);
   const signature = hmacHex(raw, ENV.TELEGRAM_HUB_SEND_SECRET);
