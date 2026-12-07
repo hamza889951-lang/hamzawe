@@ -119,6 +119,21 @@ const PatientBookingRecoveryService = {
 
     if (active.length === 1 && active[0].status === Config.VOCABULARY.STATUS.RESERVED) {
       const reserved = active[0];
+      // Never release a patient's unrelated active hold merely because it is
+      // the only RESERVED row. The durable Conversation pointer must match;
+      // an empty pointer is accepted only for the known WAITING_NAME /
+      // WAITING_CONFIRMATION partial-persistence windows.
+      if (conversation.slot_id &&
+          String(conversation.slot_id) !== String(reserved.slot_id)) {
+        return this._blocked('ACTIVE_RESERVATION_POINTER_MISMATCH',
+          'توجد حالة حجز لا تتطابق مع جلسة المحادثة. لم يتم إجراء أي تغيير حفاظاً على الموعد.');
+      }
+      if (!conversation.slot_id &&
+          [Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME,
+           Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION].indexOf(state) === -1) {
+        return this._blocked('ACTIVE_RESERVATION_WITHOUT_SESSION_POINTER',
+          'تعذّر ربط الموعد بجلسة الحجز الحالية. لم يتم إجراء أي تغيير حفاظاً على الموعد.');
+      }
       const released = SlotRepository.atomicUpdateWithinScriptLock(reserved.slot_id, function(freshSlot) {
         if (freshSlot.phone !== phone) {
           return Result.fail('SLOT_OWNER_MISMATCH', 'The reservation no longer belongs to the requesting patient');
