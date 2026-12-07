@@ -788,6 +788,10 @@ test('T5-C7 — reservation survives a Conversation persistence failure and pati
     assert.strictEqual(slot(env, 'SLT_1600').status, 'RESERVED');
     assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'WAITING_NAME');
     assert.ok(env.transcript[env.transcript.length - 1].buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1);
+    const partialLog = env.logs.filter(function(row) { return row.command === 'PATIENT_BOOKING_SESSION_PARTIAL'; });
+    assert.strictEqual(partialLog.length, 1);
+    assert.strictEqual(partialLog[0].phone, '', 'partial-state diagnostics must not contain patient identifiers');
+    assert.strictEqual(partialLog[0].slotId, '', 'partial-state diagnostics must not contain slot identifiers');
     d.recover(env, ctx);
     assert.strictEqual(slot(env, 'SLT_1600').status, 'FREE');
     assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'MENU_MAIN');
@@ -812,6 +816,10 @@ test('T5-C8 — confirmed Calendar event survives a Conversation sync failure an
     assert.ok(slot(env, 'SLT_1600').calendar_event_id);
     assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'WAITING_CONFIRMATION');
     assert.ok(env.transcript[env.transcript.length - 1].buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1);
+    const partialLog = env.logs.filter(function(row) { return row.command === 'PATIENT_BOOKING_SESSION_PARTIAL'; });
+    assert.strictEqual(partialLog.length, 1);
+    assert.strictEqual(partialLog[0].phone, '');
+    assert.strictEqual(partialLog[0].slotId, '');
     d.confirm(env, ctx); // retry after a lost response still exposes recovery, not a duplicate Calendar event
     assert.ok(env.transcript[env.transcript.length - 1].buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1);
     d.recover(env, ctx);
