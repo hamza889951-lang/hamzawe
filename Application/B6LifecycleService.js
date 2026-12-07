@@ -557,10 +557,18 @@ const B6LifecycleService = {
     if (typeof recoveryCaseId !== 'string' || !/^RCV_[A-Za-z0-9_-]+$/.test(recoveryCaseId)) {
       return Result.fail('B6_RECOVERY_CASE_ID_INVALID', 'A valid recovery case ID is required');
     }
-    return SlotRepository.runBookingRecoveryExclusive(function() {
-      var lifecycleResult = B6LifecycleRepository.latestByRecoveryCaseId(recoveryCaseId);
-      if (!lifecycleResult.ok) return lifecycleResult;
-      var lifecycle = lifecycleResult.data;
+
+    // Hold ScriptLock only for the Sheets/Properties snapshot. Calendar reads
+    // happen after releasing it so a slow external API cannot block bookings.
+    var snapshotResult = SlotRepository.runBookingRecoveryExclusive(function() {
+      var journal = B6LifecycleRepository.queryResult(function(row) {
+        return row.recovery_case_id === recoveryCaseId;
+      });
+      if (!journal.ok) return journal;
+      var rows = (journal.data || []).slice().sort(function(a, b) {
+        return Number(a._rowNumber || 0) - Number(b._rowNumber || 0);
+      });
+      var lifecycle = rows.length ? rows[rows.length - 1] : null;
       if (!lifecycle) return Result.fail('B6_RECOVERY_CASE_NOT_FOUND', 'Recovery case does not exist');
       if ([B6LifecycleService.LIFECYCLE_STATES.UNRESOLVED,
            B6LifecycleService.LIFECYCLE_STATES.RECOVERY_REQUIRED,
@@ -586,18 +594,8 @@ const B6LifecycleService = {
       var newSlot = lifecycle.new_slot_id
         ? B6LifecycleService._getSlotById(lifecycle.new_slot_id) : Result.ok(null);
       if (!newSlot.ok && lifecycle.new_slot_id) return newSlot;
-      var evidence = B6LifecycleService._collectRecoveryEvidence(lifecycle);
-      if (!evidence.ok) return evidence;
       return Result.ok({
-        recoveryCaseId: recoveryCaseId,
-        operationId: lifecycle.operation_id,
-        phoneSuffix: String(lifecycle.phone || '').slice(-4),
-        command: lifecycle.command,
-        lifecycleState: lifecycle.lifecycle_state,
-        ownershipState: lifecycle.ownership_state,
-        checkpoint: lifecycle.checkpoint,
-        oldSlotId: lifecycle.old_slot_id || '',
-        newSlotId: lifecycle.new_slot_id || '',
+        lifecycle: lifecycle,
         currentOwnership: ownership.data ? {
           present: true,
           ownershipState: ownership.data.ownershipState || '',
@@ -624,9 +622,30 @@ const B6LifecycleService = {
           status: newSlot.data.status,
           phoneMatches: newSlot.data.phone === lifecycle.phone,
           hasCalendarEvent: !!newSlot.data.calendar_event_id
-        } : null,
-        calendarEvidence: evidence.data
+        } : null
       });
+    });
+    if (!snapshotResult.ok) return snapshotResult;
+
+    var lifecycle = snapshotResult.data.lifecycle;
+    var evidence = this._collectRecoveryEvidence(lifecycle);
+    if (!evidence.ok) return evidence;
+    return Result.ok({
+      recoveryCaseId: recoveryCaseId,
+      operationId: lifecycle.operation_id,
+      phoneSuffix: String(lifecycle.phone || '').slice(-4),
+      command: lifecycle.command,
+      lifecycleState: lifecycle.lifecycle_state,
+      ownershipState: lifecycle.ownership_state,
+      checkpoint: lifecycle.checkpoint,
+      oldSlotId: lifecycle.old_slot_id || '',
+      newSlotId: lifecycle.new_slot_id || '',
+      currentOwnership: snapshotResult.data.currentOwnership,
+      legacyB4ClaimPresent: snapshotResult.data.legacyB4ClaimPresent,
+      activeAppointments: snapshotResult.data.activeAppointments,
+      oldSlot: snapshotResult.data.oldSlot,
+      newSlot: snapshotResult.data.newSlot,
+      calendarEvidence: evidence.data
     });
   },
 
