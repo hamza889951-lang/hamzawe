@@ -186,6 +186,22 @@ assert.strictEqual(env.slotWrites, 0);
 assert.strictEqual(env.conversation.state, 'MENU_MAIN');
 
 reset();
+env.conversation.slot_id = 'OLD_SLOT';
+env.slots = [slot('RESERVED', '9647000000001')];
+result = recover();
+assertBlocked(result);
+assert.strictEqual(env.slots[0].status, 'RESERVED',
+  'a different active reservation must not be released merely because it is the only one');
+
+reset('MENU_MAIN');
+env.conversation.slot_id = '';
+env.slots = [slot('RESERVED', '9647000000001')];
+result = recover();
+assertBlocked(result);
+assert.strictEqual(env.slots[0].status, 'RESERVED',
+  'a MENU_MAIN conversation cannot authorize release of an unlinked active hold');
+
+reset();
 env.slots = [slot('RESERVED', '9647000000001')];
 env.mutateOwnerOnAtomic = true;
 result = recover();
@@ -335,4 +351,4 @@ assert.strictEqual(result.data.recoveryBlocked, true);
 assert.ok(result.data.reply.indexOf('لم يتم إجراء أي تغيير') !== -1);
 assert.strictEqual(env.slots[0].status, 'RESERVED');
 
-console.log('Patient booking recovery matrix: 24 safety, persistence, B6, M4-F, and idempotency checks PASS.');
+console.log('Patient booking recovery matrix: 26 safety, persistence, B6, M4-F, and idempotency checks PASS.');
