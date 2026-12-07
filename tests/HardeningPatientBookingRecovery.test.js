@@ -88,6 +88,17 @@ sandbox.ConversationRepository = {
       ? Object.assign({}, env.conversation) : null;
     return ok({ exists: !!row, conversation: row });
   },
+  restoreBookedSessionWithinScriptLock: function(phone, slotId, patientName) {
+    assert.strictEqual(env.lockHeld, true, 'Missing confirmed Conversation repair must share the recovery lock');
+    if (env.conversationWriteFailure) return fail('BOOKED_SESSION_REPAIR_FAILED', 'write failed');
+    if (env.conversation) return fail('CONVERSATION_ALREADY_EXISTS', 'unexpected existing row');
+    env.conversation = {
+      conversation_id: 'CONV_REPAIRED', phone: phone, state: 'BOOKED',
+      temp_name: String(patientName || ''), slot_id: slotId,
+      last_inbound_message_id: '', reschedule_phase: '', disruption_proposal_id: ''
+    };
+    return ok({ state: 'BOOKED', slotId: slotId, created: true });
+  },
   recoverPatientBookingSessionWithinScriptLock: function(phone, nextState, slotId, patientName) {
     assert.strictEqual(env.lockHeld, true, 'Conversation write must share the recovery lock');
     if (env.conversationWriteFailure) return fail('BOOKING_RECOVERY_WRITE_FAILED', 'write failed');
@@ -313,6 +324,17 @@ result = recover();
 assertBlocked(result);
 assert.strictEqual(env.slots[0].status, 'RESERVED',
   'a missing Conversation with an active reservation must not release or orphan it');
+
+reset();
+env.conversation = null;
+env.slots = [slot('CONFIRMED', '9647000000001', { patient_name: 'مريض مؤكد' })];
+result = recover();
+assert.strictEqual(result.ok, true);
+assert.strictEqual(env.conversation.state, 'BOOKED',
+  'a missing Conversation may be reconstructed only from a proven confirmed appointment');
+assert.strictEqual(env.conversation.slot_id, 'S1');
+assert.strictEqual(env.slots[0].status, 'CONFIRMED',
+  'repairing the Conversation must never mutate the confirmed Availability row');
 
 reset();
 env.slotReadFailure = true;
