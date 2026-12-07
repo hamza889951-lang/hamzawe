@@ -924,7 +924,7 @@ test('T5-C9 — replaying the SAME recovery callback event is processed once on 
     if (channel === 'tg') {
       const press = Object.assign(
         tgBase(env, ctx.chat, { messageType: 'BUTTON', buttonPayload: 'HAMZAWE_RECOVER_BOOKING' }),
-        { messageId: 'tg_recovery_replay_017' }
+        { messageId: 'tg_cb_recovery_replay_017' }
       );
       tgSend(env, press); tgSend(env, press); tgSend(env, press);
       assert.strictEqual(env.worker.sent.length, beforeReplies + 1);
