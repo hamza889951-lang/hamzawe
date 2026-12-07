@@ -134,6 +134,7 @@ function createEngine() {
     calendarEvents: [],
     calendarFail: false,
     sheetUpdateFail: false,
+    conversationUpdateFail: false,
     bindingAppendFail: false,
     lockHeld: false,
     waParsed: null,
@@ -206,6 +207,7 @@ function createEngine() {
     },
     updateRowByColumn: function(name, column, value, fields) {
       if (env.sheetUpdateFail && name === 'Availability') throw new Error('SHEETS_UPDATE_FAILED');
+      if (env.conversationUpdateFail && name === 'Conversations') throw new Error('CONVERSATION_UPDATE_FAILED');
       const row = sheet(name).rows.find(function(c) { return String(c[column]) === String(value); });
       if (!row) return false;
       Object.keys(fields).forEach(function(k) { row[k] = fields[k]; });
@@ -219,6 +221,13 @@ function createEngine() {
       return 'EVT_' + env.calendarEvents.length;
     },
     deleteEvent: function() { return true; }
+  };
+  sandbox.AppointmentRepository = {
+    getB6LifecycleOwnershipWithinScriptLock: function() { return sandbox.Result.ok(null); },
+    getChangeClaimWithinScriptLock: function() { return sandbox.Result.ok(null); }
+  };
+  sandbox.B6LifecycleRepository = {
+    queryResult: function() { return sandbox.Result.ok([]); }
   };
 
   function load(rel, name) {
@@ -234,7 +243,8 @@ function createEngine() {
     ['ConversationRepository.js', 'ConversationRepository'], ['LogRepository.js', 'LogRepository'],
     ['Application/CommandExecutor.js', 'CommandExecutor'], ['BusNumberCalculator.js', 'BusNumberCalculator'],
     ['Slotselection.js', 'SlotSelection'], ['Changeservice.js', 'ChangeService'],
-    ['Application/BookingService.js', 'BookingService'], ['Application/PatientRescheduleService.js', 'PatientRescheduleService'], ['Core/Router.js', 'Router'],
+    ['Application/BookingService.js', 'BookingService'], ['Application/PatientRescheduleService.js', 'PatientRescheduleService'],
+    ['Application/PatientBookingRecoveryService.js', 'PatientBookingRecoveryService'], ['Core/Router.js', 'Router'],
     ['ProcessedMessagesRepository.js', 'ProcessedMessagesRepository'], ['ProcessedMessagesService.js', 'ProcessedMessagesService'],
     ['Application/MessagingPolicyService.js', 'MessagingPolicyService'],
     ['Repositories/ChannelBindingRepository.js', 'ChannelBindingRepository'],
@@ -305,6 +315,16 @@ function waSay(env, phone, text) {
   env.waParsed = { eventType: 'MESSAGE', messageType: 'TEXT', channel: 'WHATSAPP', phone: phone, message: text, messageId: 'wamid.' + env.seq, timestampMs: env.nowMs };
   return env.sandbox.doPost({ postData: { contents: '{}' } });
 }
+function waButton(env, phone, id) {
+  env.seq += 1;
+  env.waParsed = {
+    eventType: 'MESSAGE', messageType: 'INTERACTIVE_BUTTON', channel: 'WHATSAPP',
+    phone: phone, buttonPayload: id,
+    message: env.sandbox.PatientInteractiveIntentMap[id],
+    messageId: 'wamid.' + env.seq, timestampMs: env.nowMs
+  };
+  return env.sandbox.doPost({ postData: { contents: '{}' } });
+}
 
 function tgEnvelope(env, event) {
   return {
@@ -343,14 +363,16 @@ const CHANNEL_DRIVERS = {
     start: function(env, ctx) { waSay(env, ctx.phone, 'START_BOOKING'); },
     name: function(env, ctx, name) { waSay(env, ctx.phone, name); },
     confirm: function(env, ctx) { waSay(env, ctx.phone, '1'); },
-    option: function(env, ctx, digit) { waSay(env, ctx.phone, digit); }
+    option: function(env, ctx, digit) { waSay(env, ctx.phone, digit); },
+    recover: function(env, ctx) { waButton(env, ctx.phone, 'HAMZAWE_RECOVER_BOOKING'); }
   },
   tg: {
     first: function(env, ctx) { tgContact(env, ctx.chat, ctx.phone); },
     start: function(env, ctx) { tgButton(env, ctx.chat, 'HAMZAWE_START_BOOKING'); },
     name: function(env, ctx, name) { tgText(env, ctx.chat, name); },
     confirm: function(env, ctx) { tgButton(env, ctx.chat, 'HAMZAWE_CONFIRM'); },
-    option: function(env, ctx, digit) { tgText(env, ctx.chat, digit); }
+    option: function(env, ctx, digit) { tgText(env, ctx.chat, digit); },
+    recover: function(env, ctx) { tgButton(env, ctx.chat, 'HAMZAWE_RECOVER_BOOKING'); }
   }
 };
 
@@ -557,10 +579,15 @@ test('T5-C4 — a late confirmation gets the same engine answer on both channels
   assert.strictEqual(snapshotState(tg), snapshotState(wa));
   const lastTg = tg.transcript[tg.transcript.length - 1];
   assert.ok(lastTg.reply && lastTg.reply.length > 0, 'the patient is told what happened');
-  assert.strictEqual(tg.worker.sent[tg.worker.sent.length - 1].text, lastTg.reply);
+  const sentText = tg.worker.sent[tg.worker.sent.length - 1].text;
+  assert.ok(sentText.indexOf(lastTg.reply) === 0,
+    'Telegram preserves the same patient reply before its standard one-tap guidance suffix');
+  if (lastTg.buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1) {
+    assert.ok(sentText.indexOf('ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.') !== -1);
+  }
 });
 
-test('T5-C5 — [characterization of PRE-EXISTING engine behavior, identical on both channels] after the reservation timeout the patient stays in WAITING_CONFIRMATION: "1" gets the failure text, "2" says there is nothing to change', function() {
+test('T5-C5 — expired reservation is self-recoverable through the SAME application operation on WhatsApp and Telegram', function() {
   function scenario(channel) {
     const env = createEngine();
     const ctx = channel === 'tg' ? TG_CTX : WA_CTX;
@@ -569,20 +596,50 @@ test('T5-C5 — [characterization of PRE-EXISTING engine behavior, identical on 
     env.nowMs += 6 * 60 * 1000;
     env.sandbox.SlotRepository.cleanupExpiredReservation('SLT_1600', env.nowMs);
     d.confirm(env, ctx);
+    const failure = env.transcript[env.transcript.length - 1];
+    assert.strictEqual(failure.reply, 'تعذّر تأكيد الحجز حاليًا. الرجاء المحاولة مرة أخرى.');
+    assert.ok(failure.buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1,
+      'recoverable stale-slot failure exposes the shared recovery button');
     d.option(env, ctx, '2');
-    d.confirm(env, ctx);
+    const noReservation = env.transcript[env.transcript.length - 1];
+    assert.strictEqual(noReservation.reply, 'لا يوجد لديك حجز غير مؤكَّد حاليًا لتغييره.');
+    assert.ok(noReservation.buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1,
+      'the no-unconfirmed-reservation response exposes the same recovery action');
+    d.recover(env, ctx);
+    d.recover(env, ctx); // repeated press is idempotent
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'MENU_MAIN');
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'FREE');
+    d.start(env, ctx); d.name(env, ctx, NAME_1);
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'WAITING_CONFIRMATION',
+      'the patient can start a new booking without deleting Conversations');
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'RESERVED');
     return env;
   }
   const wa = scenario('wa');
   const tg = scenario('tg');
-  assert.strictEqual(engineTranscript(tg), engineTranscript(wa), 'Telegram neither causes nor changes this behavior');
+  assert.strictEqual(engineTranscript(tg), engineTranscript(wa),
+    'both channels invoke the same recovery operation and produce the same engine result');
   assert.strictEqual(snapshotState(tg), snapshotState(wa));
-  const replies = tg.transcript.slice(-3).map(function(t) { return t.reply; });
-  assert.strictEqual(replies[0], 'تعذّر تأكيد الحجز حاليًا. الرجاء المحاولة مرة أخرى.');
-  assert.strictEqual(replies[1], 'لا يوجد لديك حجز غير مؤكَّد حاليًا لتغييره.');
-  assert.strictEqual(replies[2], replies[0]);
-  assert.strictEqual(conversationOf(tg, PHONE_1)[0].state, 'WAITING_CONFIRMATION', 'nothing in the repository resets this state after a timeout (only stale BOOKED is reconciled)');
-  assert.strictEqual(slot(tg, 'SLT_1600').status, 'FREE');
+});
+
+test('T5-C6 — replayed recovery on a CONFIRMED booking restores BOOKED but never frees or duplicates it', function() {
+  function scenario(channel) {
+    const env = createEngine();
+    const ctx = channel === 'tg' ? TG_CTX : WA_CTX;
+    const d = CHANNEL_DRIVERS[channel];
+    d.first(env, ctx); d.start(env, ctx); d.name(env, ctx, NAME_1); d.confirm(env, ctx);
+    const beforeEvents = env.calendarEvents.length;
+    d.recover(env, ctx); // a stale button must not cancel a confirmed booking
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'CONFIRMED');
+    assert.strictEqual(slot(env, 'SLT_1600').phone, PHONE_1);
+    assert.strictEqual(env.calendarEvents.length, beforeEvents);
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
+    return env;
+  }
+  const wa = scenario('wa');
+  const tg = scenario('tg');
+  assert.strictEqual(engineTranscript(tg), engineTranscript(wa));
+  assert.strictEqual(snapshotState(tg), snapshotState(wa));
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -719,6 +776,64 @@ test('T5-F2 — Hub transport comes back: the patient simply continues from the 
   assert.ok(/تم تأكيد حجزك/.test(env.worker.sent[0].text));
 });
 
+test('T5-C7 — reservation survives a Conversation persistence failure and patient can release it through recovery on both channels', function() {
+  function scenario(channel) {
+    const env = createEngine();
+    const ctx = channel === 'tg' ? TG_CTX : WA_CTX;
+    const d = CHANNEL_DRIVERS[channel];
+    d.first(env, ctx); d.start(env, ctx);
+    env.conversationUpdateFail = true;
+    d.name(env, ctx, NAME_1);
+    env.conversationUpdateFail = false;
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'RESERVED');
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'WAITING_NAME');
+    assert.ok(env.transcript[env.transcript.length - 1].buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1);
+    const partialLog = env.logs.filter(function(row) { return row.command === 'PATIENT_BOOKING_SESSION_PARTIAL'; });
+    assert.strictEqual(partialLog.length, 1);
+    assert.strictEqual(partialLog[0].phone, '', 'partial-state diagnostics must not contain patient identifiers');
+    assert.strictEqual(partialLog[0].slotId, '', 'partial-state diagnostics must not contain slot identifiers');
+    d.recover(env, ctx);
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'FREE');
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'MENU_MAIN');
+    return env;
+  }
+  const wa = scenario('wa');
+  const tg = scenario('tg');
+  assert.strictEqual(engineTranscript(tg), engineTranscript(wa));
+  assert.strictEqual(snapshotState(tg), snapshotState(wa));
+});
+
+test('T5-C8 — confirmed Calendar event survives a Conversation sync failure and recovery restores BOOKED on both channels', function() {
+  function scenario(channel) {
+    const env = createEngine();
+    const ctx = channel === 'tg' ? TG_CTX : WA_CTX;
+    const d = CHANNEL_DRIVERS[channel];
+    d.first(env, ctx); d.start(env, ctx); d.name(env, ctx, NAME_1);
+    env.conversationUpdateFail = true;
+    d.confirm(env, ctx);
+    env.conversationUpdateFail = false;
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'CONFIRMED');
+    assert.ok(slot(env, 'SLT_1600').calendar_event_id);
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'WAITING_CONFIRMATION');
+    assert.ok(env.transcript[env.transcript.length - 1].buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1);
+    const partialLog = env.logs.filter(function(row) { return row.command === 'PATIENT_BOOKING_SESSION_PARTIAL'; });
+    assert.strictEqual(partialLog.length, 1);
+    assert.strictEqual(partialLog[0].phone, '');
+    assert.strictEqual(partialLog[0].slotId, '');
+    d.confirm(env, ctx); // retry after a lost response still exposes recovery, not a duplicate Calendar event
+    assert.ok(env.transcript[env.transcript.length - 1].buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1);
+    d.recover(env, ctx);
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'CONFIRMED');
+    assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
+    assert.strictEqual(env.calendarEvents.length, 1, 'recovery must not create a second Calendar event');
+    return env;
+  }
+  const wa = scenario('wa');
+  const tg = scenario('tg');
+  assert.strictEqual(engineTranscript(tg), engineTranscript(wa));
+  assert.strictEqual(snapshotState(tg), snapshotState(wa));
+});
+
 test('T5-F3 — Calendar failure at confirmation (ADR-006 partial failure): identical outcome on both channels, and the patient is ALWAYS answered', function() {
   function scenario(channel) {
     const env = createEngine();
@@ -728,6 +843,7 @@ test('T5-F3 — Calendar failure at confirmation (ADR-006 partial failure): iden
     CHANNEL_DRIVERS[channel].confirm(env, ctx);
     env.calendarFail = false;
     CHANNEL_DRIVERS[channel].confirm(env, ctx);   // the patient retries once the Calendar is back
+    CHANNEL_DRIVERS[channel].option(env, ctx, '2'); // no unconfirmed reservation must not offer restart for a partial CONFIRMED booking
     return env;
   }
   const wa = scenario('wa');
@@ -736,6 +852,11 @@ test('T5-F3 — Calendar failure at confirmation (ADR-006 partial failure): iden
   assert.strictEqual(snapshotState(tg), snapshotState(wa));
   const last = tg.transcript[tg.transcript.length - 1];
   assert.ok(last.reply && last.reply.length > 0);
+  assert.ok(last.reply.indexOf('حجز مؤكد قيد استكمال التحقق') !== -1 &&
+    last.reply.indexOf('لا تحاول إنشاء حجز آخر') !== -1,
+    'the no-unconfirmed-reservation path identifies the partial CONFIRMED booking and refuses restart');
+  assert.strictEqual(last.buttons.indexOf('HAMZAWE_RECOVER_BOOKING'), -1,
+    'partial Calendar failure must not expose a restart action');
   assert.strictEqual(tg.worker.sent.length, tg.transcript.length, 'every step, failures included, got an answer on Telegram');
   assert.strictEqual(tg.worker.sent[tg.worker.sent.length - 1].text, last.reply);
   // Pre-existing, channel-agnostic engine policy (ADR-006, documented in PROJECT_CONTEXT):
@@ -786,6 +907,50 @@ test('T5-F6 — a router-side failure on one event does not poison the next one'
   CHANNEL_DRIVERS.tg.confirm(env, TG_CTX);
   assert.strictEqual(confirmedRows(env).length, 1);
   assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
+});
+
+test('T5-C9 — replaying the SAME recovery callback event is processed once on both channels', function() {
+  function scenario(channel) {
+    const env = createEngine();
+    const ctx = channel === 'tg' ? TG_CTX : WA_CTX;
+    const d = CHANNEL_DRIVERS[channel];
+    d.first(env, ctx); d.start(env, ctx); d.name(env, ctx, NAME_1);
+    env.nowMs += 6 * 60 * 1000;
+    env.sandbox.SlotRepository.cleanupExpiredReservation('SLT_1600', env.nowMs);
+    d.confirm(env, ctx);
+    const beforeTranscript = env.transcript.length;
+    const beforeReplies = channel === 'tg' ? env.worker.sent.length :
+      env.wa.text.length + env.wa.buttons.length + env.wa.templates.length;
+    if (channel === 'tg') {
+      const press = Object.assign(
+        tgBase(env, ctx.chat, { messageType: 'BUTTON', buttonPayload: 'HAMZAWE_RECOVER_BOOKING' }),
+        { messageId: 'tg_cb_recovery_replay_017' }
+      );
+      tgSend(env, press); tgSend(env, press); tgSend(env, press);
+      assert.strictEqual(env.worker.sent.length, beforeReplies + 1);
+    } else {
+      env.seq += 1;
+      env.waParsed = {
+        eventType: 'MESSAGE', messageType: 'INTERACTIVE_BUTTON', channel: 'WHATSAPP',
+        phone: ctx.phone, buttonPayload: 'HAMZAWE_RECOVER_BOOKING',
+        message: 'PATIENT_RECOVER_BOOKING',
+        messageId: 'wamid.recovery.replay.017', timestampMs: env.nowMs
+      };
+      env.sandbox.doPost({ postData: { contents: '{}' } });
+      env.sandbox.doPost({ postData: { contents: '{}' } });
+      env.sandbox.doPost({ postData: { contents: '{}' } });
+      const afterReplies = env.wa.text.length + env.wa.buttons.length + env.wa.templates.length;
+      assert.strictEqual(afterReplies, beforeReplies + 1);
+    }
+    assert.strictEqual(env.transcript.length, beforeTranscript + 1);
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'FREE');
+    assert.strictEqual(conversationOf(env, ctx.phone)[0].state, 'MENU_MAIN');
+    return env;
+  }
+  const wa = scenario('wa');
+  const tg = scenario('tg');
+  assert.strictEqual(engineTranscript(tg), engineTranscript(wa));
+  assert.strictEqual(snapshotState(tg), snapshotState(wa));
 });
 
 // ─────────────────────────────────────────────────────────────

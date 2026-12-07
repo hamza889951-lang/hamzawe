@@ -39,14 +39,18 @@ const PatientRescheduleService = {
     }
     const now = Clock.now();
     if (!this._isValidSession(session, now)) {
-      const fallback = session.reschedule_source_status === Config.VOCABULARY.STATUS.RESERVED
-        ? Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
-        : Config.VOCABULARY.CONVERSATION_STATE.BOOKED;
-      const cleared = ConversationRepository.clearPatientRescheduleSession(phone, fallback);
-      if (!cleared.ok) return cleared;
+      // Keep the expired browse-session evidence until the shared recovery
+      // operation checks the authoritative slot state. Source status alone
+      // must not send a patient back to WAITING_CONFIRMATION when the hold is FREE.
       return Result.ok({
-        reply: 'انتهت صلاحية جلسة تغيير الموعد. لم يتم تعديل حجزك.',
-        conversationState: fallback
+        reply: 'انتهت صلاحية جلسة تغيير الموعد. لم يتم تعديل حجزك. يمكنك استعادة حالة الحجز من الزر أدناه.',
+        conversationState: session.reschedule_phase,
+        deliveryOptions: {
+          interactiveButtons: [{
+            id: 'HAMZAWE_RECOVER_BOOKING',
+            title: 'إعادة بدء الحجز'
+          }]
+        }
       });
     }
 

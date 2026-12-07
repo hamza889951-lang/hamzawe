@@ -296,11 +296,12 @@ const BookingService = {
       phone, patientName, commandResult.data.slotId
     );
     if (!transitionResult || !transitionResult.ok) {
-      return Result.fail(
-        'CONVERSATION_STATE_AFTER_RESERVATION_FAILED',
-        'Reservation was created but WAITING_CONFIRMATION was not persisted',
-        { slotId: commandResult.data.slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
-      );
+      BookingService._logPartialBookingState('RESERVATION_CONVERSATION_SYNC', 'RESERVATION_CREATED_CONVERSATION_WRITE_FAILED');
+      return Result.ok({
+        reply: 'تم حجز الموعد مؤقتاً، لكن تعذّر حفظ حالة المحادثة. لم يتم تأكيد الحجز. استخدم زر إعادة بدء الحجز لاستعادة الجلسة بأمان.',
+        conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME,
+        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
+      });
     }
 
     // ── قرار مالك المشروع: التاريخ يبقى ظاهرًا دائمًا مع رقم الباص ──
@@ -345,11 +346,10 @@ const BookingService = {
 
     const slotId = conversation.slot_id;
     if (!slotId) {
-      const resetResult = ConversationRepository.resetToMenuMain(phone);
-      if (!resetResult || !resetResult.ok) return resetResult || Result.fail('CONVERSATION_RESET_FAILED', 'Conversation reset returned no Result');
       return Result.ok({
-        reply: 'حدث خطأ في بيانات الحجز، تم إعادة الضبط. أرسل أي رسالة للبدء من جديد.',
-        conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
+        reply: 'تعذّر تحديد الموعد المرتبط بجلسة الحجز. لم يتم إجراء أي تغيير على المواعيد. يمكنك استعادة الجلسة بأمان.',
+        conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION,
+        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
       });
     }
 
@@ -360,19 +360,45 @@ const BookingService = {
     const commandResult = BookingService.confirmReservedSlot(phone, slotId);
 
     if (!commandResult.ok) {
-      return Result.ok({
+      const freshSlot = SlotRepository.findByIdResult(slotId);
+      const confirmedPendingCalendar = !!(freshSlot.ok && freshSlot.data &&
+        freshSlot.data.phone === phone &&
+        freshSlot.data.status === Config.VOCABULARY.STATUS.CONFIRMED &&
+        !freshSlot.data.calendar_event_id);
+      if (confirmedPendingCalendar) {
+        return Result.ok({
+          reply: 'تم تثبيت الحجز، لكن تعذّر استكمال ربطه بالتقويم. لا تحاول إنشاء حجز آخر؛ يرجى التواصل مع العيادة لاستكمال التحقق.',
+          conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
+        });
+      }
+      const staleReservationCodes = ['SLOT_OWNER_MISMATCH', 'SLOT_NOT_FOUND'];
+      let recoverable = commandResult.error && staleReservationCodes.indexOf(commandResult.error.code) !== -1;
+      if (!recoverable && commandResult.error && commandResult.error.code === 'INVALID_TRANSITION') {
+        recoverable = !!(freshSlot.ok && freshSlot.data &&
+          freshSlot.data.phone === phone &&
+          freshSlot.data.status === Config.VOCABULARY.STATUS.CONFIRMED &&
+          freshSlot.data.calendar_event_id);
+      }
+      const failure = {
         reply: 'تعذّر تأكيد الحجز حاليًا. الرجاء المحاولة مرة أخرى.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
-      });
+      };
+      if (recoverable) {
+        failure.deliveryOptions = {
+          interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }]
+        };
+      }
+      return Result.ok(failure);
     }
 
     const transitionResult = ConversationRepository.moveToBooked(phone);
     if (!transitionResult || !transitionResult.ok) {
-      return Result.fail(
-        'CONFIRMED_BOOKING_CONVERSATION_SYNC_FAILED',
-        'Appointment is confirmed but BOOKED conversation state was not persisted',
-        { slotId: slotId, cause: transitionResult && transitionResult.error ? transitionResult.error : null }
-      );
+      BookingService._logPartialBookingState('CONFIRMED_CONVERSATION_SYNC', 'CONFIRMED_BOOKING_CONVERSATION_WRITE_FAILED');
+      return Result.ok({
+        reply: 'تم تأكيد حجزك بالفعل، لكن تعذّر تحديث حالة المحادثة. لم يتم إلغاء الحجز. اضغط الزر لاستعادة حالة حجزك.',
+        conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION,
+        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
+      });
     }
 
     const confirmedDisplay = 'بتاريخ ' + DateUtils.formatDateDisplay(commandResult.data.date) +
@@ -550,17 +576,36 @@ const BookingService = {
   },
 
   _handleUnknownState(phone) {
-    const resetResult = ConversationRepository.resetToMenuMain(phone);
-    if (!resetResult || !resetResult.ok) return resetResult || Result.fail('CONVERSATION_RESET_FAILED', 'Conversation reset returned no Result');
+    // Unknown states may belong to a durable operation. Never erase their
+    // evidence or assume that the patient has no active appointment.
     return Result.ok({
-      reply: 'حدث خطأ غير متوقع، تم إعادة ضبط محادثتك. أرسل أي رسالة للبدء من جديد.',
-      conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
+      reply: 'تعذّر التحقق من حالة جلسة الحجز. لم يتم إجراء أي تغيير حفاظاً على حجزك. يرجى التواصل مع العيادة.',
+      conversationState: null
     });
   },
 
   // ─────────────────────────────────────
   // أدوات داخلية (Internal helpers)
   // ─────────────────────────────────────
+
+  _logPartialBookingState(stage, code) {
+    try {
+      if (typeof LogRepository === 'undefined' || !LogRepository ||
+          typeof LogRepository.write !== 'function') return;
+      LogRepository.write({
+        timestamp: Clock.now(),
+        command: 'PATIENT_BOOKING_SESSION_PARTIAL',
+        phone: '',
+        slotId: '',
+        stage: String(stage || 'UNKNOWN'),
+        success: false,
+        durationMs: null,
+        error: JSON.stringify({ code: String(code || 'PARTIAL_STATE_UNKNOWN') })
+      });
+    } catch (e) {
+      // Diagnostic logging must never mask the patient-safe recovery response.
+    }
+  },
 
   _getClinicWorkStartDisplay() {
     try {

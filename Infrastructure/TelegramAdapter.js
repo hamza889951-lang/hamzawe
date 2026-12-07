@@ -58,6 +58,7 @@ const TelegramAdapter = {
     HAMZAWE_CANCEL: 'إلغاء الموعد',
     HAMZAWE_DECLINE: 'رفض الموعد البديل',
     HAMZAWE_START_BOOKING: 'حجز موعد',
+    HAMZAWE_RECOVER_BOOKING: 'إعادة بدء الحجز',
     RESCHEDULE_NEAREST: 'أقرب المواعيد',
     RESCHEDULE_THIS_WEEK: 'هذا الأسبوع',
     RESCHEDULE_NEXT_WEEK: 'الأسبوع القادم',

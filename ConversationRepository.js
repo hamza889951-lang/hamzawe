@@ -70,6 +70,97 @@ const ConversationRepository = {
   },
 
   /**
+   * ADR-017 preflight: prove that a field-scoped recovery can be persisted
+   * before the caller releases any RESERVED appointment.
+   */
+  validatePatientBookingRecoveryWithinScriptLock(phone) {
+    try {
+      const headers = GoogleSheets.getHeaders(Config.VOCABULARY.SHEETS.CONVERSATIONS);
+      const required = ['phone', 'state', 'temp_name', 'slot_id', 'updated_at'];
+      const missingBase = required.filter(function(field) { return headers.indexOf(field) === -1; });
+      if (missingBase.length) {
+        return Result.fail('BOOKING_RECOVERY_SCHEMA_MISSING',
+          'Conversations is missing required booking fields: ' + missingBase.join(', '));
+      }
+      const existing = this.findByPhone(phone);
+      if (!existing) return Result.ok({ exists: false, conversation: null });
+      if (existing.state === 'RESCHEDULE_PROCESSING' ||
+          existing.reschedule_phase === 'RESCHEDULE_PROCESSING') {
+        return Result.fail('BOOKING_RECOVERY_OPERATION_ACTIVE',
+          'A durable rescheduling operation cannot be cleared by patient recovery');
+      }
+      const fields = this.RESCHEDULE_FIELDS || [];
+      const present = fields.filter(function(field) { return headers.indexOf(field) !== -1; });
+      const hasData = fields.some(function(field) {
+        return existing[field] !== undefined && existing[field] !== null && String(existing[field]) !== '';
+      });
+      const isRescheduleState = (this.RESCHEDULE_STATES || []).indexOf(existing.state) !== -1;
+      if ((hasData || isRescheduleState) && present.length !== fields.length) {
+        return Result.fail('RESCHEDULE_SCHEMA_MISSING',
+          'A rescheduling session exists but its complete persisted schema is unavailable');
+      }
+      return Result.ok({ exists: true, conversation: existing });
+    } catch (e) {
+      return Result.fail('BOOKING_RECOVERY_READ_FAILED', e.message, e.stack);
+    }
+  },
+
+  /**
+   * ADR-017: persist a patient booking recovery while the caller owns the
+   * global ScriptLock through SlotRepository.runBookingRecoveryExclusive().
+   * Only generic booking fields and a complete, non-processing reschedule
+   * session are cleared. Conversation identity, inbound dedupe, doctor UX,
+   * M4-F disruption data, and all unrelated columns are preserved.
+   */
+  recoverPatientBookingSessionWithinScriptLock(phone, nextState, slotId, patientName) {
+    const allowedStates = [Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN, Config.VOCABULARY.CONVERSATION_STATE.BOOKED];
+    if (typeof phone !== 'string' || !phone.trim() || allowedStates.indexOf(nextState) === -1) {
+      return Result.fail('INVALID_BOOKING_RECOVERY', 'A normalized phone and safe patient state are required');
+    }
+    try {
+      const headers = GoogleSheets.getHeaders(Config.VOCABULARY.SHEETS.CONVERSATIONS);
+      const required = ['phone', 'state', 'temp_name', 'slot_id', 'updated_at'];
+      const missingBase = required.filter(function(field) { return headers.indexOf(field) === -1; });
+      if (missingBase.length) return Result.fail('BOOKING_RECOVERY_SCHEMA_MISSING', 'Conversations is missing required booking fields: ' + missingBase.join(', '));
+      const existing = this.findByPhone(phone);
+      if (!existing) return Result.fail('CONVERSATION_NOT_FOUND', 'Conversation row not found during booking recovery');
+      if (existing.state === 'RESCHEDULE_PROCESSING' || existing.reschedule_phase === 'RESCHEDULE_PROCESSING') {
+        return Result.fail('BOOKING_RECOVERY_OPERATION_ACTIVE', 'A durable rescheduling operation cannot be cleared by patient recovery');
+      }
+      const rescheduleFields = this.RESCHEDULE_FIELDS || [];
+      const presentReschedule = rescheduleFields.filter(function(field) { return headers.indexOf(field) !== -1; });
+      const hasRescheduleData = rescheduleFields.some(function(field) {
+        return existing[field] !== undefined && existing[field] !== null && String(existing[field]) !== '';
+      });
+      const isRescheduleState = (this.RESCHEDULE_STATES || []).indexOf(existing.state) !== -1;
+      if ((hasRescheduleData || isRescheduleState) && presentReschedule.length !== rescheduleFields.length) {
+        return Result.fail('RESCHEDULE_SCHEMA_MISSING', 'A rescheduling session exists but its complete persisted schema is unavailable');
+      }
+      const fields = {
+        state: nextState,
+        temp_name: nextState === Config.VOCABULARY.CONVERSATION_STATE.BOOKED ? String(patientName || '') : '',
+        slot_id: nextState === Config.VOCABULARY.CONVERSATION_STATE.BOOKED ? String(slotId || '') : '',
+        updated_at: Clock.now()
+      };
+      if (presentReschedule.length === rescheduleFields.length) rescheduleFields.forEach(function(field) { fields[field] = ''; });
+      const updated = GoogleSheets.updateRowByColumn(Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone, fields);
+      if (!updated) return Result.fail('BOOKING_RECOVERY_WRITE_FAILED', 'Conversation row could not be updated during booking recovery');
+      const verified = this.findByPhone(phone);
+      if (!verified || verified.state !== nextState || String(verified.temp_name || '') !== String(fields.temp_name) || String(verified.slot_id || '') !== String(fields.slot_id)) {
+        return Result.fail('BOOKING_RECOVERY_PERSISTENCE_FAILED', 'Booking recovery fields did not persist as requested');
+      }
+      if (presentReschedule.length === rescheduleFields.length) {
+        for (let i = 0; i < rescheduleFields.length; i++) {
+          if (String(verified[rescheduleFields[i]] || '') !== '') return Result.fail('BOOKING_RECOVERY_PERSISTENCE_FAILED', 'A rescheduling field remained after recovery', { field: rescheduleFields[i] });
+        }
+      }
+      return Result.ok({ phone: phone, state: nextState, slotId: fields.slot_id });
+    } catch (e) {
+      return Result.fail('BOOKING_RECOVERY_WRITE_FAILED', e.message, e.stack);
+    }
+  },
+
+  /**
    * Persist one named conversation transition and report only verified write
    * completion. GoogleSheets.updateRowByColumn returns false when the target
    * row is absent; it also silently skips unknown fields, so validate the

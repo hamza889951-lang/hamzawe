@@ -96,13 +96,46 @@ const ChangeService = {
     if (!phoneCheck.ok) return phoneCheck;
     const phone = phoneCheck.data;
 
-    const oldSlot = SlotRepository.findByPhoneAndStatus(
-      phone, Config.VOCABULARY.STATUS.RESERVED
-    );
+    const activeResult = SlotRepository.queryResult(function(slot) {
+      return slot.phone === phone &&
+        (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
+         slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
+    });
+    if (!activeResult.ok) {
+      return Result.ok({
+        reply: 'تعذّر التحقق من حالة حجزك حالياً. لم يتم إجراء أي تغيير. يرجى المحاولة لاحقاً.',
+        conversationState: null
+      });
+    }
+    const active = activeResult.data || [];
+    if (active.length > 1) {
+      return Result.ok({
+        reply: 'توجد أكثر من حالة حجز مرتبطة ببياناتك. حفاظاً على مواعيدك، يرجى التواصل مع العيادة.',
+        conversationState: null
+      });
+    }
+    const oldSlot = active.length === 1 &&
+      active[0].status === Config.VOCABULARY.STATUS.RESERVED ? active[0] : null;
     if (!oldSlot) {
+      const confirmed = active.length === 1 &&
+        active[0].status === Config.VOCABULARY.STATUS.CONFIRMED ? active[0] : null;
+      if (confirmed && !confirmed.calendar_event_id) {
+        return Result.ok({
+          reply: 'لديك حجز مؤكد قيد استكمال التحقق. لا تحاول إنشاء حجز آخر؛ يرجى التواصل مع العيادة.',
+          conversationState: null
+        });
+      }
+      if (confirmed) {
+        return Result.ok({
+          reply: 'لديك حجز مؤكد بالفعل. يمكنك استعادة حالة الحجز من الزر أدناه إذا لم تظهر خياراته.',
+          conversationState: null,
+          deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'استعادة حالة الحجز' }] }
+        });
+      }
       return Result.ok({
         reply: 'لا يوجد لديك حجز غير مؤكَّد حاليًا لتغييره.',
-        conversationState: null
+        conversationState: null,
+        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
       });
     }
 

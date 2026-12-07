@@ -135,6 +135,18 @@ const Router = {
       }
     }
 
+    // ADR-017: both verified patient channels dispatch the same canonical
+    // recovery command through this existing Router. Phone identity comes
+    // exclusively from the normalized, authenticated inbound context.
+    if (message === 'PATIENT_RECOVER_BOOKING') {
+      if (typeof PatientBookingRecoveryService === 'undefined' || !PatientBookingRecoveryService ||
+          typeof PatientBookingRecoveryService.recover !== 'function') {
+        return Result.fail('PATIENT_BOOKING_RECOVERY_UNAVAILABLE',
+          'Patient booking recovery application boundary is unavailable');
+      }
+      return PatientBookingRecoveryService.recover(phone);
+    }
+
     // BookingService owns the single fresh Conversation lookup. Ordinary
     // states are handled there; special states return a bounded route directive.
     if (typeof BookingService === 'undefined' ||
