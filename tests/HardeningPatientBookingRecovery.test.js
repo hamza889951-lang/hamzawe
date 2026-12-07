@@ -6,7 +6,7 @@ const path = require('path');
 const vm = require('vm');
 
 const env = {
-  conversation: null, slots: [], ownership: null, legacyClaim: null, journal: [],
+  conversation: null, slots: [], ownership: null, legacyClaim: null, journal: [], logs: [],
   journalFailure: null, slotReadFailure: false, preflightFailure: false, conversationWriteFailure: false,
   mutateOwnerOnAtomic: false, lockAcquireFailure: false, slotWrites: 0, lockHeld: false
 };
@@ -120,6 +120,9 @@ sandbox.B6LifecycleRepository = {
     return ok(env.journal.filter(predicate));
   }
 };
+sandbox.LogRepository = {
+  write: function(entry) { env.logs.push(Object.assign({}, entry)); }
+};
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'Application/PatientBookingRecoveryService.js'), 'utf8');
 vm.runInContext(source + '\nthis.PatientBookingRecoveryService = PatientBookingRecoveryService;', sandbox);
@@ -134,6 +137,7 @@ function reset(state) {
   env.ownership = null;
   env.legacyClaim = null;
   env.journal = [];
+  env.logs = [];
   env.journalFailure = null;
   env.slotReadFailure = false;
   env.preflightFailure = false;
@@ -322,6 +326,10 @@ env.conversationWriteFailure = true;
 result = recover();
 assert.strictEqual(result.ok, true);
 assert.strictEqual(result.data.deliveryOptions.interactiveButtons[0].id, 'HAMZAWE_RECOVER_BOOKING');
+assert.strictEqual(env.logs.length, 1);
+assert.strictEqual(env.logs[0].command, 'PATIENT_BOOKING_RECOVERY_PARTIAL');
+assert.strictEqual(env.logs[0].phone, '');
+assert.strictEqual(env.logs[0].slotId, '');
 assert.strictEqual(env.slots[0].status, 'FREE');
 assert.strictEqual(env.conversation.state, 'WAITING_CONFIRMATION');
 env.conversationWriteFailure = false;
