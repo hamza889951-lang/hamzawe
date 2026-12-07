@@ -32,7 +32,7 @@ sandbox.ConversationRepository = {
  }
 };
 const src=fs.readFileSync(path.join(__dirname,'..','Application/PatientBookingRecoveryService.js'),'utf8');
-vm.runInContext(src+'\\nthis.PatientBookingRecoveryService=PatientBookingRecoveryService;',sandbox);
+vm.runInContext(src+'\nthis.PatientBookingRecoveryService=PatientBookingRecoveryService;',sandbox);
 function reset(state){env.conversation={phone:'9647000000001',state:state||'WAITING_CONFIRMATION',temp_name:'Old',slot_id:'OLD',reschedule_phase:'RESCHEDULE_PROCESSING',reschedule_selected_slot_id:'S2',reschedule_operation_id:'B6_PENDING',disruption_proposal_id:'D1',disruption_original_slot_id:'S3',last_inbound_message_id:'KEEP'};env.slots=[];env.lockHeld=false;env.lockFailure=false;env.slotReadFailure=false;env.slotWrites=0;}
 function slot(status,phone,extra){return Object.assign({slot_id:'S1',status,phone,patient_name:'Patient',calendar_event_id:status==='CONFIRMED'?'EVT1':'',reserved_until:'x',reserved_until_unix:'1'},extra||{});}
 function recover(){return sandbox.PatientBookingRecoveryService.recover('9647000000001');}
