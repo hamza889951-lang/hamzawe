@@ -46,7 +46,7 @@ reset('WAITING_CONFIRMATION');env.slots=[slot('RESERVED','9647000000001',{calend
 
 reset('WAITING_CONFIRMATION');env.slots=[slot('CONFIRMED','9647000000001')];r=recover();assert.strictEqual(env.conversation.state,'BOOKED');assert.strictEqual(env.conversation.slot_id,'S1');assert.strictEqual(env.slots[0].status,'CONFIRMED');
 
-reset('WAITING_CONFIRMATION');env.slotReadFailure=true;r=recover();assert.strictEqual(env.conversation.state,'MENU_MAIN');assert.strictEqual(r.data.recoveryReset,true);
+reset('WAITING_CONFIRMATION');env.slotReadFailure=true;r=recover();assert.strictEqual(env.conversation.state,'WAITING_CONFIRMATION');assert.strictEqual(r.data.recoveryRetryable,true);
 
 r=recover();assert.strictEqual(env.conversation.state,'MENU_MAIN');assert.strictEqual(env.slots.length,0);
 
