@@ -296,6 +296,7 @@ const BookingService = {
       phone, patientName, commandResult.data.slotId
     );
     if (!transitionResult || !transitionResult.ok) {
+      BookingService._logPartialBookingState('RESERVATION_CONVERSATION_SYNC', 'RESERVATION_CREATED_CONVERSATION_WRITE_FAILED');
       return Result.ok({
         reply: 'تم حجز الموعد مؤقتاً، لكن تعذّر حفظ حالة المحادثة. لم يتم تأكيد الحجز. استخدم زر إعادة بدء الحجز لاستعادة الجلسة بأمان.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME,
@@ -392,6 +393,7 @@ const BookingService = {
 
     const transitionResult = ConversationRepository.moveToBooked(phone);
     if (!transitionResult || !transitionResult.ok) {
+      BookingService._logPartialBookingState('CONFIRMED_CONVERSATION_SYNC', 'CONFIRMED_BOOKING_CONVERSATION_WRITE_FAILED');
       return Result.ok({
         reply: 'تم تأكيد حجزك بالفعل، لكن تعذّر تحديث حالة المحادثة. لم يتم إلغاء الحجز. اضغط الزر لاستعادة حالة حجزك.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION,
@@ -585,6 +587,25 @@ const BookingService = {
   // ─────────────────────────────────────
   // أدوات داخلية (Internal helpers)
   // ─────────────────────────────────────
+
+  _logPartialBookingState(stage, code) {
+    try {
+      if (typeof LogRepository === 'undefined' || !LogRepository ||
+          typeof LogRepository.write !== 'function') return;
+      LogRepository.write({
+        timestamp: Clock.now(),
+        command: 'PATIENT_BOOKING_SESSION_PARTIAL',
+        phone: '',
+        slotId: '',
+        stage: String(stage || 'UNKNOWN'),
+        success: false,
+        durationMs: null,
+        error: JSON.stringify({ code: String(code || 'PARTIAL_STATE_UNKNOWN') })
+      });
+    } catch (e) {
+      // Diagnostic logging must never mask the patient-safe recovery response.
+    }
+  },
 
   _getClinicWorkStartDisplay() {
     try {
