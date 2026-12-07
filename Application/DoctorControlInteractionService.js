@@ -71,6 +71,13 @@ const DoctorControlInteractionService = {
     var phone = controlContext.actorId;
     var text = typeof message === 'string' ? message.trim() : '';
 
+    // B6 recovery is deliberately doctor-only and stays on the existing
+    // WhatsApp Doctor Control boundary. Commands are explicit; inspection is
+    // read-only and resolution delegates to the existing B6 proof workflow.
+    if (/^B6(?:\s|$)/i.test(text)) {
+      return this._handleB6RecoveryCommand(controlContext, text);
+    }
+
     var sessionResult = ConversationRepository.getDoctorControlUxSession(phone);
     if (!sessionResult.ok) return sessionResult;
     var session = sessionResult.data;
@@ -91,6 +98,125 @@ const DoctorControlInteractionService = {
       return this._handleConfirmation(controlContext, phone, text, session.draft);
     }
     return this._showMenu(phone);
+  },
+
+  _handleB6RecoveryCommand: function(controlContext, text) {
+    var auth = { operatorId: controlContext.actorId, authorityType: 'DOCTOR' };
+    if (/^B6\s+CASES$/i.test(text)) {
+      var inventory = B6LifecycleService.listRecoveryCases(auth);
+      if (!inventory.ok) {
+        return Result.ok({
+          reply: 'تعذرت قراءة سجل عمليات B6 (' + inventory.error.code + '). لم يتم إجراء أي تغيير.',
+          controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+        });
+      }
+      if (!inventory.data.cases.length) {
+        return Result.ok({
+          reply: 'لا توجد عمليات B6 غير محسومة حالياً.',
+          controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+        });
+      }
+      var lines = inventory.data.cases.map(function(item, index) {
+        return (index + 1) + ') ' + (item.recoveryCaseId || 'لا يوجد Recovery Case ID') +
+          ' | ' + item.command + ' | ' + item.lifecycleState + '/' + item.ownershipState +
+          ' | checkpoint: ' + item.checkpoint +
+          (item.phoneSuffix ? ' | هاتف ينتهي بـ ' + item.phoneSuffix : '') +
+          (item.actionable ? '' : ' | يحتاج فحصاً يدوياً قبل المصالحة');
+      });
+      return Result.ok({
+        reply: 'عمليات B6 التي تحتاج مراجعة (' + inventory.data.totalCount + '):\n' +
+          lines.join('\n') +
+          '\n\nلفحص حالة: B6 CASE <RecoveryCaseId>' +
+          '\nللمصالحة بعد مراجعة الأدلة: B6 RESOLVE <RecoveryCaseId> CHANGE أو CANCEL أو CLOSE.',
+        controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+      });
+    }
+
+    var inspectMatch = /^B6\s+CASE\s+(RCV_[A-Za-z0-9_-]+)$/i.exec(text);
+    if (inspectMatch) {
+      var inspected = B6LifecycleService.inspectRecoveryCase(inspectMatch[1], auth);
+      if (!inspected.ok) {
+        return Result.ok({
+          reply: 'تعذر فحص العملية (' + inspected.error.code + '). لم يتم إجراء أي تغيير.',
+          controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+        });
+      }
+      var data = inspected.data;
+      var evidenceText = JSON.stringify(data.calendarEvidence || {});
+      if (evidenceText.length > 900) evidenceText = evidenceText.substring(0, 900) + '...';
+      var activeText = (data.activeAppointments || []).map(function(item) {
+        return item.slotId + ':' + item.status +
+          (item.hasCalendarEvent ? '+CALENDAR' : '');
+      }).join(', ') || 'لا يوجد';
+      return Result.ok({
+        reply: 'فحص B6 (قراءة فقط)\n' +
+          'Case: ' + data.recoveryCaseId + '\n' +
+          'Operation: ' + data.operationId + '\n' +
+          'Command: ' + data.command + '\n' +
+          'Lifecycle: ' + data.lifecycleState + '\n' +
+          'Journal ownership: ' + data.ownershipState + '\n' +
+          'Checkpoint: ' + data.checkpoint + '\n' +
+          'Property ownership: ' + (data.currentOwnership.present ? data.currentOwnership.ownershipState : 'غير موجود') + '\n' +
+          'Legacy B4 claim: ' + (data.legacyB4ClaimPresent ? 'موجود' : 'غير موجود') + '\n' +
+          'Active appointments: ' + activeText + '\n' +
+          'Old slot: ' + JSON.stringify(data.oldSlot) + '\n' +
+          'New slot: ' + JSON.stringify(data.newSlot) + '\n' +
+          'Calendar evidence: ' + evidenceText +
+          '\n\nلا تختر قرار المصالحة إلا بعد مراجعة الأدلة. CHANGE = استكمال تغيير مثبت، CANCEL = استكمال إلغاء مثبت، CLOSE = إغلاق RELEASE_PENDING بعد إثبات النهاية.',
+        controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+      });
+    }
+
+    var resolveMatch = /^B6\s+RESOLVE\s+(RCV_[A-Za-z0-9_-]+)\s+(CHANGE|CANCEL|CLOSE)(?:\s+TOKEN\s+([A-Za-z0-9_-]+))?$/i.exec(text);
+    if (resolveMatch) {
+      var caseId = resolveMatch[1];
+      var choice = resolveMatch[2].toUpperCase();
+      var decisionType = choice === 'CHANGE' ? 'RESOLVE_CHANGE' :
+        (choice === 'CANCEL' ? 'RESOLVE_CANCEL' : 'CLOSE_RELEASE_PENDING');
+      var snapshot = B6LifecycleService.inspectRecoveryCase(caseId, auth);
+      if (!snapshot.ok) {
+        return Result.ok({
+          reply: 'تعذر التحقق من أهلية العملية (' + snapshot.error.code + '). لم يتم إجراء أي تغيير.',
+          controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+        });
+      }
+      if ((decisionType === 'RESOLVE_CHANGE' && snapshot.data.command !== 'CHANGE') ||
+          (decisionType === 'RESOLVE_CANCEL' && snapshot.data.command !== 'CANCEL') ||
+          (decisionType === 'CLOSE_RELEASE_PENDING' &&
+            snapshot.data.lifecycleState !== 'RELEASE_PENDING')) {
+        return Result.ok({
+          reply: 'القرار لا يطابق نوع العملية أو حالتها الحالية. لم يتم إجراء أي تغيير.',
+          controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+        });
+      }
+      var recovered = B6LifecycleService.recoverRecoveryCase(
+        caseId, auth, { type: decisionType }, resolveMatch[3] || undefined
+      );
+      if (!recovered.ok) {
+        var retryToken = recovered.error && recovered.error.details
+          ? recovered.error.details.recoveryOwnerToken : '';
+        return Result.ok({
+          reply: 'لم تكتمل مصالحة B6 (' + recovered.error.code + '). بقيت الملكية محمية ولم يُعلن النجاح.' +
+            (retryToken ? '\nلاستكمال نفس التنفيذ استخدم: B6 RESOLVE ' + caseId + ' ' + choice + ' TOKEN ' + retryToken : '') +
+            '\nأعد فحص الحالة قبل أي قرار جديد.',
+          controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+        });
+      }
+      return Result.ok({
+        reply: 'تمت مصالحة B6 وفق أدلة النهاية. الحالة: ' +
+          (recovered.data && recovered.data.terminalState ? recovered.data.terminalState : 'RELEASED') +
+          '. أعد فحص الحالة قبل إبلاغ المريض ببدء الحجز من جديد.',
+        controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+      });
+    }
+
+    return Result.ok({
+      reply: 'أوامر مصالحة B6 للطبيب فقط:\n' +
+        'B6 CASES — عرض العمليات غير المحسومة\n' +
+        'B6 CASE <RecoveryCaseId> — فحص الأدلة دون تعديل\n' +
+        'B6 RESOLVE <RecoveryCaseId> CHANGE|CANCEL|CLOSE — تنفيذ قرار الطبيب بعد الفحص.',
+      controlState: Config.VOCABULARY.CONVERSATION_STATE.DOCTOR_MENU
+    });
   },
 
   // ─────────────────────────────────────────────────────────

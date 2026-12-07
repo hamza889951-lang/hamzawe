@@ -28,7 +28,8 @@ const state = {
     draft: {}
   },
   scheduleReads: 0,
-  commits: 0
+  commits: 0,
+  b6Calls: []
 };
 
 const context = {
@@ -95,6 +96,37 @@ const context = {
         state: nextState,
         draft: Object.assign({}, state.session.draft)
       });
+    }
+  },
+  B6LifecycleService: {
+    listRecoveryCases: function(auth) {
+      state.b6Calls.push({ method: 'list', auth: auth });
+      return context.Result.ok({
+        totalCount: 1,
+        cases: [{
+          recoveryCaseId: 'RCV_TEST_1', command: 'CHANGE',
+          lifecycleState: 'RECOVERY_REQUIRED', ownershipState: 'HELD_UNRESOLVED',
+          checkpoint: 'OLD_SLOT_FREED', phoneSuffix: '1111', actionable: true
+        }]
+      });
+    },
+    inspectRecoveryCase: function(caseId, auth) {
+      state.b6Calls.push({ method: 'inspect', caseId: caseId, auth: auth });
+      return context.Result.ok({
+        recoveryCaseId: caseId, operationId: 'B6_TEST_1', command: 'CHANGE',
+        lifecycleState: 'RECOVERY_REQUIRED', ownershipState: 'HELD_UNRESOLVED',
+        checkpoint: 'OLD_SLOT_FREED',
+        currentOwnership: { present: true, ownershipState: 'HELD_UNRESOLVED' },
+        legacyB4ClaimPresent: false,
+        activeAppointments: [{ slotId: 'NEW', status: 'CONFIRMED', hasCalendarEvent: true }],
+        oldSlot: { slotId: 'OLD', status: 'FREE', phoneMatches: false, hasCalendarEvent: false },
+        newSlot: { slotId: 'NEW', status: 'CONFIRMED', phoneMatches: true, hasCalendarEvent: true },
+        calendarEvidence: { knownEvent: { status: 'MATCH' } }
+      });
+    },
+    recoverRecoveryCase: function(caseId, auth, decision, token) {
+      state.b6Calls.push({ method: 'recover', caseId: caseId, auth: auth, decision: decision, token: token });
+      return context.Result.ok({ terminalState: 'RESOLVED_CHANGE', released: true });
     }
   },
   DoctorScheduleReadService: {
@@ -376,5 +408,30 @@ assert.strictEqual(closePreview.ok, true);
 assert.strictEqual(state.session.draft.doctor_draft_effective_from, '2026-10-20T00:00');
 assert.strictEqual(state.session.draft.doctor_draft_effective_to, '2026-10-21T00:00');
 assert.strictEqual(state.session.state, 'DOCTOR_AWAITING_CONFIRMATION');
+
+// B6 recovery commands bypass any pending doctor UX draft and remain in the
+// already-authorized WhatsApp Doctor Control boundary.
+state.session = {
+  exists: true,
+  state: 'DOCTOR_AWAITING_CONFIRMATION',
+  draft: { doctor_draft_kind: 'TEMPORARY_CLOSE' }
+};
+let b6Cases = service.handle(controlContext(), 'B6 CASES');
+assert.strictEqual(b6Cases.ok, true);
+assert.ok(b6Cases.data.reply.indexOf('RCV_TEST_1') !== -1);
+assert.strictEqual(state.b6Calls[0].method, 'list');
+assert.strictEqual(state.b6Calls[0].auth.authorityType, 'DOCTOR');
+assert.strictEqual(state.session.state, 'DOCTOR_AWAITING_CONFIRMATION');
+
+let b6Case = service.handle(controlContext(), 'B6 CASE RCV_TEST_1');
+assert.strictEqual(b6Case.ok, true);
+assert.ok(b6Case.data.reply.indexOf('فحص B6 (قراءة فقط)') !== -1);
+assert.strictEqual(state.b6Calls[1].method, 'inspect');
+
+let b6Resolve = service.handle(controlContext(), 'B6 RESOLVE RCV_TEST_1 CHANGE');
+assert.strictEqual(b6Resolve.ok, true);
+assert.ok(b6Resolve.data.reply.indexOf('تمت مصالحة B6') !== -1);
+assert.strictEqual(state.b6Calls[3].method, 'recover');
+assert.strictEqual(state.b6Calls[3].decision.type, 'RESOLVE_CHANGE');
 
 console.log('PASS: Doctor Control Interactive Intents — five-option list menu, temporary submenu, reports, legacy convergence, and confirmation/cancellation');
