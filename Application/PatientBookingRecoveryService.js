@@ -98,6 +98,26 @@ const PatientBookingRecoveryService = {
         'توجد أكثر من حالة حجز مرتبطة ببياناتك. حفاظاً على مواعيدك، يرجى التواصل مع العيادة.');
     }
 
+    if (active.length === 0 && conversation.slot_id) {
+      const referenced = SlotRepository.findByIdResult(conversation.slot_id);
+      if (!referenced.ok) {
+        return this._blocked('REFERENCED_SLOT_READ_FAILED',
+          'تعذّر التحقق من الموعد المرتبط بجلسة الحجز. لم يتم إجراء أي تغيير.');
+      }
+      if (referenced.data) {
+        const row = referenced.data;
+        const isFree = row.status === Config.VOCABULARY.STATUS.FREE;
+        const isForeignReserved = row.status === Config.VOCABULARY.STATUS.RESERVED &&
+          row.phone && row.phone !== phone;
+        const isForeignConfirmed = row.status === Config.VOCABULARY.STATUS.CONFIRMED &&
+          row.phone && row.phone !== phone;
+        if (!isFree && !isForeignReserved && !isForeignConfirmed) {
+          return this._blocked('REFERENCED_SLOT_STATE_AMBIGUOUS',
+            'حالة الموعد المرتبط بجلسة الحجز غير واضحة. لم يتم إجراء أي تغيير حفاظاً على الموعد.');
+        }
+      }
+    }
+
     if (active.length === 1 && active[0].status === Config.VOCABULARY.STATUS.CONFIRMED) {
       const confirmed = active[0];
       // CONFIRMED is never released. A missing Calendar identity is a partial
