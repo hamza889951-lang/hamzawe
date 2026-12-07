@@ -909,6 +909,50 @@ test('T5-F6 — a router-side failure on one event does not poison the next one'
   assert.strictEqual(conversationOf(env, PHONE_1)[0].state, 'BOOKED');
 });
 
+test('T5-C9 — replaying the SAME recovery callback event is processed once on both channels', function() {
+  function scenario(channel) {
+    const env = createEngine();
+    const ctx = channel === 'tg' ? TG_CTX : WA_CTX;
+    const d = CHANNEL_DRIVERS[channel];
+    d.first(env, ctx); d.start(env, ctx); d.name(env, ctx, NAME_1);
+    env.nowMs += 6 * 60 * 1000;
+    env.sandbox.SlotRepository.cleanupExpiredReservation('SLT_1600', env.nowMs);
+    d.confirm(env, ctx);
+    const beforeTranscript = env.transcript.length;
+    const beforeReplies = channel === 'tg' ? env.worker.sent.length :
+      env.wa.text.length + env.wa.buttons.length + env.wa.templates.length;
+    if (channel === 'tg') {
+      const press = Object.assign(
+        tgBase(env, ctx.chat, { messageType: 'BUTTON', buttonPayload: 'HAMZAWE_RECOVER_BOOKING' }),
+        { messageId: 'tg_recovery_replay_017' }
+      );
+      tgSend(env, press); tgSend(env, press); tgSend(env, press);
+      assert.strictEqual(env.worker.sent.length, beforeReplies + 1);
+    } else {
+      env.seq += 1;
+      env.waParsed = {
+        eventType: 'MESSAGE', messageType: 'INTERACTIVE_BUTTON', channel: 'WHATSAPP',
+        phone: ctx.phone, buttonPayload: 'HAMZAWE_RECOVER_BOOKING',
+        message: 'PATIENT_RECOVER_BOOKING',
+        messageId: 'wamid.recovery.replay.017', timestampMs: env.nowMs
+      };
+      env.sandbox.doPost({ postData: { contents: '{}' } });
+      env.sandbox.doPost({ postData: { contents: '{}' } });
+      env.sandbox.doPost({ postData: { contents: '{}' } });
+      const afterReplies = env.wa.text.length + env.wa.buttons.length + env.wa.templates.length;
+      assert.strictEqual(afterReplies, beforeReplies + 1);
+    }
+    assert.strictEqual(env.transcript.length, beforeTranscript + 1);
+    assert.strictEqual(slot(env, 'SLT_1600').status, 'FREE');
+    assert.strictEqual(conversationOf(env, ctx.phone)[0].state, 'MENU_MAIN');
+    return env;
+  }
+  const wa = scenario('wa');
+  const tg = scenario('tg');
+  assert.strictEqual(engineTranscript(tg), engineTranscript(wa));
+  assert.strictEqual(snapshotState(tg), snapshotState(wa));
+});
+
 // ─────────────────────────────────────────────────────────────
 // V — privacy
 // ─────────────────────────────────────────────────────────────
