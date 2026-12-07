@@ -70,6 +70,61 @@ const ConversationRepository = {
   },
 
   /**
+   * Clear the patient's transient booking, rescheduling and disruption
+   * interaction fields. Optional workflow columns are cleared when present;
+   * they are not allowed to block a restart. B6/B4 journals, doctor UX and
+   * inbound idempotency metadata are deliberately preserved.
+   */
+  resetPatientBookingSessionWithinScriptLock(phone, nextState, slotId, patientName) {
+    const allowed = [
+      Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN,
+      Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+    ];
+    if (typeof phone !== 'string' || !phone.trim() || allowed.indexOf(nextState) === -1) {
+      return Result.fail('INVALID_BOOKING_RESTART', 'A normalized phone and patient state are required');
+    }
+    try {
+      const headers = GoogleSheets.getHeaders(Config.VOCABULARY.SHEETS.CONVERSATIONS);
+      const required = ['phone', 'state', 'temp_name', 'slot_id', 'updated_at'];
+      const missing = required.filter(function(field) { return headers.indexOf(field) === -1; });
+      if (missing.length) return Result.fail('BOOKING_RESTART_SCHEMA_MISSING',
+        'Conversations is missing core columns: ' + missing.join(', '), { missing: missing });
+      const existing = this.findByPhone(phone);
+      if (!existing) return Result.fail('CONVERSATION_NOT_FOUND', 'Conversation row not found');
+      const transient = (this.RESCHEDULE_FIELDS || []).concat(this.DISRUPTION_FIELDS || []);
+      const fields = {
+        state: nextState,
+        temp_name: nextState === Config.VOCABULARY.CONVERSATION_STATE.BOOKED ? String(patientName || '') : '',
+        slot_id: nextState === Config.VOCABULARY.CONVERSATION_STATE.BOOKED ? String(slotId || '') : '',
+        updated_at: Clock.now()
+      };
+      transient.forEach(function(field) {
+        if (headers.indexOf(field) !== -1) fields[field] = '';
+      });
+      const updated = GoogleSheets.updateRowByColumn(
+        Config.VOCABULARY.SHEETS.CONVERSATIONS, 'phone', phone, fields
+      );
+      if (!updated) return Result.fail('BOOKING_RESTART_WRITE_FAILED', 'Conversation row was not updated');
+      const verified = this.findByPhone(phone);
+      if (!verified || verified.state !== nextState ||
+          String(verified.temp_name || '') !== String(fields.temp_name) ||
+          String(verified.slot_id || '') !== String(fields.slot_id)) {
+        return Result.fail('BOOKING_RESTART_PERSISTENCE_FAILED', 'Restart state was not persisted');
+      }
+      for (let i = 0; i < transient.length; i++) {
+        const field = transient[i];
+        if (headers.indexOf(field) !== -1 && String(verified[field] || '') !== '') {
+          return Result.fail('BOOKING_RESTART_PERSISTENCE_FAILED',
+            'A patient workflow field remained after restart', { field: field });
+        }
+      }
+      return Result.ok({ phone: phone, state: nextState, slotId: fields.slot_id });
+    } catch (e) {
+      return Result.fail('BOOKING_RESTART_WRITE_FAILED', e.message, e.stack);
+    }
+  },
+
+  /**
    * ADR-017 preflight: prove that a field-scoped recovery can be persisted
    * before the caller releases any RESERVED appointment.
    */
