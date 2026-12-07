@@ -483,6 +483,153 @@ const B6LifecycleService = {
     return Result.ok({ targetSlot: targetResult.data });
   },
 
+  /**
+   * Read-only inventory of unresolved B6 cases for a trusted doctor.
+   * This method never changes lifecycle ownership, Availability, or Calendar.
+   */
+  listRecoveryCases: function(authorizationContext) {
+    if (!authorizationContext || !authorizationContext.operatorId ||
+        authorizationContext.authorityType !== 'DOCTOR') {
+      return Result.fail('B6_RECOVERY_AUTHORIZATION_REQUIRED',
+        'Recovery inventory requires a trusted Doctor authorization context');
+    }
+    var rowsResult = B6LifecycleRepository.queryResult(function(row) {
+      return !!row.phone;
+    });
+    if (!rowsResult.ok) return rowsResult;
+    var rows = (rowsResult.data || []).slice().sort(function(a, b) {
+      return Number(a._rowNumber || 0) - Number(b._rowNumber || 0);
+    });
+    var latestByOperation = {};
+    rows.forEach(function(row) {
+      var key = String(row.operation_id || '');
+      if (key) latestByOperation[key] = row;
+    });
+    var blockingStates = [
+      this.LIFECYCLE_STATES.ACTIVE_PRE_EFFECT,
+      this.LIFECYCLE_STATES.ACTIVE_POST_EFFECT,
+      this.LIFECYCLE_STATES.UNRESOLVED,
+      this.LIFECYCLE_STATES.RECOVERY_REQUIRED,
+      this.LIFECYCLE_STATES.RELEASE_PENDING
+    ];
+    var cases = Object.keys(latestByOperation).map(function(key) {
+      return latestByOperation[key];
+    }).filter(function(row) {
+      return blockingStates.indexOf(String(row.lifecycle_state || '')) !== -1 ||
+        [this.OWNERSHIP_STATES.HELD_ACTIVE, this.OWNERSHIP_STATES.HELD_UNRESOLVED,
+          this.OWNERSHIP_STATES.HELD_RECOVERY, this.OWNERSHIP_STATES.RELEASE_PENDING]
+          .indexOf(String(row.ownership_state || '')) !== -1;
+    }, this).sort(function(a, b) {
+      return Number(b._rowNumber || 0) - Number(a._rowNumber || 0);
+    });
+    return Result.ok({
+      totalCount: cases.length,
+      cases: cases.slice(0, 10).map(function(row) {
+        return {
+          recoveryCaseId: row.recovery_case_id || '',
+          operationId: row.operation_id || '',
+          command: row.command || '',
+          lifecycleState: row.lifecycle_state || '',
+          ownershipState: row.ownership_state || '',
+          checkpoint: row.checkpoint || '',
+          oldSlotId: row.old_slot_id || '',
+          newSlotId: row.new_slot_id || '',
+          phoneSuffix: String(row.phone || '').slice(-4),
+          actionable: !!row.recovery_case_id &&
+            (row.lifecycle_state === this.LIFECYCLE_STATES.UNRESOLVED ||
+             row.lifecycle_state === this.LIFECYCLE_STATES.RECOVERY_REQUIRED ||
+             row.lifecycle_state === this.LIFECYCLE_STATES.RELEASE_PENDING)
+        };
+      }, this)
+    });
+  },
+
+  /**
+   * Read-only case inspection. All related state reads share the existing
+   * booking recovery ScriptLock; no B6 ownership token is exposed.
+   */
+  inspectRecoveryCase: function(recoveryCaseId, authorizationContext) {
+    if (!authorizationContext || !authorizationContext.operatorId ||
+        authorizationContext.authorityType !== 'DOCTOR') {
+      return Result.fail('B6_RECOVERY_AUTHORIZATION_REQUIRED',
+        'Recovery inspection requires a trusted Doctor authorization context');
+    }
+    if (typeof recoveryCaseId !== 'string' || !/^RCV_[A-Za-z0-9_-]+$/.test(recoveryCaseId)) {
+      return Result.fail('B6_RECOVERY_CASE_ID_INVALID', 'A valid recovery case ID is required');
+    }
+    return SlotRepository.runBookingRecoveryExclusive(function() {
+      var lifecycleResult = B6LifecycleRepository.latestByRecoveryCaseId(recoveryCaseId);
+      if (!lifecycleResult.ok) return lifecycleResult;
+      var lifecycle = lifecycleResult.data;
+      if (!lifecycle) return Result.fail('B6_RECOVERY_CASE_NOT_FOUND', 'Recovery case does not exist');
+      if ([B6LifecycleService.LIFECYCLE_STATES.UNRESOLVED,
+           B6LifecycleService.LIFECYCLE_STATES.RECOVERY_REQUIRED,
+           B6LifecycleService.LIFECYCLE_STATES.RELEASE_PENDING].indexOf(
+             lifecycle.lifecycle_state) === -1) {
+        return Result.fail('B6_RECOVERY_NOT_ELIGIBLE',
+          'Only unresolved or release-pending cases can be inspected for recovery',
+          { lifecycleState: lifecycle.lifecycle_state });
+      }
+      var ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(lifecycle.phone);
+      if (!ownership.ok) return ownership;
+      var legacyClaim = AppointmentRepository.getChangeClaimWithinScriptLock(lifecycle.phone);
+      if (!legacyClaim.ok) return legacyClaim;
+      var active = SlotRepository.queryResult(function(slot) {
+        return slot.phone === lifecycle.phone &&
+          (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
+           slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
+      });
+      if (!active.ok) return active;
+      var oldSlot = lifecycle.old_slot_id
+        ? B6LifecycleService._getSlotById(lifecycle.old_slot_id) : Result.ok(null);
+      if (!oldSlot.ok && lifecycle.old_slot_id) return oldSlot;
+      var newSlot = lifecycle.new_slot_id
+        ? B6LifecycleService._getSlotById(lifecycle.new_slot_id) : Result.ok(null);
+      if (!newSlot.ok && lifecycle.new_slot_id) return newSlot;
+      var evidence = B6LifecycleService._collectRecoveryEvidence(lifecycle);
+      if (!evidence.ok) return evidence;
+      return Result.ok({
+        recoveryCaseId: recoveryCaseId,
+        operationId: lifecycle.operation_id,
+        phoneSuffix: String(lifecycle.phone || '').slice(-4),
+        command: lifecycle.command,
+        lifecycleState: lifecycle.lifecycle_state,
+        ownershipState: lifecycle.ownership_state,
+        checkpoint: lifecycle.checkpoint,
+        oldSlotId: lifecycle.old_slot_id || '',
+        newSlotId: lifecycle.new_slot_id || '',
+        currentOwnership: ownership.data ? {
+          present: true,
+          ownershipState: ownership.data.ownershipState || '',
+          operationId: ownership.data.operation_id || ''
+        } : { present: false },
+        legacyB4ClaimPresent: !!legacyClaim.data,
+        activeAppointments: (active.data || []).map(function(slot) {
+          return {
+            slotId: slot.slot_id,
+            status: slot.status,
+            isTargetOldSlot: slot.slot_id === lifecycle.old_slot_id,
+            isTargetNewSlot: slot.slot_id === lifecycle.new_slot_id,
+            hasCalendarEvent: !!slot.calendar_event_id
+          };
+        }),
+        oldSlot: oldSlot.data ? {
+          slotId: oldSlot.data.slot_id,
+          status: oldSlot.data.status,
+          phoneMatches: oldSlot.data.phone === lifecycle.phone,
+          hasCalendarEvent: !!oldSlot.data.calendar_event_id
+        } : null,
+        newSlot: newSlot.data ? {
+          slotId: newSlot.data.slot_id,
+          status: newSlot.data.status,
+          phoneMatches: newSlot.data.phone === lifecycle.phone,
+          hasCalendarEvent: !!newSlot.data.calendar_event_id
+        } : null,
+        calendarEvidence: evidence.data
+      });
+    });
+  },
+
   recoverRecoveryCase: function(recoveryCaseId, authorizationContext, recoveryDecision, recoveryOwnerToken) {
     if (!authorizationContext || !authorizationContext.operatorId ||
       authorizationContext.authorityType !== 'DOCTOR') {
