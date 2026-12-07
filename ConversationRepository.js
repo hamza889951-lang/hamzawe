@@ -161,6 +161,59 @@ const ConversationRepository = {
   },
 
   /**
+   * ADR-017: repair a missing Conversation row for an independently proven
+   * confirmed appointment. This never creates or changes an Availability row.
+   * Caller must hold the booking-recovery ScriptLock.
+   */
+  restoreBookedSessionWithinScriptLock(phone, slotId, patientName) {
+    if (typeof phone !== 'string' || !phone.trim() ||
+        typeof slotId !== 'string' || !slotId.trim()) {
+      return Result.fail('INVALID_BOOKED_SESSION_REPAIR', 'A normalized phone and confirmed slot ID are required');
+    }
+    try {
+      const sheet = Config.VOCABULARY.SHEETS.CONVERSATIONS;
+      const headers = GoogleSheets.getHeaders(sheet);
+      const required = ['conversation_id', 'phone', 'state', 'temp_name', 'slot_id', 'updated_at'];
+      const missing = required.filter(function(field) { return headers.indexOf(field) === -1; });
+      if (missing.length) {
+        return Result.fail('BOOKED_SESSION_REPAIR_SCHEMA_MISSING',
+          'Conversations is missing required fields: ' + missing.join(', '));
+      }
+
+      const existing = this.findByPhone(phone);
+      if (existing) {
+        return this.recoverPatientBookingSessionWithinScriptLock(
+          phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED, slotId, patientName
+        );
+      }
+
+      const record = {
+        conversation_id: IdGenerator.generateConversationId(),
+        phone: phone,
+        state: Config.VOCABULARY.CONVERSATION_STATE.BOOKED,
+        temp_name: String(patientName || ''),
+        slot_id: slotId,
+        updated_at: Clock.now()
+      };
+      if (headers.indexOf('last_inbound_at_ms') !== -1) record.last_inbound_at_ms = '';
+      if (headers.indexOf('last_inbound_message_id') !== -1) record.last_inbound_message_id = '';
+
+      GoogleSheets.appendRow(sheet, record);
+      const verified = this.findByPhone(phone);
+      if (!verified ||
+          verified.state !== Config.VOCABULARY.CONVERSATION_STATE.BOOKED ||
+          String(verified.slot_id || '') !== slotId ||
+          String(verified.temp_name || '') !== String(patientName || '')) {
+        return Result.fail('BOOKED_SESSION_REPAIR_VERIFY_FAILED',
+          'The restored BOOKED Conversation row could not be verified');
+      }
+      return Result.ok({ phone: phone, state: verified.state, slotId: verified.slot_id, created: true });
+    } catch (e) {
+      return Result.fail('BOOKED_SESSION_REPAIR_FAILED', e.message, e.stack);
+    }
+  },
+
+  /**
    * Persist one named conversation transition and report only verified write
    * completion. GoogleSheets.updateRowByColumn returns false when the target
    * row is absent; it also silently skips unknown fields, so validate the
