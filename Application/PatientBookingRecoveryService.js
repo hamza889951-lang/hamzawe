@@ -17,6 +17,12 @@ const PatientBookingRecoveryService = {
     const recoveryResult = SlotRepository.runBookingRecoveryExclusive(function() {
       return PatientBookingRecoveryService._recoverLocked(phoneCheck.data);
     });
+    if (recoveryResult && recoveryResult.ok && recoveryResult.data &&
+        recoveryResult.data.partialRecovery === true) {
+      this._logPartialRecovery(recoveryResult.data.partialRecoveryCode);
+      delete recoveryResult.data.partialRecovery;
+      delete recoveryResult.data.partialRecoveryCode;
+    }
     if (!recoveryResult || !recoveryResult.ok) {
       return Result.ok({
         reply: 'تعذّر استعادة جلسة الحجز حالياً. لم يتم إجراء أي تغيير. يرجى المحاولة لاحقاً.',
@@ -130,7 +136,7 @@ const PatientBookingRecoveryService = {
         phone, Config.VOCABULARY.CONVERSATION_STATE.BOOKED,
         confirmed.slot_id, confirmed.patient_name || conversation.temp_name || ''
       );
-      if (!restored.ok) return this._persistenceRetryReply();
+      if (!restored.ok) return this._persistenceRetryReply('CONFIRMED_CONVERSATION_SYNC_FAILED');
       return Result.ok({
         reply: 'لديك حجز مؤكد بالفعل. لم يتم إلغاؤه أو تغييره. يمكنك اختيار تغيير الموعد أو إلغاء الموعد.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
@@ -184,7 +190,7 @@ const PatientBookingRecoveryService = {
       const verifiedSlot = SlotRepository.findByIdResult(reserved.slot_id);
       if (!verifiedSlot.ok || !verifiedSlot.data ||
           verifiedSlot.data.status !== Config.VOCABULARY.STATUS.FREE || verifiedSlot.data.phone) {
-        return this._persistenceRetryReply();
+        return this._persistenceRetryReply('AVAILABILITY_RELEASE_VERIFY_FAILED');
       }
     }
 
@@ -203,7 +209,7 @@ const PatientBookingRecoveryService = {
     const cleared = ConversationRepository.recoverPatientBookingSessionWithinScriptLock(
       phone, Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN, '', ''
     );
-    if (!cleared.ok) return this._persistenceRetryReply();
+    if (!cleared.ok) return this._persistenceRetryReply('CONVERSATION_CLEANUP_WRITE_FAILED');
     return Result.ok({
       reply: 'تمت استعادة جلسة الحجز بأمان. يمكنك البدء من جديد بإرسال أي رسالة.',
       conversationState: Config.VOCABULARY.CONVERSATION_STATE.MENU_MAIN
@@ -276,10 +282,31 @@ const PatientBookingRecoveryService = {
     return Result.ok({ reply: reply, conversationState: null, recoveryBlocked: true, recoveryCode: code });
   },
 
-  _persistenceRetryReply: function() {
+  _logPartialRecovery: function(code) {
+    try {
+      if (typeof LogRepository === 'undefined' || !LogRepository ||
+          typeof LogRepository.write !== 'function') return;
+      LogRepository.write({
+        timestamp: Clock.now(),
+        command: 'PATIENT_BOOKING_RECOVERY_PARTIAL',
+        phone: '',
+        slotId: '',
+        stage: 'PERSISTENCE',
+        success: false,
+        durationMs: null,
+        error: JSON.stringify({ code: String(code || 'RECOVERY_PERSISTENCE_UNKNOWN') })
+      });
+    } catch (e) {
+      // Do not replace the safe retry response with a logging failure.
+    }
+  },
+
+  _persistenceRetryReply: function(code) {
     return Result.ok({
       reply: 'لم تكتمل استعادة الجلسة بالكامل. لم يتم فقدان حجز مؤكد. يرجى الضغط على زر إعادة بدء الحجز مرة أخرى.',
       conversationState: null,
+      partialRecovery: true,
+      partialRecoveryCode: code || 'RECOVERY_PERSISTENCE_UNKNOWN',
       deliveryOptions: {
         interactiveButtons: [{ id: this.BUTTON_ID, title: this.BUTTON_TITLE }]
       }
