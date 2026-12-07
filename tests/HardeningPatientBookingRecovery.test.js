@@ -8,7 +8,7 @@ const ok = data => ({ok:true,data});
 const fail = (code,message) => ({ok:false,error:{code,message}});
 const sandbox = vm.createContext({});
 sandbox.Result = {ok,fail};
-sandbox.PhoneUtils = {normalize:v=>String(v||'').replace(/\\D/g,'')};
+sandbox.PhoneUtils = {normalize:v=>String(v||'').replace(/\D/g,'')};
 sandbox.Validators = {validatePhone:p=>/^964[0-9]{8,12}$/.test(p)?ok(p):fail('INVALID_PHONE','invalid')};
 sandbox.Config = {VOCABULARY:{
  CONVERSATION_STATE:{MENU_MAIN:'MENU_MAIN',BOOKED:'BOOKED'},
