@@ -90,9 +90,27 @@ const PatientBookingRecoveryService = {
 
     const active = activeResult.data || [];
     if (!conversation) {
+      // A confirmed appointment is authoritative in Availability. Repair only
+      // its missing patient Conversation projection; never release or mutate
+      // the confirmed slot as part of patient self-service.
+      if (active.length === 1 &&
+          active[0].status === Config.VOCABULARY.STATUS.CONFIRMED &&
+          active[0].calendar_event_id) {
+        const confirmed = active[0];
+        const restored = ConversationRepository.restoreBookedSessionWithinScriptLock(
+          phone, confirmed.slot_id, confirmed.patient_name || ''
+        );
+        if (!restored.ok) {
+          return this._persistenceRetryReply('CONFIRMED_CONVERSATION_REPAIR_FAILED');
+        }
+        return Result.ok({
+          reply: 'لديك حجز مؤكد بالفعل. لم يتم إلغاؤه أو تغييره. يمكنك اختيار تغيير الموعد أو إلغاء الموعد.',
+          conversationState: Config.VOCABULARY.CONVERSATION_STATE.BOOKED
+        });
+      }
       if (active.length > 0) {
         return this._blocked('CONVERSATION_MISSING_WITH_ACTIVE_BOOKING',
-          'تعذّر العثور على جلسة المحادثة مع وجود حجز قائم. لم يتم إجراء أي تغيير؛ يرجى التواصل مع العيادة.');
+          'يوجد حجز قائم لا يمكن ربطه بأمان بسجل المحادثة. لم يتم تغيير الموعد. ستحتاج العيادة إلى مراجعة الربط قبل بدء حجز آخر.');
       }
       return Result.ok({
         reply: 'يمكنك بدء حجز جديد بإرسال أي رسالة.',
