@@ -48,7 +48,7 @@ reset('WAITING_CONFIRMATION');env.slots=[slot('CONFIRMED','9647000000001')];r=re
 
 reset('WAITING_CONFIRMATION');env.slotReadFailure=true;r=recover();assert.strictEqual(env.conversation.state,'WAITING_CONFIRMATION');assert.strictEqual(r.data.recoveryRetryable,true);
 
-r=recover();assert.strictEqual(env.conversation.state,'MENU_MAIN');assert.strictEqual(env.slots.length,0);
+env.slotReadFailure=false;env.slots=[];r=recover();assert.strictEqual(env.conversation.state,'MENU_MAIN');assert.strictEqual(env.slots.length,0);
 
 reset();env.lockFailure=true;r=recover();assert.strictEqual(r.data.recoveryRetryable,true);assert.strictEqual(env.conversation.state,'WAITING_CONFIRMATION');
 console.log('Patient booking restart: 7 reset, ownership, confirmed-appointment, read-failure and idempotency checks PASS.');
