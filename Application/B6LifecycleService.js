@@ -540,12 +540,12 @@ const B6LifecycleService = {
       return {
         recovery_case_id: claim.recoveryCaseId || '',
         operation_id: claim.operation_id || '',
-        command: matched ? matched.command || '' : '',
+        command: matched ? matched.command || '' : claim.command || '',
         lifecycle_state: claim.malformed ? 'MALFORMED_CLAIM' :
           (matched ? 'CLAIM_WITH_TERMINAL_OR_NONBLOCKING_JOURNAL' : 'CLAIM_WITHOUT_JOURNAL'),
         ownership_state: claim.ownershipState || '',
         checkpoint: matched ? matched.checkpoint || '' : '',
-        old_slot_id: matched ? matched.old_slot_id || '' : '',
+        old_slot_id: matched ? matched.old_slot_id || '' : claim.oldSlotId || '',
         new_slot_id: matched ? matched.new_slot_id || '' : '',
         phone: claim.phone || '',
         _inventoryOnly: true
