@@ -239,3 +239,11 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **Ownership hardening** — beginB6RecoveryOwnership now rejects a claim whose operation_id differs from the lifecycle being recovered, even if its recoveryCaseId/operator metadata is absent or stale.
 - **No unsafe takeover** — this path is available only for already-terminal journal states; ACTIVE_PRE_EFFECT, ACTIVE_POST_EFFECT, and claim-without-journal remain inspection-only and cannot be taken over based on age.
 - **Tests added** — B6-R5-2 proves a residual claim after a completed CHANGE is released only after terminal proof and without creating another Calendar event; B6-R5-3 proves an operation-mismatched claim is not taken over.
+
+## 16. R5 — residual terminal-claim reconciliation
+
+- **VERIFIED gap closed** — a RELEASE_PENDING lifecycle with a matching residual HELD_ACTIVE/RELEASE_PENDING claim could not enter CLOSE_RELEASE_PENDING because the prior guard rejected every claim except HELD_RECOVERY. This stranded the exact claim left by an interrupted claim-state update/release.
+- **Implementation** — CLOSE_RELEASE_PENDING now accepts only an absent claim or a claim whose operation_id and recoveryCaseId match the RELEASE_PENDING journal case. The existing `beginB6RecoveryOwnership` rotates the token under the claim lock; terminal CHANGE/CANCEL proof is then re-run before release. A claim belonging to another operation/case still fails closed.
+- **Idempotency / safety** — no slot or Calendar mutation is performed by this closure path. A matching claim is only fenced to the recovery owner, then re-verified terminal proof and the existing recovery-audit approval precede RELEASE_PENDING release and RELEASED checkpoint.
+- **Audit accuracy** — closure evidence records whether a prior claim was present and matched; it no longer incorrectly asserts `claimAbsent` for the residual-claim case.
+- **Test added** — B6-R5-2 injects PropertiesService deletion failure after terminal proof, confirms the residual RELEASE_PENDING claim, then retries closure and verifies exact claim removal without changing the already-correct appointment state.
