@@ -152,7 +152,6 @@ sandbox.SlotRepository = {
     if (recoveryInterleave && slotId === 'OLD' && decision.data.status === sandbox.Config.VOCABULARY.STATUS.FREE) {
       const fn = recoveryInterleave;
       recoveryInterleave = null;
-  b6FenceInterleave = null;
       fn();
     }
     if (failEventIdPersistence && slotId !== 'OLD' && decision.data.calendar_event_id) {
@@ -290,6 +289,7 @@ function reset() {
   failEventIdPersistence = false;
   failOldSlotFree = false;
   recoveryInterleave = null;
+  b6FenceInterleave = null;
   createFailure = false;
   deleteFailure = false;
   manyMatches = false;
