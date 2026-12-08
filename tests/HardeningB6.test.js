@@ -1018,6 +1018,8 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
   const item = listed.data.cases[0];
   assert.strictEqual(item.operationId, 'B6_ORPHAN_OPERATION');
   assert.strictEqual(item.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(item.command, 'CHANGE');
+  assert.strictEqual(item.oldSlotId, 'OLD');
   assert.strictEqual(item.ownershipState, 'HELD_ACTIVE');
   assert.strictEqual(item.phoneSuffix, PHONE.slice(-4));
   assert.strictEqual(item.actionable, false);
