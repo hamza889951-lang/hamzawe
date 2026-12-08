@@ -1005,7 +1005,10 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
     operation_id: 'B6_ORPHAN_OPERATION',
     phone: PHONE,
     ownerToken: 'MUST_NOT_LEAK',
-    ownershipState: 'HELD_ACTIVE'
+    recoveryCaseId: 'RCV_ORPHAN_OPERATION',
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: 'OLD'
   });
   const listed = sandbox.B6LifecycleService.listRecoveryCases(
     { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
@@ -1019,6 +1022,15 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
   assert.strictEqual(item.phoneSuffix, PHONE.slice(-4));
   assert.strictEqual(item.actionable, false);
   assert.strictEqual(item.reconciliationRequired, true);
+  assert.strictEqual(item.inspectable, true);
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    'RCV_ORPHAN_OPERATION', { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(inspected.data.reconciliationRequired, true);
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.oldSlot.phoneMatches, true);
   assert.strictEqual(JSON.stringify(item).indexOf('MUST_NOT_LEAK'), -1);
   assert.strictEqual(JSON.stringify(item).indexOf(PHONE), -1);
 });
