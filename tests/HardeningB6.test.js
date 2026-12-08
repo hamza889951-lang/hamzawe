@@ -1023,6 +1023,55 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
   assert.strictEqual(JSON.stringify(item).indexOf(PHONE), -1);
 });
 
+test('B6-R5-1 — active pre-effect lifecycle cases are inspectable but not actionable', function() {
+  reset();
+  sandbox.B6LifecycleRepository.ensureStore();
+  const operationId = 'B6_ACTIVE_OPERATION';
+  const recoveryCaseId = 'RCV_ACTIVE_OPERATION';
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: operationId,
+    phone: PHONE,
+    ownerToken: 'PRIVATE_ACTIVE_TOKEN',
+    recoveryCaseId: recoveryCaseId,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: 'OLD'
+  });
+  const appended = sandbox.B6LifecycleRepository.appendCheckpoint({
+    operation_id: operationId,
+    phone: PHONE,
+    command: 'CHANGE',
+    old_slot_id: 'OLD',
+    new_slot_id: '',
+    lifecycle_state: 'ACTIVE_PRE_EFFECT',
+    ownership_state: 'HELD_ACTIVE',
+    checkpoint: 'OWNERSHIP_ACQUIRED',
+    calendar_correlation_id: operationId,
+    recovery_case_id: recoveryCaseId
+  });
+  assert.strictEqual(appended.ok, true);
+
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  const item = listed.data.cases.find(function(row) { return row.recoveryCaseId === recoveryCaseId; });
+  assert.ok(item);
+  assert.strictEqual(item.inspectable, true);
+  assert.strictEqual(item.actionable, false);
+
+  const beforeRows = b6Sheets.B6_LIFECYCLE.rows.length;
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    recoveryCaseId, { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.lifecycleState, 'ACTIVE_PRE_EFFECT');
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.oldSlot.phoneMatches, true);
+  assert.strictEqual(b6Sheets.B6_LIFECYCLE.rows.length, beforeRows,
+    'active inspection is read-only and must not alter lifecycle evidence');
+});
+
 test('B6-36 — recovery inventory is doctor-only and reports unresolved cases without exposing full phone', function() {
   reset();
   failOldSlotFree = true;
