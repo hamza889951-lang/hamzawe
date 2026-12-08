@@ -1150,7 +1150,7 @@ test('B6-R5-4 — residual claim after terminal CHANGE is cleaned only after liv
     { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
     { type: 'CLEANUP_TERMINAL_CLAIM' }
   );
-  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.ok, true, JSON.stringify(result));
   assert.strictEqual(result.data.terminalClaimCleanup, true);
   assert.strictEqual(claim(PHONE), undefined);
   assert.strictEqual(confirmed(PHONE).length, 1);
