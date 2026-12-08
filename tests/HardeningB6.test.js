@@ -466,6 +466,21 @@ test('B6-7 — explicit Calendar create failure retains ownership and creates re
   assert.strictEqual(confirmed(PHONE).length, 2);
 });
 
+test('B6-R6-2 — recovery audit redacts full patient phone from fields and evidence text', function() {
+  reset();
+  createFailure = true;
+  publicChange();
+  const sheet = b6Sheets.B6_RECOVERY_AUDIT;
+  assert.ok(sheet && sheet.rows.length === 1);
+  const phoneIndex = sheet.headers.indexOf('phone');
+  const evidenceIndex = sheet.headers.indexOf('evidence_summary');
+  const auditRow = sheet.rows[0];
+  assert.strictEqual(auditRow[phoneIndex], PHONE.slice(-4));
+  assert.strictEqual(String(auditRow[evidenceIndex]).indexOf(PHONE), -1);
+  const currentClaim = JSON.parse(claim(PHONE));
+  assert.strictEqual(String(auditRow[evidenceIndex]).indexOf(currentClaim.ownerToken), -1);
+});
+
 test('B6-R6-1 — recovery alert transport failure does not alter lifecycle safety outcome', function() {
   reset();
   createFailure = true;
@@ -1106,7 +1121,7 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
   assert.strictEqual(JSON.stringify(item).indexOf(PHONE), -1);
 });
 
-test('B6-R5-2 — residual claim after terminal CHANGE is cleaned only after live terminal proof', function() {
+test('B6-R5-4 — residual claim after terminal CHANGE is cleaned only after live terminal proof', function() {
   reset();
   const completed = publicChange();
   assert.strictEqual(completed.ok, true);
@@ -1145,7 +1160,7 @@ test('B6-R5-2 — residual claim after terminal CHANGE is cleaned only after liv
     'terminal claim cleanup must not create another Calendar event');
 });
 
-test('B6-R5-3 — terminal claim cleanup rejects a claim belonging to another operation', function() {
+test('B6-R5-5 — terminal claim cleanup rejects a claim belonging to another operation', function() {
   reset();
   publicChange();
   const terminal = latest(PHONE);
