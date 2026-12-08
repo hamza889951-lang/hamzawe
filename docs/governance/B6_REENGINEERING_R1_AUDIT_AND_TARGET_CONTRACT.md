@@ -220,3 +220,13 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **VERIFIED** — M2 `RateFoundationService` reconstructs appointment episodes from distinct terminal operation IDs and Availability evidence; it treats conflicting identities as period-scoped unavailable evidence rather than guessing or using last-row-wins.
 - **VERIFIED** — M1 tests (`HardeningM1.test.js`, `HardeningM1B.test.js`) cover terminal-pair filtering, duplicate operation IDs, missing identities, and source-read failures. M2 tests (`HardeningM2.test.js`, `HardeningM2Rules.test.js`) cover duplicate terminal operations and conflicting operation/slot identity.
 - **R7 decision** — no MetricsService or RateFoundationService behavior change is justified. R3/R4 additions preserve the existing terminal state/checkpoint pairs and operation_id identity; intermediate, unresolved, recovery, and release-pending rows remain excluded from terminal counts.
+
+## 15. R6 audit and alert isolation
+
+- **VERIFIED** — B6_RECOVERY_AUDIT is no longer created/validated by ordinary CHANGE/CANCEL admission; B6LifecycleService._ensureStores() requires only the lifecycle journal.
+- **VERIFIED** — normal CHANGE completes when the recovery-audit sheet cannot be initialized (B6-R3-1).
+- **VERIFIED** — when a lifecycle enters UNRESOLVED, failure of the recovery audit append is recorded diagnostically and does not remove the ownership fence or convert the operation to success.
+- **R6 boundary** — recovery decision audit remains a precondition for doctor-directed recovery mutation/release. The lifecycle journal records the accepted recovery decision and operator context before the mutation; the separate audit ledger is retained as an independent durable review record. This is a deliberately narrower exception than normal booking admission.
+- **R6 alert behavior** — alert delivery is best-effort. Its Result is captured in diagnostics; it does not release ownership, change lifecycle state, or turn a safe unresolved outcome into a false business success.
+- **Test added** — B6-R6-1 injects alert transport failure during Calendar-create failure and proves the patient operation remains unresolved, the old/new appointment evidence remains intact, and the ownership fence is retained.
+- **Privacy** — alert payload contains operation/case identifiers and a reason only; no patient phone, name, appointment data, secret, or token is included in the alert message.
