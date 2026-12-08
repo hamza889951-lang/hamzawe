@@ -736,7 +736,9 @@ const B6LifecycleService = {
       oldSlot: snapshotResult.data.oldSlot,
       newSlot: snapshotResult.data.newSlot,
       calendarEvidence: evidence.data,
-      reconciliationRequired: snapshotResult.data.claimOnly === true
+      reconciliationRequired: snapshotResult.data.claimOnly === true,
+      reconciliationStatus: snapshotResult.data.claimOnly
+        ? 'NEEDS_RECONCILIATION' : 'INSPECTION_ONLY'
     });
   },
 
