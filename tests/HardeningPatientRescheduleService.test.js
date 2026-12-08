@@ -153,7 +153,7 @@ const service = sandbox.__service;
 const telegramMenu = service._menuReply(session, 'TELEGRAM');
 assert.strictEqual(telegramMenu.data.reply, 'اختر طريقة البحث عن موعد بديل:');
 assert.strictEqual(telegramMenu.data.deliveryOptions.interactiveButtons.length, 5);
-assert.deepStrictEqual(telegramMenu.data.deliveryOptions.interactiveButtons.map(x => x.id), [
+assert.deepStrictEqual(JSON.parse(JSON.stringify(telegramMenu.data.deliveryOptions.interactiveButtons.map(x => x.id))), [
   'RESCHEDULE_NEAREST', 'RESCHEDULE_THIS_WEEK', 'RESCHEDULE_NEXT_WEEK',
   'RESCHEDULE_CUSTOM_DATE', 'RESCHEDULE_CANCEL'
 ]);
@@ -163,7 +163,7 @@ const telegramPage = service._candidateReply(session, {
 }, { channel: 'TELEGRAM' });
 assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons.length, 4);
 assert.deepStrictEqual(
-  telegramPage.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
+  JSON.parse(JSON.stringify(telegramPage.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
   ['RESCHEDULE_SELECT_SLOT:TARGET_1', 'RESCHEDULE_NEXT_PAGE', 'RESCHEDULE_BACK', 'RESCHEDULE_CANCEL']
 );
 assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons[0].title, 'الأربعاء 25-11-2026');
@@ -351,11 +351,11 @@ const dateList = service._searchDates(phone, {
 assert.strictEqual(dateList.ok, true);
 assert.strictEqual(dateList.data.deliveryOptions.interactiveButtons.length, 9);
 assert.deepStrictEqual(
-  dateList.data.deliveryOptions.interactiveButtons.slice(0, 7).map(function(x) { return x.id; }),
+  JSON.parse(JSON.stringify(dateList.data.deliveryOptions.interactiveButtons.slice(0, 7).map(function(x) { return x.id; }))),
   sevenAvailableDates.map(function(date) { return 'RESCHEDULE_SELECT_DATE:' + date; })
 );
 assert.deepStrictEqual(
-  dateList.data.deliveryOptions.interactiveButtons.slice(7).map(function(x) { return x.id; }),
+  JSON.parse(JSON.stringify(dateList.data.deliveryOptions.interactiveButtons.slice(7).map(function(x) { return x.id; }))),
   ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL']
 );
 const invalidDateList = service._invalidReply(session, { channel: 'TELEGRAM' });
@@ -367,21 +367,21 @@ const customDateStep = service._handleMenu(phone, { reschedule_phase: 'RESCHEDUL
 assert.strictEqual(customDateStep.ok, true);
 assert.strictEqual(customDateStep.data.reply, 'أرسل التاريخ المطلوب بالصيغة YYYY-MM-DD.');
 assert.deepStrictEqual(
-  customDateStep.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
+  JSON.parse(JSON.stringify(customDateStep.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
   ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
 );
 assert.strictEqual(session.reschedule_search_mode, 'CUSTOM_DATE');
 assert.deepStrictEqual(session.reschedule_candidate_ids, []);
 const invalidCustomDate = service._invalidReply(session, { channel: 'TELEGRAM' });
 assert.deepStrictEqual(
-  invalidCustomDate.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
+  JSON.parse(JSON.stringify(invalidCustomDate.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
   ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
 );
 const invalidConfirmation = service._invalidReply({
   reschedule_phase: 'RESCHEDULE_CONFIRMATION'
 }, { channel: 'TELEGRAM' });
 assert.deepStrictEqual(
-  invalidConfirmation.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
+  JSON.parse(JSON.stringify(invalidConfirmation.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
   ['RESCHEDULE_CONFIRM', 'RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
 );
 sandbox.SlotSelection.findBookableCandidates = dateOptionsBefore;
