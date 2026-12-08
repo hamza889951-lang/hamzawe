@@ -211,6 +211,7 @@ sandbox.CommandExecutor = { execute: function(command, context, fn) { try { retu
 
 let events = {};
 let createFailure = false;
+let createAfterEffectFailure = false;
 let deleteFailure = false;
 let manyMatches = false;
 let calendarInterleave = null;
@@ -221,6 +222,10 @@ sandbox.CalendarRepository = {
     if (createFailure) return sandbox.Result.fail('CALENDAR_CREATE_OUTCOME_UNKNOWN', 'injected create failure');
     const id = 'NEW_EVENT_' + (++createdEventCount);
     events[id] = { eventId: id, operationId: params.operationId, calendarId: 'CAL_DEFAULT' };
+    if (createAfterEffectFailure) {
+      createAfterEffectFailure = false;
+      return sandbox.Result.fail('CALENDAR_CREATE_OUTCOME_UNKNOWN', 'injected post-create tag/response failure');
+    }
     return sandbox.Result.ok({ eventId: id, calendarId: 'CAL_DEFAULT', operationId: params.operationId });
   },
   inspectLifecycleAppointmentEvent: function(eventId, calendarId, expectedOperationId) {
@@ -290,6 +295,7 @@ function reset() {
   failOldSlotFree = false;
   recoveryInterleave = null;
   createFailure = false;
+  createAfterEffectFailure = false;
   deleteFailure = false;
   manyMatches = false;
   calendarInterleave = null;
@@ -464,6 +470,33 @@ test('B6-7 — explicit Calendar create failure retains ownership and creates re
   assert.strictEqual(recoveryRows().length, 1);
   assert.strictEqual(alerts.length, 1);
   assert.strictEqual(confirmed(PHONE).length, 2);
+});
+
+test('B6-R4-2 — recovery correlates Calendar-created event when tag/response failed before Availability persistence', function() {
+  reset();
+  createAfterEffectFailure = true;
+  publicChange();
+  const unresolved = latest(PHONE);
+  assert.strictEqual(unresolved.lifecycle_state, 'UNRESOLVED');
+  assert.ok(claim(PHONE));
+  assert.strictEqual(createdEventCount, 1);
+  assert.strictEqual(free('A').status, 'CONFIRMED');
+  assert.strictEqual(free('A').calendar_event_id, '');
+
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    unresolved.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'RESOLVE_CHANGE' }
+  );
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(free('A').calendar_event_id, 'NEW_EVENT_1');
+  assert.strictEqual(free('OLD').status, 'FREE');
+  assert.strictEqual(events.OLD_EVENT, undefined);
+  assert.strictEqual(events.NEW_EVENT_1.operationId, unresolved.operation_id);
+  assert.strictEqual(createdEventCount, 1,
+    'reconciliation must reuse the already-created event, never create another');
 });
 
 test('B6-R6-2 — recovery audit redacts full patient phone from fields and evidence text', function() {
