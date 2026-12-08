@@ -285,6 +285,46 @@ const AppointmentRepository = {
     });
   },
 
+  /**
+   * Run one B6-owned Availability mutation while holding the same ScriptLock
+   * used for claim changes. Claim validation and the caller's fresh-read/write
+   * callback therefore form one fencing boundary: an old owner cannot pass a
+   * check, lose ownership, then write after a takeover.
+   *
+   * The callback must not acquire Lock again or call an API that holds the
+   * ScriptLock across external Calendar/network work.
+   */
+  withB6LifecycleOwnership(phone, operationId, ownerToken, mutationFn) {
+    if (!phone || !operationId || !ownerToken || typeof mutationFn !== 'function') {
+      return Result.fail('B6_OWNERSHIP_FENCE_ARGUMENTS_INVALID',
+        'Phone, operation ID, owner token, and mutation callback are required');
+    }
+
+    return Lock.runExclusive('b6-lifecycle-mutation:' + phone, function() {
+      const ownershipResult = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(phone);
+      if (!ownershipResult.ok) return ownershipResult;
+
+      const claim = ownershipResult.data;
+      if (!claim ||
+          claim.phone !== phone ||
+          claim.operation_id !== operationId ||
+          !AppointmentRepository._matchesB6OwnershipToken(claim, ownerToken)) {
+        return Result.fail('B6_OWNERSHIP_FENCE_REJECTED',
+          'B6 lifecycle mutation was rejected because the current owner does not match',
+          { phone: phone, operationId: operationId });
+      }
+
+      if (claim.ownershipState !== 'HELD_ACTIVE' &&
+          claim.ownershipState !== 'HELD_RECOVERY') {
+        return Result.fail('B6_OWNERSHIP_FENCE_STATE_REJECTED',
+          'B6 lifecycle mutation requires active or recovery ownership',
+          { ownershipState: claim.ownershipState || '' });
+      }
+
+      return mutationFn(claim);
+    });
+  },
+
   getB6LifecycleOwnership(phone) {
     const key = this._b6LifecycleClaimKey(phone);
 
