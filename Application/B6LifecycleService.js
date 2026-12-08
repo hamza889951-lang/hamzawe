@@ -367,13 +367,46 @@ const B6LifecycleService = {
     var replacement = replacementResult.data;
 
     if (!replacement || replacement.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
-      replacement.phone !== ctx.phone || !replacement.calendar_event_id) {
+      replacement.phone !== ctx.phone) {
       return Result.fail('B6_REPLACEMENT_PROOF_FAILED', 'Replacement Slot is not a proven confirmed appointment');
     }
 
+    var windowResult = this._calendarWindowForSlot(replacement);
+    if (!windowResult.ok) return windowResult;
+
+    // A create call can succeed in Calendar and fail before the event ID is
+    // tagged/returned or persisted to Availability. During doctor recovery,
+    // correlate the operation marker first; never create a replacement event.
+    var candidateEventId = replacement.calendar_event_id || ctx.calendarEventId || '';
+    var candidateCalendarId = ctx.calendarId || '';
+    var matchesResult = CalendarRepository.findLifecycleEventsByOperationId(
+      ctx.operationId,
+      windowResult.data.start,
+      windowResult.data.end,
+      candidateCalendarId
+    );
+    if (!matchesResult.ok) return matchesResult;
+    var matches = matchesResult.data.matches || [];
+    if (matches.length !== 1) {
+      return Result.fail(
+        'B6_CALENDAR_CORRELATION_AMBIGUOUS',
+        'Operation correlation did not produce exactly one replacement event',
+        { count: matches.length, expectedEventId: candidateEventId || '' }
+      );
+    }
+    if (!candidateEventId) candidateEventId = matches[0].eventId;
+    if (matches[0].eventId !== candidateEventId) {
+      return Result.fail(
+        'B6_CALENDAR_CORRELATION_AMBIGUOUS',
+        'The correlated Calendar event does not match the durable event reference',
+        { correlatedEventId: matches[0].eventId, expectedEventId: candidateEventId }
+      );
+    }
+    candidateCalendarId = matches[0].calendarId || candidateCalendarId;
+
     var inspection = CalendarRepository.inspectLifecycleAppointmentEvent(
-      replacement.calendar_event_id,
-      ctx.calendarId,
+      candidateEventId,
+      candidateCalendarId,
       ctx.operationId
     );
     if (!inspection.ok || !inspection.data || inspection.data.status !== 'MATCH') {
@@ -384,28 +417,59 @@ const B6LifecycleService = {
       );
     }
 
-    var windowResult = this._calendarWindowForSlot(replacement);
-    if (!windowResult.ok) return windowResult;
-    var matchesResult = CalendarRepository.findLifecycleEventsByOperationId(
-      ctx.operationId,
-      windowResult.data.start,
-      windowResult.data.end,
-      ctx.calendarId
-    );
-    if (!matchesResult.ok) return matchesResult;
+    if (replacement.calendar_event_id && replacement.calendar_event_id !== candidateEventId) {
+      return Result.fail('B6_REPLACEMENT_EVENT_ID_CONFLICT',
+        'Availability points to a different Calendar event than the operation correlation');
+    }
 
-    var matches = matchesResult.data.matches || [];
-    if (matches.length !== 1 || matches[0].eventId !== replacement.calendar_event_id) {
-      return Result.fail(
-        'B6_CALENDAR_CORRELATION_AMBIGUOUS',
-        'Operation correlation did not produce exactly one replacement event',
-        { count: matches.length, expectedEventId: replacement.calendar_event_id }
+    if (!replacement.calendar_event_id) {
+      if (ctx.ownershipState !== this.OWNERSHIP_STATES.HELD_RECOVERY || !ctx.ownerToken) {
+        return Result.fail(
+          'B6_REPLACEMENT_EVENT_ID_PERSISTENCE_REQUIRED',
+          'Calendar event is correlated but Availability event ID can only be repaired under recovery ownership'
+        );
+      }
+      var persist = AppointmentRepository.atomicUpdateB6OwnedSlot(
+        replacement.slot_id,
+        ctx.phone,
+        ctx.operationId,
+        ctx.ownerToken,
+        function(freshSlot) {
+          if (freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED ||
+              freshSlot.phone !== ctx.phone ||
+              (freshSlot.calendar_event_id && freshSlot.calendar_event_id !== candidateEventId)) {
+            return Result.fail('B6_REPLACEMENT_EVENT_ID_CONFLICT',
+              'Fresh Availability state does not permit the correlated Calendar event ID');
+          }
+          return Result.ok(Object.assign({}, freshSlot, {
+            calendar_event_id: candidateEventId
+          }));
+        }
       );
+      if (!persist.ok) return persist;
+      replacement = Object.assign({}, replacement, { calendar_event_id: candidateEventId });
     }
 
     ctx.newSlot = replacement;
     ctx.newSlotId = replacement.slot_id;
-    ctx.calendarEventId = replacement.calendar_event_id;
+    ctx.calendarEventId = candidateEventId;
+    ctx.calendarId = candidateCalendarId;
+
+    // If a prior execution stopped after persisting the event ID but before
+    // appending its checkpoint, close that evidence gap during recovery.
+    if (ctx.ownershipState === this.OWNERSHIP_STATES.HELD_RECOVERY &&
+        [this.CHECKPOINTS.CALENDAR_CREATE_ATTEMPTED,
+         this.CHECKPOINTS.CALENDAR_CREATE_CONFIRMED].indexOf(ctx.lastCheckpoint) !== -1) {
+      var checkpoint = this.recordCheckpoint(
+        ctx,
+        this.LIFECYCLE_STATES.ACTIVE_POST_EFFECT,
+        this.OWNERSHIP_STATES.HELD_RECOVERY,
+        this.CHECKPOINTS.CALENDAR_EVENT_ID_PERSISTED,
+        { calendar_event_id: candidateEventId, calendar_id: candidateCalendarId }
+      );
+      if (!checkpoint.ok) return checkpoint;
+    }
+
     return Result.ok(replacement);
   },
 
