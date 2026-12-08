@@ -230,3 +230,12 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **R6 alert behavior** — alert delivery is best-effort. Its Result is captured in diagnostics; it does not release ownership, change lifecycle state, or turn a safe unresolved outcome into a false business success.
 - **Test added** — B6-R6-1 injects alert transport failure during Calendar-create failure and proves the patient operation remains unresolved, the old/new appointment evidence remains intact, and the ownership fence is retained.
 - **Privacy** — alert payload contains operation/case identifiers and a reason only; no patient phone, name, appointment data, secret, or token is included in the alert message.
+
+## 16. R5 terminal-claim reconciliation
+
+- **R5 change** — recovery can now classify a residual Properties claim whose journal is already RESOLVED_CHANGE, RESOLVED_CANCEL, or RELEASED as a terminal-claim cleanup candidate.
+- **R5 change** — the trusted doctor decision CLEANUP_TERMINAL_CLAIM re-reads and matches the claim's operation_id/recoveryCaseId, acquires a recovery execution token, hydrates the original journal, and re-proves the complete terminal state against live Availability and Calendar before releasing the claim.
+- **R5 change** — cleanup records RELEASE_PENDING before changing/releasing the claim and appends RELEASED after successful deletion. A failed proof leaves the recovery fence in place; an ambiguous final append leaves a journal RELEASE_PENDING case for the existing closure path.
+- **Ownership hardening** — beginB6RecoveryOwnership now rejects a claim whose operation_id differs from the lifecycle being recovered, even if its recoveryCaseId/operator metadata is absent or stale.
+- **No unsafe takeover** — this path is available only for already-terminal journal states; ACTIVE_PRE_EFFECT, ACTIVE_POST_EFFECT, and claim-without-journal remain inspection-only and cannot be taken over based on age.
+- **Tests added** — B6-R5-2 proves a residual claim after a completed CHANGE is released only after terminal proof and without creating another Calendar event; B6-R5-3 proves an operation-mismatched claim is not taken over.
