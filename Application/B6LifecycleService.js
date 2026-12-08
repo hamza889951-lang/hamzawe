@@ -1248,13 +1248,20 @@ const B6LifecycleService = {
 
     var existingOwnership = AppointmentRepository.getB6LifecycleOwnership(lifecycle.phone);
     if (!existingOwnership.ok) return existingOwnership;
-    if (existingOwnership.data !== null && existingOwnership.data.ownershipState !== this.OWNERSHIP_STATES.HELD_RECOVERY) {
+    if (existingOwnership.data !== null &&
+        (existingOwnership.data.operation_id !== lifecycle.operation_id ||
+         (existingOwnership.data.recoveryCaseId &&
+          existingOwnership.data.recoveryCaseId !== (lifecycle.recovery_case_id || recoveryDecision.recoveryCaseId || '')))) {
       return Result.fail(
-        'B6_RELEASE_PENDING_CLAIM_PRESENT',
-        'RELEASE_PENDING closure cannot supersede an existing lifecycle ownership claim'
+        'B6_RELEASE_PENDING_CLAIM_MISMATCH',
+        'RELEASE_PENDING closure cannot take over a claim from another operation or recovery case'
       );
     }
 
+    // A matching residual claim is expected when release/delete or the
+    // RELEASED journal append failed. beginB6RecoveryOwnership rotates the
+    // owner token under the claim lock; the terminal proof below is repeated
+    // before the claim can be released. No unrelated claim is superseded.
     var recoveryOwnership = AppointmentRepository.beginB6RecoveryOwnership(
       lifecycle.phone,
       lifecycle.recovery_case_id || recoveryDecision.recoveryCaseId || '',
@@ -1304,7 +1311,8 @@ const B6LifecycleService = {
       initial_state: this.LIFECYCLE_STATES.RELEASE_PENDING,
       evidence_summary: this._details({
         recoveryDecision: recoveryDecision.type,
-        claimAbsent: true,
+        priorClaimPresent: existingOwnership.data !== null,
+        claimMatchedToOperation: true,
         terminalProof: true,
         closureApproved: true
       }),
