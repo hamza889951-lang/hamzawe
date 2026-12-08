@@ -1082,6 +1082,40 @@ test('B6-35 — recovery inspection is doctor-only, read-only, and exposes curre
     'read-only inspection must not append recovery audit rows');
 });
 
+test('B6-R3-3 — injected initial journal failure leaves a discoverable fenced claim', function() {
+  reset();
+  lifecycleAppendFailure = true;
+  publicChange();
+  const raw = claim(PHONE);
+  assert.ok(raw, 'claim must survive an ambiguous initial journal append');
+  const stored = JSON.parse(raw);
+  assert.strictEqual(stored.ownershipState, 'HELD_UNRESOLVED');
+  assert.ok(stored.recoveryCaseId);
+  assert.strictEqual(b6Sheets.B6_LIFECYCLE.rows.length, 0);
+
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  const item = listed.data.cases.find(function(row) {
+    return row.recoveryCaseId === stored.recoveryCaseId;
+  });
+  assert.ok(item);
+  assert.strictEqual(item.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(item.actionable, false);
+  assert.strictEqual(item.reconciliationRequired, true);
+
+  lifecycleAppendFailure = false;
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    stored.recoveryCaseId, { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.reconciliationRequired, true);
+  assert.strictEqual(claim(PHONE), raw,
+    'inspection must not release, rotate, or otherwise mutate the original claim');
+});
+
 test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable reconciliation work', function() {
   reset();
   sandbox.B6LifecycleRepository.ensureStore();
