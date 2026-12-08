@@ -43,6 +43,9 @@ sandbox.PropertiesService = {
       deleteProperty: function(key) {
         if (propertyDeleteFailure) throw new Error('PROPERTY_DELETE_FAILED');
         delete properties[key];
+      },
+      getProperties: function() {
+        return Object.assign({}, properties);
       }
     };
   }
@@ -993,6 +996,30 @@ test('B6-35 — recovery inspection is doctor-only, read-only, and exposes curre
     'read-only inspection must not append lifecycle checkpoints');
   assert.strictEqual(recoveryRows().length, beforeAudit,
     'read-only inspection must not append recovery audit rows');
+});
+
+test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable reconciliation work', function() {
+  reset();
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: 'B6_ORPHAN_OPERATION',
+    phone: PHONE,
+    ownerToken: 'MUST_NOT_LEAK',
+    ownershipState: 'HELD_ACTIVE'
+  });
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  assert.strictEqual(listed.data.totalCount, 1);
+  const item = listed.data.cases[0];
+  assert.strictEqual(item.operationId, 'B6_ORPHAN_OPERATION');
+  assert.strictEqual(item.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(item.ownershipState, 'HELD_ACTIVE');
+  assert.strictEqual(item.phoneSuffix, PHONE.slice(-4));
+  assert.strictEqual(item.actionable, false);
+  assert.strictEqual(item.reconciliationRequired, true);
+  assert.strictEqual(JSON.stringify(item).indexOf('MUST_NOT_LEAK'), -1);
+  assert.strictEqual(JSON.stringify(item).indexOf(PHONE), -1);
 });
 
 test('B6-36 — recovery inventory is doctor-only and reports unresolved cases without exposing full phone', function() {
