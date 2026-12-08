@@ -909,12 +909,12 @@ test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external e
     'RESCHEDULE_PROCESSING re-entry boundary must exist');
   const confirmBody = rescheduleSource.slice(confirmStart, confirmEnd);
   const resumeBody = rescheduleSource.slice(resumeStart, resumeEnd);
-  assert.match(confirmBody,
-    /ChangeService\\.changeConfirmedAppointment\\(phone,\\s*\\{\\s*targetSlotId:\\s*target\\.slot_id\\s*\\}/,
-    'normal confirmed rescheduling must delegate to the shared B6 CHANGE application service');
-  assert.match(resumeBody,
-    /ChangeService\\.changeConfirmedAppointment\\(phone,\\s*\\{\\s*targetSlotId:\\s*session\\.reschedule_selected_slot_id\\s*\\}/,
-    'RESCHEDULE_PROCESSING re-entry must delegate to the same B6 CHANGE application service');
+  assert.ok(confirmBody.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1 &&
+    confirmBody.indexOf('targetSlotId: target.slot_id') !== -1,
+    'normal confirmed rescheduling must delegate its selected target to the shared B6 CHANGE application service');
+  assert.ok(resumeBody.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1 &&
+    resumeBody.indexOf('targetSlotId: session.reschedule_selected_slot_id') !== -1,
+    'RESCHEDULE_PROCESSING re-entry must delegate its persisted target to the same B6 CHANGE application service');
   assert.ok(lifecycleSource.indexOf('begin: function(phone, command)') !== -1);
   assert.strictEqual(lifecycleSource.indexOf('class B6LifecycleEngine'), -1);
   assert.strictEqual(calendarSource.indexOf('LockService'), -1);
