@@ -245,8 +245,13 @@ sandbox.CalendarRepository = {
 };
 
 let alerts = [];
+let alertFailure = false;
 let logs = [];
-sandbox.B6RecoveryAlertRepository = { notifyRecoveryRequired: function(payload) { alerts.push(clone(payload)); return sandbox.Result.ok({}); } };
+sandbox.B6RecoveryAlertRepository = { notifyRecoveryRequired: function(payload) {
+  if (alertFailure) return sandbox.Result.fail('ALERT_TRANSPORT_FAILED', 'injected alert failure');
+  alerts.push(clone(payload));
+  return sandbox.Result.ok({});
+} };
 sandbox.LogRepository = { write: function(entry) { logs.push(entry); } };
 sandbox.ConversationRepository = {
   findByPhone: function() { return { state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED }; },
@@ -291,6 +296,7 @@ function reset() {
   createdEventCount = 0;
   events = { OLD_EVENT: { eventId: 'OLD_EVENT', operationId: '', calendarId: 'CAL_DEFAULT' } };
   alerts = [];
+  alertFailure = false;
   logs = [];
   slots = [
     slot('OLD', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, PHONE),
@@ -458,6 +464,19 @@ test('B6-7 — explicit Calendar create failure retains ownership and creates re
   assert.strictEqual(recoveryRows().length, 1);
   assert.strictEqual(alerts.length, 1);
   assert.strictEqual(confirmed(PHONE).length, 2);
+});
+
+test('B6-R6-1 — recovery alert transport failure does not alter lifecycle safety outcome', function() {
+  reset();
+  createFailure = true;
+  alertFailure = true;
+  const result = publicChange();
+  assert.strictEqual(result.ok, true);
+  assert.ok(claim(PHONE));
+  assert.strictEqual(JSON.parse(claim(PHONE)).ownershipState, 'HELD_UNRESOLVED');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'UNRESOLVED');
+  assert.strictEqual(confirmed(PHONE).length, 2);
+  assert.strictEqual(alerts.length, 0);
 });
 
 test('B6-8 — event ID persistence failure retains ownership and does not create a second event on retry', function() {
