@@ -810,13 +810,16 @@ test('B6-28 — structural: dedicated stores, operation tag, and no public recov
   assert.strictEqual(webhookSource.indexOf('recoverRecoveryCase'), -1);
 });
 
-test('B6-29 — structural: B6 claim has no TTL/takeover and Change/CANCEL share B6 begin', function() {
+test('B6-29 — structural: no TTL/automatic takeover; confirmed lifecycle writes use owner fencing', function() {
   const appointmentSource = fs.readFileSync(path.join(ROOT, 'AppointmentRepository.js'), 'utf8');
+  const slotRepositorySource = fs.readFileSync(path.join(ROOT, 'Repositories/SlotRepository.js'), 'utf8');
   const changeSource = fs.readFileSync(path.join(ROOT, 'Changeservice.js'), 'utf8');
   const cancelSource = fs.readFileSync(path.join(ROOT, 'Application/CancelService.js'), 'utf8');
   assert.ok(appointmentSource.indexOf("'b6_lifecycle_claim:' + phone") !== -1);
   assert.strictEqual(appointmentSource.indexOf('setTimeout'), -1);
-  assert.strictEqual(appointmentSource.indexOf('takeover'), -1);
+  assert.strictEqual(appointmentSource.indexOf('safeTakeover'), -1);
+  assert.ok(appointmentSource.indexOf('withB6LifecycleOwnership') !== -1);
+  assert.ok(slotRepositorySource.indexOf('atomicUpdateForB6Lifecycle') !== -1);
   assert.ok(changeSource.indexOf('B6LifecycleService.COMMANDS.CHANGE') !== -1);
   assert.ok(cancelSource.indexOf('B6LifecycleService.COMMANDS.CANCEL') !== -1);
 });
@@ -913,7 +916,8 @@ test('B6-32 — deterministic recovery interleave blocks a second execution and 
 
   assert.strictEqual(doctorA.ok, true);
   assert.strictEqual(executionBRecovery.ok, false);
-  assert.strictEqual(executionBRecovery.error.code, 'B6_RECOVERY_ALREADY_OWNED');
+  assert.strictEqual(executionBRecovery.error.code, 'LOCK_TIMEOUT',
+    'the non-reentrant ScriptLock must reject an interleaved recovery while a fenced slot write is in progress');
   assert.strictEqual(executionBChange.ok, true);
   assert.strictEqual(executionBCancel.ok, true);
   assert.ok(executionBChange.data.reply.indexOf('تعذّر تغيير') !== -1);
