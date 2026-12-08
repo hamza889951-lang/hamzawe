@@ -114,7 +114,7 @@ test('PP-03 — Confirmed-change reply is bus/date/work-start only', function() 
 test('PP-04 — Confirmed-change presentation failure enters unresolved before confirmation', function() {
   const src = source('Changeservice.js');
   const presentationFailure = src.indexOf("'PATIENT_PRESENTATION_UNAVAILABLE'");
-  const confirmationUpdate = src.indexOf('const confirmResult = SlotRepository.atomicUpdate');
+  const confirmationUpdate = src.indexOf('const confirmResult = AppointmentRepository.atomicUpdateB6OwnedSlot');
   assert.ok(presentationFailure !== -1);
   assert.ok(confirmationUpdate !== -1);
   assert.ok(presentationFailure < confirmationUpdate, 'presentation must be validated before NEW_SLOT confirmation');
