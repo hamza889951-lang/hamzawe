@@ -103,7 +103,6 @@ let slots = [];
 let failEventIdPersistence = false;
 let failOldSlotFree = false;
 let recoveryInterleave = null;
-let b6FenceInterleave = null;
 function slot(id, status, phone) {
   return {
     slot_id: id,
@@ -134,15 +133,8 @@ sandbox.SlotRepository = {
   queryResult: function(predicateFn) {
     return sandbox.Result.ok(slots.filter(predicateFn).map(clone));
   },
-  atomicUpdateForB6Lifecycle: function(slotId, phone, operationId, ownerToken, decisionFn) {
-    if (b6FenceInterleave) {
-      const interleave = b6FenceInterleave;
-      if (interleave(slotId, phone, operationId, ownerToken)) b6FenceInterleave = null;
-    }
-    return sandbox.AppointmentRepository.withB6LifecycleOwnership(
-      phone, operationId, ownerToken,
-      function() { return sandbox.SlotRepository.atomicUpdate(slotId, decisionFn); }
-    );
+  atomicUpdateWithinScriptLock: function(slotId, decisionFn) {
+    return sandbox.SlotRepository.atomicUpdate(slotId, decisionFn);
   },
   atomicUpdate: function(slotId, decisionFn) {
     const persisted = slots.find(function(item) { return item.slot_id === slotId; });
@@ -289,7 +281,6 @@ function reset() {
   failEventIdPersistence = false;
   failOldSlotFree = false;
   recoveryInterleave = null;
-  b6FenceInterleave = null;
   createFailure = false;
   deleteFailure = false;
   manyMatches = false;
@@ -329,16 +320,20 @@ test('B6-R3-1 — recovery audit store outage does not block normal CHANGE admis
 
 test('B6-R2-1 — stale CHANGE owner cannot confirm a reserved slot after ownership token changes', function() {
   reset();
-  b6FenceInterleave = function(slotId, phone, operationId) {
-    if (slotId !== 'A' || free('A').status !== 'RESERVED') return false;
-    const current = JSON.parse(claim(phone));
-    current.ownerToken = 'B6OWN_NEW_OWNER';
-    current.ownershipState = 'HELD_ACTIVE';
-    properties['b6_lifecycle_claim:' + phone] = JSON.stringify(current);
-    return true;
+  const originalFencedMutation = sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot;
+  sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot = function(slotId, phone, operationId, ownerToken, decisionFn) {
+    if (slotId === 'A' && free('A').status === 'RESERVED') {
+      const current = JSON.parse(claim(phone));
+      current.ownerToken = 'B6OWN_NEW_OWNER';
+      current.ownershipState = 'HELD_ACTIVE';
+      properties['b6_lifecycle_claim:' + phone] = JSON.stringify(current);
+    }
+    return originalFencedMutation.call(
+      sandbox.AppointmentRepository, slotId, phone, operationId, ownerToken, decisionFn);
   };
 
   publicChange();
+  sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot = originalFencedMutation;
 
   assert.strictEqual(free('A').status, 'RESERVED',
     'the stale owner must not confirm the replacement slot');
@@ -819,7 +814,7 @@ test('B6-29 — structural: no TTL/automatic takeover; confirmed lifecycle write
   assert.strictEqual(appointmentSource.indexOf('setTimeout'), -1);
   assert.strictEqual(appointmentSource.indexOf('safeTakeover'), -1);
   assert.ok(appointmentSource.indexOf('withB6LifecycleOwnership') !== -1);
-  assert.ok(slotRepositorySource.indexOf('atomicUpdateForB6Lifecycle') !== -1);
+  assert.ok(appointmentSource.indexOf('atomicUpdateB6OwnedSlot') !== -1);
   assert.ok(changeSource.indexOf('B6LifecycleService.COMMANDS.CHANGE') !== -1);
   assert.ok(cancelSource.indexOf('B6LifecycleService.COMMANDS.CANCEL') !== -1);
 });
