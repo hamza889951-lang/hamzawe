@@ -522,9 +522,43 @@ const B6LifecycleService = {
     }, this).sort(function(a, b) {
       return Number(b._rowNumber || 0) - Number(a._rowNumber || 0);
     });
+    // Journal rows cannot discover a process interruption between durable
+    // Properties claim creation and the first append-only checkpoint. Merge a
+    // read-only claim inventory so those fences remain visible to a doctor.
+    var claimsResult = AppointmentRepository.listB6LifecycleOwnershipClaims();
+    if (!claimsResult.ok) return claimsResult;
+    var journalOperations = {};
+    Object.keys(latestByOperation).forEach(function(operationId) {
+      journalOperations[operationId] = latestByOperation[operationId];
+    });
+    var claimOnlyCases = (claimsResult.data || []).filter(function(claim) {
+      return claim.malformed || !claim.operation_id ||
+        !journalOperations[claim.operation_id] ||
+        !this._isBlockingJournalRecord(journalOperations[claim.operation_id]);
+    }, this).map(function(claim) {
+      var matched = claim.operation_id ? journalOperations[claim.operation_id] : null;
+      return {
+        recovery_case_id: claim.recoveryCaseId || '',
+        operation_id: claim.operation_id || '',
+        command: matched ? matched.command || '' : '',
+        lifecycle_state: claim.malformed ? 'MALFORMED_CLAIM' :
+          (matched ? 'CLAIM_WITH_TERMINAL_OR_NONBLOCKING_JOURNAL' : 'CLAIM_WITHOUT_JOURNAL'),
+        ownership_state: claim.ownershipState || '',
+        checkpoint: matched ? matched.checkpoint || '' : '',
+        old_slot_id: matched ? matched.old_slot_id || '' : '',
+        new_slot_id: matched ? matched.new_slot_id || '' : '',
+        phone: claim.phone || '',
+        _inventoryOnly: true
+      };
+    });
+    var inventoryCases = cases.concat(claimOnlyCases).sort(function(a, b) {
+      return Number(b._inventoryOnly ? Number.MAX_SAFE_INTEGER : b._rowNumber || 0) -
+        Number(a._inventoryOnly ? Number.MAX_SAFE_INTEGER : a._rowNumber || 0);
+    });
+
     return Result.ok({
-      totalCount: cases.length,
-      cases: cases.slice(0, 10).map(function(row) {
+      totalCount: inventoryCases.length,
+      cases: inventoryCases.slice(0, 10).map(function(row) {
         return {
           recoveryCaseId: row.recovery_case_id || '',
           operationId: row.operation_id || '',
@@ -535,10 +569,11 @@ const B6LifecycleService = {
           oldSlotId: row.old_slot_id || '',
           newSlotId: row.new_slot_id || '',
           phoneSuffix: String(row.phone || '').slice(-4),
-          actionable: !!row.recovery_case_id &&
+          actionable: !row._inventoryOnly && !!row.recovery_case_id &&
             (row.lifecycle_state === this.LIFECYCLE_STATES.UNRESOLVED ||
              row.lifecycle_state === this.LIFECYCLE_STATES.RECOVERY_REQUIRED ||
-             row.lifecycle_state === this.LIFECYCLE_STATES.RELEASE_PENDING)
+             row.lifecycle_state === this.LIFECYCLE_STATES.RELEASE_PENDING),
+          reconciliationRequired: !!row._inventoryOnly
         };
       }, this)
     });
