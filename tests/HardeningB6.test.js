@@ -1149,6 +1149,7 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
   assert.strictEqual(inspected.ok, true);
   assert.strictEqual(inspected.data.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
   assert.strictEqual(inspected.data.reconciliationRequired, true);
+  assert.strictEqual(inspected.data.reconciliationStatus, 'NEEDS_RECONCILIATION');
   assert.strictEqual(inspected.data.currentOwnership.present, true);
   assert.strictEqual(inspected.data.oldSlot.phoneMatches, true);
   assert.strictEqual(JSON.stringify(item).indexOf('MUST_NOT_LEAK'), -1);
