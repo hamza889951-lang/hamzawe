@@ -44,15 +44,22 @@ const B6RecoveryAuditRepository = {
     var storeResult = this.ensureStore();
     if (!storeResult.ok) return storeResult;
 
+    var rawPhone = record.phone === null || record.phone === undefined
+      ? '' : String(record.phone);
+    var evidenceSummary = String(record.evidence_summary || '');
+    if (rawPhone) evidenceSummary = evidenceSummary.split(rawPhone).join('[REDACTED_PHONE]');
+
     var normalized = {
       recovery_case_id: record.recovery_case_id || '',
       operation_id: record.operation_id || '',
       operator_id: record.operator_id || '',
-      phone: record.phone || '',
+      // Recovery-case and lifecycle IDs provide the join. Do not duplicate
+      // a patient's full phone number into the secondary audit ledger.
+      phone: rawPhone ? rawPhone.slice(-4) : '',
       old_slot_id: record.old_slot_id || '',
       new_slot_id: record.new_slot_id || '',
       initial_state: record.initial_state || '',
-      evidence_summary: record.evidence_summary || '',
+      evidence_summary: evidenceSummary,
       decision: record.decision || '',
       verification_result: record.verification_result || '',
       release_result: record.release_result || '',
