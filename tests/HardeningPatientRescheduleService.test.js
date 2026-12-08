@@ -395,5 +395,11 @@ assert.deepStrictEqual(
   JSON.parse(JSON.stringify(invalidConfirmation.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
   ['RESCHEDULE_CONFIRM', 'RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
 );
+const processingInvalid = service._invalidReply({
+  reschedule_phase: 'RESCHEDULE_PROCESSING'
+}, { channel: 'TELEGRAM' });
+assert.strictEqual(processingInvalid.data.deliveryOptions, null,
+  'recovery is never offered while a reschedule operation is processing');
+assert.ok(processingInvalid.data.reply.indexOf('انتظر') !== -1);
 sandbox.SlotSelection.findBookableCandidates = dateOptionsBefore;
 console.log('PASS: rolling seven-day reschedule list, custom-date navigation and phase-aware recovery options');

@@ -857,6 +857,7 @@ const PatientRescheduleService = {
 
   _phaseOptions: function(session, options) {
     const phase = session && session.reschedule_phase || 'RESCHEDULE_MENU';
+    if (phase === 'RESCHEDULE_PROCESSING') return null;
     let rows = [];
     if (phase === 'RESCHEDULE_MENU') {
       rows = this._menuRows();
@@ -897,10 +898,13 @@ const PatientRescheduleService = {
   },
 
   _invalidReply: function(session, options) {
+    const processing = session && session.reschedule_phase === 'RESCHEDULE_PROCESSING';
     return Result.ok({
-      reply: 'لم أفهم الاختيار. استخدم الخيارات الظاهرة أو اختر «إعادة بدء الحجز».',
+      reply: processing
+        ? 'يجري إكمال تغيير الموعد السابق. انتظر نتيجة العملية قبل اختيار إجراء آخر.'
+        : 'لم أفهم الاختيار. استخدم الخيارات الظاهرة أو اختر «إعادة بدء الحجز».',
       conversationState: session && session.reschedule_phase || 'RESCHEDULE_MENU',
-      deliveryOptions: this._phaseOptions(session, options)
+      deliveryOptions: processing ? null : this._phaseOptions(session, options)
     });
   }
 };
