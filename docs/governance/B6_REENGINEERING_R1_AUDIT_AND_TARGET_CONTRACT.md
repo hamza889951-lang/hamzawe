@@ -160,7 +160,7 @@ A stage is not complete until its own regression suite and all dependent tests p
 
 **R2 safety boundary:** the ScriptLock is global and non-reentrant in Apps Script. Therefore the fenced callback must remain a short Availability read/decision/write only; it must not call Calendar, messaging, or another lock-taking repository. Existing Calendar effects remain outside the critical section and are not claimed to be atomically fenced by LockService.
 
-**Verification:** GitHub Actions run for the latest R2 commit is pending at the time this status was written. Do not mark R2 complete until that run and the full hardening suite pass. No production migration, deployment, clasp push, Worker deployment, or Clinic B sync was performed.
+**Verification — VERIFIED:** GitHub Actions run `48064623454` completed `success` for commit `d0488e0fb63dde386434f5cb9b207432b9525cc8`. `HardeningB6.test.js` passed 39/39; `HardeningB6OwnershipFencing.test.js` passed 6/6; `HardeningB6TerminalProof.test.js` passed 4/4; the complete `tests/Hardening*.test.js` regression and the Cloudflare WhatsApp Worker unit-test step both passed. No production migration, deployment, clasp push, Worker deployment, or Clinic B sync was performed.
 
 ## 9. Explicit non-goals and deployment boundary
 - No new Booking Engine, Router, StateMachine, booking lifecycle, tenant datastore, or channel-specific business rules.
