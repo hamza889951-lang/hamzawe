@@ -799,6 +799,32 @@ test('B6-27 — ambiguous recovery audit write never releases ownership', functi
   assert.strictEqual(JSON.parse(claim(PHONE)).ownershipState, 'HELD_UNRESOLVED');
 });
 
+test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external effects outside the slot fence', function() {
+  const appointmentSource = fs.readFileSync(path.join(ROOT, 'AppointmentRepository.js'), 'utf8');
+  const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Application/B6LifecycleService.js'), 'utf8');
+  const whatsAppAdapter = fs.readFileSync(path.join(ROOT, 'Infrastructure/WhatsAppAdapter.js'), 'utf8');
+  const telegramAdapter = fs.readFileSync(path.join(ROOT, 'Infrastructure/TelegramAdapter.js'), 'utf8');
+  const calendarSource = fs.readFileSync(path.join(ROOT, 'Infrastructure/GoogleCalendar.js'), 'utf8');
+
+  const fenceStart = appointmentSource.indexOf('atomicUpdateB6OwnedSlot(');
+  const fenceEnd = appointmentSource.indexOf('listB6LifecycleOwnershipClaims()', fenceStart);
+  assert.ok(fenceStart >= 0 && fenceEnd > fenceStart);
+  const fenceBody = appointmentSource.slice(fenceStart, fenceEnd);
+  assert.ok(fenceBody.indexOf('getB6LifecycleOwnershipWithinScriptLock') !== -1);
+  assert.ok(fenceBody.indexOf('_matchesB6OwnershipToken') !== -1);
+  assert.ok(fenceBody.indexOf('SlotRepository.atomicUpdateWithinScriptLock') !== -1);
+  assert.strictEqual(fenceBody.indexOf('CalendarRepository'), -1);
+  assert.strictEqual(fenceBody.indexOf('MessagingPolicyService'), -1);
+  assert.strictEqual(fenceBody.indexOf('CalendarApp'), -1);
+
+  assert.strictEqual(whatsAppAdapter.indexOf('B6LifecycleService'), -1);
+  assert.strictEqual(telegramAdapter.indexOf('B6LifecycleService'), -1);
+  assert.ok(lifecycleSource.indexOf('begin: function(phone, command)') !== -1);
+  assert.strictEqual(lifecycleSource.indexOf('class B6LifecycleEngine'), -1);
+  assert.strictEqual(calendarSource.indexOf('LockService'), -1);
+  assert.strictEqual(calendarSource.indexOf('Lock.runExclusive'), -1);
+});
+
 test('B6-28 — structural: dedicated stores, operation tag, and no public recovery entry are present', function() {
   const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Repositories/B6LifecycleRepository.js'), 'utf8');
   const auditSource = fs.readFileSync(path.join(ROOT, 'Repositories/B6RecoveryAuditRepository.js'), 'utf8');
