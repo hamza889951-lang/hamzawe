@@ -88,7 +88,7 @@ function seedSlot() {
 }
 
 function attempt(token, operationId, nextStatus) {
-  return sandbox.SlotRepository.atomicUpdateForB6Lifecycle(
+  return sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot(
     SLOT, PHONE, operationId || OPERATION, token,
     function(fresh) {
       if (fresh.phone !== PHONE || fresh.status !== 'CONFIRMED') {
