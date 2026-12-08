@@ -128,6 +128,20 @@ function testOperationMismatchCannotMutate() {
   assert.strictEqual(rows[0].status, 'CONFIRMED');
 }
 
+function testStaleOwnerCannotReleaseNewClaim() {
+  properties = {};
+  seedClaim({ ownerToken: 'OWNER_NEW', ownershipState: 'RELEASE_PENDING' });
+  const staleRelease = sandbox.AppointmentRepository.releaseB6LifecycleOwnership(PHONE, 'OWNER_OLD');
+  assert.strictEqual(staleRelease.ok, false);
+  assert.strictEqual(staleRelease.error.code, 'B6_OWNERSHIP_TOKEN_MISMATCH');
+  assert.ok(properties['b6_lifecycle_claim:' + PHONE],
+    'stale owner must not delete the newer owner claim');
+
+  const currentRelease = sandbox.AppointmentRepository.releaseB6LifecycleOwnership(PHONE, 'OWNER_NEW');
+  assert.strictEqual(currentRelease.ok, true);
+  assert.strictEqual(properties['b6_lifecycle_claim:' + PHONE], undefined);
+}
+
 function testUnresolvedOwnerCannotMutate() {
   properties = {};
   seedClaim({ ownershipState: 'HELD_UNRESOLVED' });
@@ -158,6 +172,7 @@ function testRecoveryOwnerTokenFencesRecoveryMutation() {
   testCurrentOwnerMayMutateWithinFence,
   testStaleOwnerCannotMutateAfterOwnerRotation,
   testOperationMismatchCannotMutate,
+  testStaleOwnerCannotReleaseNewClaim,
   testUnresolvedOwnerCannotMutate,
   testRecoveryOwnerTokenFencesRecoveryMutation
 ].forEach(function(testFn) {
@@ -165,4 +180,4 @@ function testRecoveryOwnerTokenFencesRecoveryMutation() {
   console.log('PASS:', testFn.name);
 });
 
-console.log('HardeningB6OwnershipFencing.test.js: 5/5 PASS');
+console.log('HardeningB6OwnershipFencing.test.js: 6/6 PASS');
