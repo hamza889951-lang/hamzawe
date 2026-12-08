@@ -275,3 +275,11 @@ A stage is not complete until its own regression suite and all dependent tests p
 - The full Hardening glob includes the B6 suite, Calendar correlation, ownership fencing, terminal proof, M1 metrics, M1B/M1C, and M2/M2Rules suites; no metrics behavior change was made because those contracts already satisfy the lifecycle evidence requirements.
 - R8 structural guard verifies the single B6LifecycleService owner, the R2 owner-token fence, no Calendar/Messaging call inside the fenced slot mutation, no B6 logic in WhatsApp/Telegram adapters, and no LockService use inside GoogleCalendar.
 - The workflow also runs the Cloudflare WhatsApp Worker unit test. A successful CI run is test evidence only; it does not authorize or imply any Worker deployment or Apps Script deployment.
+
+## 19. R8 channel-parity boundary verification
+
+- **VERIFIED** — Router is the shared inbound dispatch boundary. Both WhatsApp and Telegram adapters remain transport/payload boundaries and contain no direct B6LifecycleService, ChangeService, or CancelService invocation.
+- **VERIFIED** — confirmed-appointment rescheduling enters the same PatientRescheduleService.begin path from Router; PatientRescheduleService has one shared ChangeService.changeConfirmedAppointment call, with no channel argument passed into B6.
+- **VERIFIED** — cancellation is dispatched by the same Router call to CancelService.cancelAppointment(phone).
+- **Regression guard** — B6-R8-1 now asserts these structural convergence points in addition to the owner fence and Calendar lock boundary. Existing Telegram/WhatsApp engine parity suites remain part of the full hardening workflow.
+- **Scope note** — presentation may differ by channel; operation admission, ChangeService/CancelService, B6 ownership/fencing, and terminal proof remain shared.
