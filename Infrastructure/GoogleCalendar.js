@@ -39,17 +39,53 @@ const GoogleCalendar = {
     return event.getId();
   },
 
+  _operationMarker(operationId) {
+    return '[HAMZAWE_B6_OPERATION_ID:' + encodeURIComponent(String(operationId)) + ']';
+  },
+
+  _descriptionHasOperationMarker(description, operationId) {
+    return typeof description === 'string' &&
+      description.indexOf(this._operationMarker(operationId)) !== -1;
+  },
+
   createLifecycleEvent(params) {
     if (!params || !params.operationId) {
       throw new Error('B6_OPERATION_ID_REQUIRED');
     }
+    if (!params.startTime || !params.endTime) {
+      throw new Error('B6_CALENDAR_WINDOW_REQUIRED');
+    }
 
     const calendar = this._getCalendar(params.calendarId);
+    const resolvedCalendarId = this._calendarId(calendar, params.calendarId);
+
+    // Reconcile first: the marker is written in the initial create request,
+    // so a retry can find an event even if the later tag write failed.
+    const existing = this.findLifecycleEventsByOperationId(
+      params.operationId,
+      params.startTime,
+      params.endTime,
+      resolvedCalendarId
+    );
+    if (existing.matches.length > 1) {
+      throw new Error('B6_CALENDAR_CORRELATION_AMBIGUOUS');
+    }
+    if (existing.matches.length === 1) {
+      return {
+        eventId: existing.matches[0].eventId,
+        calendarId: resolvedCalendarId,
+        operationId: params.operationId,
+        reused: true
+      };
+    }
+
+    const marker = this._operationMarker(params.operationId);
+    const description = String(params.description || '');
     const event = calendar.createEvent(
       params.title,
       params.startTime,
       params.endTime,
-      { description: params.description || '' }
+      { description: description ? description + '\\n' + marker : marker }
     );
 
     event.setTag(this.B6_OPERATION_TAG_KEY, params.operationId);
@@ -57,8 +93,9 @@ const GoogleCalendar = {
 
     return {
       eventId: event.getId(),
-      calendarId: this._calendarId(calendar, params.calendarId),
-      operationId: params.operationId
+      calendarId: resolvedCalendarId,
+      operationId: params.operationId,
+      reused: false
     };
   },
 
@@ -215,11 +252,16 @@ const GoogleCalendar = {
 
     for (let i = 0; i < events.length; i++) {
       const event = events[i];
-      if (event.getTag(this.B6_OPERATION_TAG_KEY) === operationId) {
+      const tagMatches = event.getTag(this.B6_OPERATION_TAG_KEY) === operationId;
+      const markerMatches = typeof event.getDescription === 'function' &&
+        this._descriptionHasOperationMarker(event.getDescription(), operationId);
+      if (tagMatches || markerMatches) {
         matches.push({
           eventId: event.getId(),
           calendarId: resolvedCalendarId,
-          operationId: operationId
+          operationId: operationId,
+          correlationSource: tagMatches && markerMatches ? 'TAG_AND_DESCRIPTION' :
+            (tagMatches ? 'TAG' : 'DESCRIPTION_MARKER')
         });
       }
     }
