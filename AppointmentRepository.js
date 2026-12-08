@@ -286,18 +286,17 @@ const AppointmentRepository = {
   },
 
   /**
-   * Run one B6-owned Availability mutation while holding the same ScriptLock
-   * used for claim changes. Claim validation and the caller's fresh-read/write
-   * callback therefore form one fencing boundary: an old owner cannot pass a
-   * check, lose ownership, then write after a takeover.
+   * Execute one B6-owned Availability mutation under the same ScriptLock used
+   * for claim changes. Current claim validation and SlotRepository's fresh-read
+   * / checked-write sequence therefore form one atomic fencing boundary.
    *
-   * The callback must not acquire Lock again or call an API that holds the
-   * ScriptLock across external Calendar/network work.
+   * Keep this callback to one short Sheets mutation. Do not call Calendar,
+   * messaging, or another lock-taking repository from inside it.
    */
-  withB6LifecycleOwnership(phone, operationId, ownerToken, mutationFn) {
-    if (!phone || !operationId || !ownerToken || typeof mutationFn !== 'function') {
+  atomicUpdateB6OwnedSlot(slotId, phone, operationId, ownerToken, decisionFn) {
+    if (!phone || !operationId || !ownerToken || typeof decisionFn !== 'function') {
       return Result.fail('B6_OWNERSHIP_FENCE_ARGUMENTS_INVALID',
-        'Phone, operation ID, owner token, and mutation callback are required');
+        'Phone, operation ID, owner token, and slot decision callback are required');
     }
 
     return Lock.runExclusive('b6-lifecycle-mutation:' + phone, function() {
@@ -321,20 +320,6 @@ const AppointmentRepository = {
           { ownershipState: claim.ownershipState || '' });
       }
 
-      return mutationFn(claim);
-    });
-  },
-
-  /**
-   * Cross-repository B6 mutation boundary. AppointmentRepository owns the
-   * lifecycle claim; SlotRepository owns the fresh-read / checked row write.
-   * The existing ScriptLock remains held across both, without re-entry.
-   */
-  atomicUpdateB6OwnedSlot(slotId, phone, operationId, ownerToken, decisionFn) {
-    if (typeof decisionFn !== 'function') {
-      return Result.fail('INVALID_ATOMIC_UPDATE_DECISION', 'A slot decision callback is required');
-    }
-    return this.withB6LifecycleOwnership(phone, operationId, ownerToken, function() {
       return SlotRepository.atomicUpdateWithinScriptLock(slotId, decisionFn);
     });
   },
