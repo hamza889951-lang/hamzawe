@@ -899,9 +899,22 @@ test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external e
   assert.strictEqual(telegramAdapter.indexOf('CancelService'), -1);
   assert.ok(routerSource.indexOf('PatientRescheduleService.begin(phone, Config.VOCABULARY.STATUS.CONFIRMED') !== -1);
   assert.ok(routerSource.indexOf('CancelService.cancelAppointment(phone)') !== -1);
-  assert.strictEqual((rescheduleSource.match(/ChangeService\.changeConfirmedAppointment/g) || []).length, 2,
-    'normal confirmed rescheduling and RESCHEDULE_PROCESSING re-entry must both converge on the same B6 CHANGE application service');
-  assert.ok(rescheduleSource.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1);
+  const confirmStart = rescheduleSource.indexOf('_confirm: function(');
+  const confirmEnd = rescheduleSource.indexOf('_releaseOriginalAfterReplacement: function(', confirmStart);
+  const resumeStart = rescheduleSource.indexOf('_resumeProcessing: function(');
+  const resumeEnd = rescheduleSource.indexOf('_reserveSelectedCandidate: function(', resumeStart);
+  assert.ok(confirmStart >= 0 && confirmEnd > confirmStart,
+    'normal reschedule confirmation boundary must exist');
+  assert.ok(resumeStart >= 0 && resumeEnd > resumeStart,
+    'RESCHEDULE_PROCESSING re-entry boundary must exist');
+  const confirmBody = rescheduleSource.slice(confirmStart, confirmEnd);
+  const resumeBody = rescheduleSource.slice(resumeStart, resumeEnd);
+  assert.match(confirmBody,
+    /ChangeService\\.changeConfirmedAppointment\\(phone,\\s*\\{\\s*targetSlotId:\\s*target\\.slot_id\\s*\\}/,
+    'normal confirmed rescheduling must delegate to the shared B6 CHANGE application service');
+  assert.match(resumeBody,
+    /ChangeService\\.changeConfirmedAppointment\\(phone,\\s*\\{\\s*targetSlotId:\\s*session\\.reschedule_selected_slot_id\\s*\\}/,
+    'RESCHEDULE_PROCESSING re-entry must delegate to the same B6 CHANGE application service');
   assert.ok(lifecycleSource.indexOf('begin: function(phone, command)') !== -1);
   assert.strictEqual(lifecycleSource.indexOf('class B6LifecycleEngine'), -1);
   assert.strictEqual(calendarSource.indexOf('LockService'), -1);
