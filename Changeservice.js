@@ -376,7 +376,7 @@ const ChangeService = {
         if (!busResult.ok) {
           return B6LifecycleService.enterUnresolved(ctx, 'PATIENT_PRESENTATION_UNAVAILABLE', busResult.error);
         }
-        const confirmResult = SlotRepository.atomicUpdateForB6Lifecycle(
+        const confirmResult = AppointmentRepository.atomicUpdateB6OwnedSlot(
           newSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshNew) {
           if (freshNew.phone !== phone) {
             return Result.fail(
@@ -473,7 +473,7 @@ const ChangeService = {
           return B6LifecycleService.enterUnresolved(ctx, 'CHECKPOINT_PERSISTENCE_UNKNOWN', checkpointResult.error);
         }
 
-        const storeEventResult = SlotRepository.atomicUpdateForB6Lifecycle(
+        const storeEventResult = AppointmentRepository.atomicUpdateB6OwnedSlot(
           newSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshNew) {
           if (freshNew.phone !== phone || freshNew.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
             return Result.fail(
@@ -555,7 +555,7 @@ const ChangeService = {
           return B6LifecycleService.enterUnresolved(ctx, 'CHECKPOINT_PERSISTENCE_UNKNOWN', checkpointResult.error);
         }
 
-        const freeResult = SlotRepository.atomicUpdateForB6Lifecycle(
+        const freeResult = AppointmentRepository.atomicUpdateB6OwnedSlot(
           oldSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshOld) {
           if (freshOld.phone !== phone) {
             return Result.fail(
@@ -746,7 +746,7 @@ const ChangeService = {
         });
       };
       const updateResult = lifecycleContext
-        ? SlotRepository.atomicUpdateForB6Lifecycle(
+        ? AppointmentRepository.atomicUpdateB6OwnedSlot(
             slot.slot_id, phone, lifecycleContext.operationId, lifecycleContext.ownerToken, reserveDecision)
         : SlotRepository.atomicUpdate(slot.slot_id, reserveDecision);
 
