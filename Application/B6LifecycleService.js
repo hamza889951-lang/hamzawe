@@ -594,6 +594,18 @@ const B6LifecycleService = {
       return Result.fail('B6_RECOVERY_CASE_ID_INVALID', 'A valid recovery case ID is required');
     }
 
+    // Locate a claim-only case before entering the recovery lock. The claim
+    // is re-read and matched under the lock below, so this index is never
+    // treated as ownership authority.
+    var claimInventory = AppointmentRepository.listB6LifecycleOwnershipClaims();
+    if (!claimInventory.ok) return claimInventory;
+    var claimOnlyMatches = (claimInventory.data || []).filter(function(claim) {
+      return !claim.malformed && claim.recoveryCaseId === recoveryCaseId;
+    });
+    if (claimOnlyMatches.length > 1) {
+      return Result.fail('B6_RECOVERY_CASE_AMBIGUOUS', 'Recovery case ID matches multiple ownership claims');
+    }
+
     // Hold ScriptLock only for the Sheets/Properties snapshot. Calendar reads
     // happen after releasing it so a slow external API cannot block bookings.
     var snapshotResult = SlotRepository.runBookingRecoveryExclusive(function() {
@@ -605,20 +617,52 @@ const B6LifecycleService = {
         return Number(a._rowNumber || 0) - Number(b._rowNumber || 0);
       });
       var lifecycle = rows.length ? rows[rows.length - 1] : null;
-      if (!lifecycle) return Result.fail('B6_RECOVERY_CASE_NOT_FOUND', 'Recovery case does not exist');
-      if ([B6LifecycleService.LIFECYCLE_STATES.ACTIVE_PRE_EFFECT,
-           B6LifecycleService.LIFECYCLE_STATES.ACTIVE_POST_EFFECT,
-           B6LifecycleService.LIFECYCLE_STATES.UNRESOLVED,
-           B6LifecycleService.LIFECYCLE_STATES.RECOVERY_REQUIRED,
-           B6LifecycleService.LIFECYCLE_STATES.RELEASE_PENDING].indexOf(
-             lifecycle.lifecycle_state) === -1) {
-        return Result.fail('B6_RECOVERY_NOT_ELIGIBLE',
-          'Only active, unresolved, or release-pending cases can be inspected',
-          { lifecycleState: lifecycle.lifecycle_state });
+      var claimOnly = false;
+      var ownership;
+      var legacyClaim;
+      if (!lifecycle) {
+        if (claimOnlyMatches.length !== 1) {
+          return Result.fail('B6_RECOVERY_CASE_NOT_FOUND', 'Recovery case does not exist');
+        }
+        var indexedClaim = claimOnlyMatches[0];
+        ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(indexedClaim.phone);
+        if (!ownership.ok) return ownership;
+        if (!ownership.data ||
+            ownership.data.recoveryCaseId !== recoveryCaseId ||
+            ownership.data.operation_id !== indexedClaim.operation_id) {
+          return Result.fail('B6_RECOVERY_SNAPSHOT_CHANGED',
+            'Claim-only recovery identity changed before inspection');
+        }
+        lifecycle = {
+          operation_id: ownership.data.operation_id || '',
+          phone: indexedClaim.phone,
+          command: ownership.data.command || '',
+          old_slot_id: ownership.data.oldSlotId || '',
+          new_slot_id: '',
+          calendar_event_id: '',
+          calendar_correlation_id: '',
+          calendar_id: '',
+          recovery_case_id: recoveryCaseId,
+          lifecycle_state: 'CLAIM_WITHOUT_JOURNAL',
+          ownership_state: ownership.data.ownershipState || '',
+          checkpoint: ''
+        };
+        claimOnly = true;
+      } else {
+        if ([B6LifecycleService.LIFECYCLE_STATES.ACTIVE_PRE_EFFECT,
+             B6LifecycleService.LIFECYCLE_STATES.ACTIVE_POST_EFFECT,
+             B6LifecycleService.LIFECYCLE_STATES.UNRESOLVED,
+             B6LifecycleService.LIFECYCLE_STATES.RECOVERY_REQUIRED,
+             B6LifecycleService.LIFECYCLE_STATES.RELEASE_PENDING].indexOf(
+               lifecycle.lifecycle_state) === -1) {
+          return Result.fail('B6_RECOVERY_NOT_ELIGIBLE',
+            'Only active, unresolved, or release-pending cases can be inspected',
+            { lifecycleState: lifecycle.lifecycle_state });
+        }
+        ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(lifecycle.phone);
+        if (!ownership.ok) return ownership;
       }
-      var ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(lifecycle.phone);
-      if (!ownership.ok) return ownership;
-      var legacyClaim = AppointmentRepository.getChangeClaimWithinScriptLock(lifecycle.phone);
+      legacyClaim = AppointmentRepository.getChangeClaimWithinScriptLock(lifecycle.phone);
       if (!legacyClaim.ok) return legacyClaim;
       var active = SlotRepository.queryResult(function(slot) {
         return slot.phone === lifecycle.phone &&
@@ -634,6 +678,7 @@ const B6LifecycleService = {
       if (!newSlot.ok && lifecycle.new_slot_id) return newSlot;
       return Result.ok({
         lifecycle: lifecycle,
+        claimOnly: claimOnly,
         currentOwnership: ownership.data ? {
           present: true,
           ownershipState: ownership.data.ownershipState || '',
@@ -666,7 +711,9 @@ const B6LifecycleService = {
     if (!snapshotResult.ok) return snapshotResult;
 
     var lifecycle = snapshotResult.data.lifecycle;
-    var evidence = this._collectRecoveryEvidence(lifecycle);
+    var evidence = snapshotResult.data.claimOnly
+      ? Result.ok({ knownEvent: null, correlation: { result: 'NOT_STARTED_BEFORE_INITIAL_JOURNAL_CHECKPOINT' } })
+      : this._collectRecoveryEvidence(lifecycle);
     if (!evidence.ok) return evidence;
     return Result.ok({
       recoveryCaseId: recoveryCaseId,
@@ -683,7 +730,8 @@ const B6LifecycleService = {
       activeAppointments: snapshotResult.data.activeAppointments,
       oldSlot: snapshotResult.data.oldSlot,
       newSlot: snapshotResult.data.newSlot,
-      calendarEvidence: evidence.data
+      calendarEvidence: evidence.data,
+      reconciliationRequired: snapshotResult.data.claimOnly === true
     });
   },
 
