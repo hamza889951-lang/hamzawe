@@ -202,7 +202,7 @@ A stage is not complete until its own regression suite and all dependent tests p
 
 | Current evidence/state | Permitted next state | Required proof | Automatic resource release |
 |---|---|---|---|
-| No confirmed appointment | REJECTED_NO_EFFECT | Availability query succeeds and returns zero confirmed rows | No claim is created |
+| No confirmed appointment | No B6 lifecycle operation is admitted | Availability query succeeds and returns zero confirmed rows | No claim and no lifecycle journal row are created; the application returns NO_CONFIRMED_APPOINTMENT |
 | Claim acquired, initial journal absent | Reconciliation required / inspect only | Current claim identity plus read-only Availability and Calendar evidence | Never automatic; execution may still be in flight |
 | ACTIVE_PRE_EFFECT | ACTIVE_POST_EFFECT or UNRESOLVED | Each subsequent Availability/Calendar side effect is preceded/followed by its own checkpoint; ambiguity becomes UNRESOLVED | No TTL takeover |
 | ACTIVE_POST_EFFECT | Terminal proof or UNRESOLVED | Fresh Availability ownership/state + authoritative Calendar evidence | Only after complete terminal proof and RELEASE_PENDING |
