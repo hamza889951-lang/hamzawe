@@ -176,7 +176,7 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **R3 change** — B6LifecycleService.listRecoveryCases() merges claim inventory with journal-derived cases. Claims without a matching blocking journal, malformed claims, and claims associated with terminal/non-blocking journal rows are surfaced as reconciliationRequired and explicitly non-actionable. This is discovery only; it does not release, replace, or mutate ownership.
 - **Safety boundary** — no automatic takeover or cleanup is introduced. The inventory fails closed if PropertiesService cannot be read.
 - **Compatibility** — no B6_LIFECYCLE or B6_RECOVERY_AUDIT schema change; existing journal rows and M1/M2 terminal semantics remain unchanged.
-- **Test added** — B6-R3-2 proves a claim-without-journal is visible, non-actionable, and does not expose the phone or owner token.
+- **Tests added** — B6-R3-2 proves a seeded claim-without-journal is visible and non-actionable; B6-R3-3 injects failure of the initial lifecycle journal append after durable claim creation, then proves the resulting HELD_UNRESOLVED claim remains discoverable and read-only inspectable without token rotation.
 
 ## 11. R4 implementation note — Calendar create correlation and retry
 
@@ -240,7 +240,7 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **No unsafe takeover** — this path is available only for already-terminal journal states; ACTIVE_PRE_EFFECT, ACTIVE_POST_EFFECT, and claim-without-journal remain inspection-only and cannot be taken over based on age.
 - **Tests added** — B6-R5-2 proves a residual claim after a completed CHANGE is released only after terminal proof and without creating another Calendar event; B6-R5-3 proves an operation-mismatched claim is not taken over.
 
-## 16. R5 — residual terminal-claim reconciliation
+## 17. R5 — residual terminal-claim reconciliation
 
 - **VERIFIED gap closed** — a RELEASE_PENDING lifecycle with a matching residual HELD_ACTIVE/RELEASE_PENDING claim could not enter CLOSE_RELEASE_PENDING because the prior guard rejected every claim except HELD_RECOVERY. This stranded the exact claim left by an interrupted claim-state update/release.
 - **Implementation** — CLOSE_RELEASE_PENDING now accepts only an absent claim or a claim whose operation_id and recoveryCaseId match the RELEASE_PENDING journal case. The existing `beginB6RecoveryOwnership` rotates the token under the claim lock; terminal CHANGE/CANCEL proof is then re-run before release. A claim belonging to another operation/case still fails closed.
@@ -248,14 +248,14 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **Audit accuracy** — closure evidence records whether a prior claim was present and matched; it no longer incorrectly asserts `claimAbsent` for the residual-claim case.
 - **Test added** — B6-R5-2 injects PropertiesService deletion failure after terminal proof, confirms the residual RELEASE_PENDING claim, then retries closure and verifies exact claim removal without changing the already-correct appointment state.
 
-## 17. R6 recovery-audit data minimization
+## 18. R6 recovery-audit data minimization
 
 - **R6 change** — new B6_RECOVERY_AUDIT rows store only the last four phone digits in the existing phone column; the full phone is not duplicated into the secondary audit ledger.
 - **R6 change** — the raw phone string is also redacted from evidence_summary before append. Recovery case ID and operation ID remain the join keys to the authoritative lifecycle journal.
 - **Compatibility** — no column/schema migration; historical rows remain unchanged and readable. New rows are intentionally less identifying.
 - **Test added** — B6-R6-2 verifies that the new audit row contains only the phone suffix and that neither full phone nor ownerToken appears in evidence_summary.
 
-## 17. R5 reconciliation result contract
+## 19. R5 reconciliation result contract
 
 - Claim-only inspection returns the explicit `reconciliationStatus: NEEDS_RECONCILIATION` together with `reconciliationRequired: true` and remains non-actionable. The doctor UI receives an unambiguous state rather than inferring it from an internal lifecycle label.
 - Journal-backed active inspection is explicitly `INSPECTION_ONLY`; it does not imply permission to take over or mutate the operation.
@@ -268,3 +268,10 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **R4/R5 change** — after the fenced Availability repair, recovery appends CALENDAR_EVENT_ID_PERSISTED when the previous durable checkpoint was CALENDAR_CREATE_ATTEMPTED or CALENDAR_CREATE_CONFIRMED. It never calls Calendar create during reconciliation.
 - **Safety** — zero or multiple correlated events, a different pre-existing Availability event ID, wrong slot owner/status, or a non-recovery caller all fail closed. Calendar lookup remains outside ScriptLock; only the short Availability write is fenced.
 - **Test added** — B6-R4-2 injects a Calendar create-success/post-create response failure, then proves doctor recovery correlates the event, persists its ID, deletes the old event, frees the old slot, and does not create a duplicate.
+
+## 20. R8 regression and final verification
+
+- The hardening workflow runs syntax checks, the targeted booking/calendar/recovery/reschedule/retention/reminder/channel tests, then iterates every `tests/Hardening*.test.js` file. The repository has 79 `*.test.js` files: 77 are included by the full Hardening glob and the two non-Hardening reminder repository/service tests are explicitly run earlier in the workflow.
+- The full Hardening glob includes the B6 suite, Calendar correlation, ownership fencing, terminal proof, M1 metrics, M1B/M1C, and M2/M2Rules suites; no metrics behavior change was made because those contracts already satisfy the lifecycle evidence requirements.
+- R8 structural guard verifies the single B6LifecycleService owner, the R2 owner-token fence, no Calendar/Messaging call inside the fenced slot mutation, no B6 logic in WhatsApp/Telegram adapters, and no LockService use inside GoogleCalendar.
+- The workflow also runs the Cloudflare WhatsApp Worker unit test. A successful CI run is test evidence only; it does not authorize or imply any Worker deployment or Apps Script deployment.
