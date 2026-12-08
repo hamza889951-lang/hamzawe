@@ -46,7 +46,7 @@ sandbox.DateUtils = {
   addMinutes: (d, m) => new Date(d.getTime() + m * 60000),
   clinicWeekRange: () => sandbox.Result.ok({ startDate: '2026-11-30', endDateExclusive: '2026-12-07' }),
   clinicRollingDaysRange: () => sandbox.Result.ok({ startDate: '2026-11-23', endDateExclusive: '2026-11-30' }),
-  formatClinicWeekdayDateDisplay: v => 'الأربعاء ' + String(v),
+  formatClinicWeekdayDateDisplay: v => 'الأربعاء ' + String(v).split('-').reverse().join('-'),
   formatDateDisplay: v => String(v)
 };
 sandbox.ConversationRepository = {
@@ -166,8 +166,13 @@ assert.deepStrictEqual(
   telegramPage.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
   ['RESCHEDULE_SELECT_SLOT:TARGET_1', 'RESCHEDULE_NEXT_PAGE', 'RESCHEDULE_BACK', 'RESCHEDULE_CANCEL']
 );
-assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons[0].title, 'الأربعاء 2026-11-25');
+assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons[0].title, 'الأربعاء 25-11-2026');
 assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons[0].description, 'الباص رقم 7');
+const whatsappPage = service._candidateReply(session, { items: [targetSlot], offset: 0, hasMore: false }, { channel: 'WHATSAPP' });
+const whatsappRow = whatsappPage.data.deliveryOptions.interactiveList.sections[0].rows[0];
+assert.strictEqual(whatsappRow.title, 'الأربعاء 25-11-2026');
+assert.ok(whatsappRow.title.length <= 24, 'WhatsApp list title stays within Meta\'s 24-character limit');
+assert.strictEqual(whatsappRow.description, 'الباص رقم 7');
 assert.strictEqual(service._parseIntent('تاريخ مخصص').intent, 'RESCHEDULE_CUSTOM_DATE');
 assert.strictEqual(service._parseIntent('إلغاء').intent, 'RESCHEDULE_CANCEL');
 assert.strictEqual(service._parseIntent('رجوع').intent, 'RESCHEDULE_BACK');
@@ -366,7 +371,7 @@ assert.deepStrictEqual(
   ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
 );
 assert.strictEqual(session.reschedule_search_mode, 'CUSTOM_DATE');
-assert.deepStrictEqual(JSON.parse(session.reschedule_candidate_ids), []);
+assert.deepStrictEqual(session.reschedule_candidate_ids, []);
 const invalidCustomDate = service._invalidReply(session, { channel: 'TELEGRAM' });
 assert.deepStrictEqual(
   invalidCustomDate.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
