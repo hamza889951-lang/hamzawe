@@ -325,6 +325,20 @@ const AppointmentRepository = {
     });
   },
 
+  /**
+   * Cross-repository B6 mutation boundary. AppointmentRepository owns the
+   * lifecycle claim; SlotRepository owns the fresh-read / checked row write.
+   * The existing ScriptLock remains held across both, without re-entry.
+   */
+  atomicUpdateB6OwnedSlot(slotId, phone, operationId, ownerToken, decisionFn) {
+    if (typeof decisionFn !== 'function') {
+      return Result.fail('INVALID_ATOMIC_UPDATE_DECISION', 'A slot decision callback is required');
+    }
+    return this.withB6LifecycleOwnership(phone, operationId, ownerToken, function() {
+      return SlotRepository.atomicUpdateWithinScriptLock(slotId, decisionFn);
+    });
+  },
+
   getB6LifecycleOwnership(phone) {
     const key = this._b6LifecycleClaimKey(phone);
 
