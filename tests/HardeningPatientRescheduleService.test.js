@@ -44,7 +44,9 @@ sandbox.DateUtils = {
   formatClinicDate: () => '2026-11-23',
   fromTimestamp: () => new Date(nowMs),
   addMinutes: (d, m) => new Date(d.getTime() + m * 60000),
-  clinicWeekRange: () => sandbox.Result.ok({ startDate: '2026-11-23', endDateExclusive: '2026-11-30' }),
+  clinicWeekRange: () => sandbox.Result.ok({ startDate: '2026-11-30', endDateExclusive: '2026-12-07' }),
+  clinicRollingDaysRange: () => sandbox.Result.ok({ startDate: '2026-11-23', endDateExclusive: '2026-11-30' }),
+  formatClinicWeekdayDateDisplay: v => 'الأربعاء ' + String(v).split('-').reverse().join('-'),
   formatDateDisplay: v => String(v)
 };
 sandbox.ConversationRepository = {
@@ -149,20 +151,33 @@ vm.runInContext(source + '\nthis.__service = PatientRescheduleService;', sandbox
 const service = sandbox.__service;
 
 const telegramMenu = service._menuReply(session, 'TELEGRAM');
-assert.ok(telegramMenu.data.reply.indexOf('تاريخ مخصص') !== -1);
-assert.ok(telegramMenu.data.reply.indexOf('إلغاء') !== -1);
-assert.strictEqual(telegramMenu.data.deliveryOptions.interactiveButtons.length, 3);
+assert.strictEqual(telegramMenu.data.reply, 'اختر طريقة البحث عن موعد بديل:');
+assert.strictEqual(telegramMenu.data.deliveryOptions.interactiveButtons.length, 5);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(telegramMenu.data.deliveryOptions.interactiveButtons.map(x => x.id))), [
+  'RESCHEDULE_NEAREST', 'RESCHEDULE_THIS_WEEK', 'RESCHEDULE_NEXT_WEEK',
+  'RESCHEDULE_CUSTOM_DATE', 'RESCHEDULE_CANCEL'
+]);
+const whatsappMenu = service._menuReply(session, 'WHATSAPP');
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(whatsappMenu.data.deliveryOptions.interactiveList.sections[0].rows.map(x => x.id))),
+  ['RESCHEDULE_NEAREST', 'RESCHEDULE_THIS_WEEK', 'RESCHEDULE_NEXT_WEEK', 'RESCHEDULE_CUSTOM_DATE', 'RESCHEDULE_CANCEL']
+);
 
 const telegramPage = service._candidateReply(session, {
   items: [targetSlot], offset: 0, hasMore: true
 }, { channel: 'TELEGRAM' });
-assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons.length, 2);
+assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons.length, 4);
 assert.deepStrictEqual(
-  telegramPage.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }),
-  ['RESCHEDULE_SELECT_SLOT:TARGET_1', 'RESCHEDULE_NEXT_PAGE']
+  JSON.parse(JSON.stringify(telegramPage.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
+  ['RESCHEDULE_SELECT_SLOT:TARGET_1', 'RESCHEDULE_NEXT_PAGE', 'RESCHEDULE_BACK', 'RESCHEDULE_CANCEL']
 );
-assert.ok(telegramPage.data.reply.indexOf('رجوع') !== -1);
-assert.ok(telegramPage.data.reply.indexOf('إلغاء') !== -1);
+assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons[0].title, 'الأربعاء 25-11-2026');
+assert.strictEqual(telegramPage.data.deliveryOptions.interactiveButtons[0].description, 'الباص رقم 7');
+const whatsappPage = service._candidateReply(session, { items: [targetSlot], offset: 0, hasMore: false }, { channel: 'WHATSAPP' });
+const whatsappRow = whatsappPage.data.deliveryOptions.interactiveList.sections[0].rows[0];
+assert.strictEqual(whatsappRow.title, 'الأربعاء 25-11-2026');
+assert.ok(whatsappRow.title.length <= 24, 'WhatsApp list title stays within Meta\'s 24-character limit');
+assert.strictEqual(whatsappRow.description, 'الباص رقم 7');
 assert.strictEqual(service._parseIntent('تاريخ مخصص').intent, 'RESCHEDULE_CUSTOM_DATE');
 assert.strictEqual(service._parseIntent('إلغاء').intent, 'RESCHEDULE_CANCEL');
 assert.strictEqual(service._parseIntent('رجوع').intent, 'RESCHEDULE_BACK');
@@ -311,3 +326,80 @@ assert.strictEqual(sourceSlot.status, 'RESERVED', 'expiry must not release the s
 
 console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
 console.log('PASS: patient rescheduling menu, stale action rejection, RESERVED replacement, and CONFIRMED/B6 handoff');
+
+
+// UX parity contract: rolling seven-day dates are listed together, and
+// invalid input exposes phase-appropriate navigation plus the shared recovery action.
+const dateOptionsBefore = sandbox.SlotSelection.findBookableCandidates;
+const sevenAvailableDates = [
+  '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26',
+  '2026-11-27', '2026-11-28', '2026-11-29'
+];
+sandbox.SlotSelection.findBookableCandidates = function(options) {
+  return sandbox.Result.ok({
+    items: sevenAvailableDates.map(function(date, index) {
+      return { slot_id: 'DATE_' + index, date: date, sort_key: '' };
+    }),
+    offset: options.offset, limit: options.limit, total: 7, hasMore: false
+  });
+};
+const rollingRange = service._dateRange('THIS_WEEK', '');
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(rollingRange.data)),
+  { startDate: '2026-11-23', endDateExclusive: '2026-11-30' }
+);
+const dateList = service._searchDates(phone, {
+  reschedule_source_slot_id: 'SOURCE_EXPIRED',
+  reschedule_source_status: 'RESERVED',
+  reschedule_candidate_ids: '[]'
+}, 'THIS_WEEK', { channel: 'TELEGRAM' }, 0);
+assert.strictEqual(dateList.ok, true);
+assert.strictEqual(dateList.data.deliveryOptions.interactiveButtons.length, 9);
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(dateList.data.deliveryOptions.interactiveButtons.slice(0, 7).map(function(x) { return x.id; }))),
+  sevenAvailableDates.map(function(date) { return 'RESCHEDULE_SELECT_DATE:' + date; })
+);
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(dateList.data.deliveryOptions.interactiveButtons.slice(7).map(function(x) { return x.id; }))),
+  ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL']
+);
+const whatsappDateList = service._searchDates(phone, session, 'THIS_WEEK', { channel: 'WHATSAPP' }, 0);
+assert.strictEqual(whatsappDateList.ok, true);
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(whatsappDateList.data.deliveryOptions.interactiveList.sections[0].rows.map(function(x) { return x.id; }))),
+  sevenAvailableDates.map(function(date) { return 'RESCHEDULE_SELECT_DATE:' + date; }).concat(['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL'])
+);
+const invalidDateList = service._invalidReply(session, { channel: 'TELEGRAM' });
+assert.strictEqual(invalidDateList.data.deliveryOptions.interactiveButtons.length, 10);
+assert.strictEqual(invalidDateList.data.deliveryOptions.interactiveButtons[9].id, 'HAMZAWE_RECOVER_BOOKING');
+
+const customDateStep = service._handleMenu(phone, { reschedule_phase: 'RESCHEDULE_MENU' },
+  { intent: 'RESCHEDULE_CUSTOM_DATE' }, { channel: 'TELEGRAM' });
+assert.strictEqual(customDateStep.ok, true);
+assert.strictEqual(customDateStep.data.reply, 'أرسل التاريخ المطلوب بالصيغة YYYY-MM-DD.');
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(customDateStep.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
+  ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
+);
+assert.strictEqual(session.reschedule_search_mode, 'CUSTOM_DATE');
+assert.strictEqual(session.reschedule_candidate_ids.length, 0);
+const invalidCustomDate = service._invalidReply(session, { channel: 'TELEGRAM' });
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(invalidCustomDate.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
+  ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
+);
+const invalidConfirmation = service._invalidReply({
+  reschedule_phase: 'RESCHEDULE_CONFIRMATION'
+}, { channel: 'TELEGRAM' });
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(invalidConfirmation.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
+  ['RESCHEDULE_CONFIRM', 'RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
+);
+const processingInvalid = service._invalidReply({
+  reschedule_phase: 'RESCHEDULE_PROCESSING'
+}, { channel: 'TELEGRAM' });
+assert.strictEqual(processingInvalid.data.deliveryOptions, null,
+  'recovery is never offered while a reschedule operation is processing');
+assert.ok(processingInvalid.data.reply.indexOf('انتظر') !== -1);
+sandbox.SlotSelection.findBookableCandidates = dateOptionsBefore;
+console.log('PASS: rolling seven-day reschedule list, custom-date navigation and phase-aware recovery options');

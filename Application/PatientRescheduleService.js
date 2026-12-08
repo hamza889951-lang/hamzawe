@@ -11,7 +11,8 @@
 const PatientRescheduleService = {
   SESSION_TIMEOUT_MINUTES: 30,
   PAGE_SIZE_WHATSAPP: 6,
-  PAGE_SIZE_TELEGRAM: 1,
+  PAGE_SIZE_TELEGRAM: 6,
+  PAGE_SIZE_DATES: 7,
 
   INTENTS: [
     'RESCHEDULE_NEAREST', 'RESCHEDULE_THIS_WEEK', 'RESCHEDULE_NEXT_WEEK',
@@ -49,7 +50,8 @@ const PatientRescheduleService = {
           interactiveButtons: [{
             id: 'HAMZAWE_RECOVER_BOOKING',
             title: 'إعادة بدء الحجز'
-          }]
+          }],
+          suppressOneTapNote: true
         }
       });
     }
@@ -180,12 +182,14 @@ const PatientRescheduleService = {
     if (parsed.intent === 'RESCHEDULE_CUSTOM_DATE') {
       const saved = ConversationRepository.updatePatientRescheduleSession(
         phone, 'RESCHEDULE_DATE_SELECTION',
-        { reschedule_search_mode: 'CUSTOM_DATE', reschedule_selected_date: '' }
+        { reschedule_search_mode: 'CUSTOM_DATE', reschedule_selected_date: '',
+          reschedule_candidate_ids: [], reschedule_selected_slot_id: '', reschedule_page: 0 }
       );
       if (!saved.ok) return saved;
       return Result.ok({
         reply: 'أرسل التاريخ المطلوب بالصيغة YYYY-MM-DD.',
-        conversationState: 'RESCHEDULE_DATE_SELECTION'
+        conversationState: 'RESCHEDULE_DATE_SELECTION',
+        deliveryOptions: this._phaseOptions(saved.data.session, options)
       });
     }
     if (!mode) return this._invalidReply(session, options);
@@ -209,11 +213,11 @@ const PatientRescheduleService = {
     }
     const date = parsed.value || '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || DateUtils.normalizeDate(date) !== date) {
-      return Result.ok({ reply: 'التاريخ غير صالح. أرسله بصيغة YYYY-MM-DD.', conversationState: 'RESCHEDULE_DATE_SELECTION' });
+      return Result.ok({ reply: 'التاريخ غير صالح. أرسله بصيغة YYYY-MM-DD.', conversationState: 'RESCHEDULE_DATE_SELECTION', deliveryOptions: this._phaseOptions(session, options) });
     }
     const today = DateUtils.formatClinicDate(Clock.now());
     if (!today || date < today) {
-      return Result.ok({ reply: 'لا يمكن اختيار تاريخ سابق.', conversationState: 'RESCHEDULE_DATE_SELECTION' });
+      return Result.ok({ reply: 'لا يمكن اختيار تاريخ سابق.', conversationState: 'RESCHEDULE_DATE_SELECTION', deliveryOptions: this._phaseOptions(session, options) });
     }
     if (session.reschedule_search_mode === 'THIS_WEEK' ||
         session.reschedule_search_mode === 'NEXT_WEEK') {
@@ -232,9 +236,8 @@ const PatientRescheduleService = {
     if (selectedDate) return Result.ok({ date: selectedDate });
     if (mode === 'CUSTOM_DATE') return Result.ok({ date: null });
     if (mode === 'NEAREST') return Result.ok({});
-    return DateUtils.clinicWeekRange(
-      Clock.now(), mode === 'NEXT_WEEK' ? 1 : 0
-    );
+    if (mode === 'THIS_WEEK') return DateUtils.clinicRollingDaysRange(Clock.now(), 7);
+    return DateUtils.clinicWeekRange(Clock.now(), 1);
   },
 
   _search: function(phone, session, mode, selectedDate, page, options) {
@@ -270,7 +273,7 @@ const PatientRescheduleService = {
           ? 'لا توجد مواعيد متاحة في هذا التاريخ. أرسل تاريخاً آخر بصيغة YYYY-MM-DD.'
           : 'لا توجد مواعيد متاحة ضمن هذا الاختيار. اختر طريقة بحث أخرى.',
         conversationState: resetPhase,
-        deliveryOptions: resetPhase === 'RESCHEDULE_MENU' ? this._menuOptions(options) : null
+        deliveryOptions: this._phaseOptions(reset.data.session, options)
       });
     }
     const ids = result.data.items.map(function(slot) { return String(slot.slot_id); });
@@ -331,8 +334,7 @@ const PatientRescheduleService = {
       });
     }
 
-    const limit = options && options.channel === 'TELEGRAM'
-      ? this.PAGE_SIZE_TELEGRAM : this.PAGE_SIZE_WHATSAPP;
+    const limit = this.PAGE_SIZE_DATES;
     const pageItems = dates.slice(page * limit, page * limit + limit);
     if (!pageItems.length) return this._invalidReply(session, options);
     const saved = ConversationRepository.updatePatientRescheduleSession(
@@ -346,18 +348,14 @@ const PatientRescheduleService = {
     );
     if (!saved.ok) return saved;
     const rows = pageItems.map(function(date) {
-      return { id: 'RESCHEDULE_SELECT_DATE:' + date, title: date };
+      return { id: 'RESCHEDULE_SELECT_DATE:' + date, title: DateUtils.formatClinicWeekdayDateDisplay(date) };
     });
     if (page > 0) rows.push({ id: 'RESCHEDULE_PREVIOUS_PAGE', title: 'السابق' });
     if ((page + 1) * limit < dates.length) rows.push({ id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' });
-    if (!(options && options.channel === 'TELEGRAM')) {
-      rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
-      rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
-    }
+    rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
+    rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
     return Result.ok({
-      reply: options && options.channel === 'TELEGRAM'
-        ? 'الأيام المتاحة — اختر اليوم. اكتب «رجوع» للعودة أو «إلغاء» لإيقاف العملية.'
-        : 'الأيام المتاحة — اختر اليوم المطلوب:',
+      reply: 'الأيام المتاحة — اختر اليوم المطلوب:',
       conversationState: 'RESCHEDULE_DATE_SELECTION',
       deliveryOptions: this._deliveryOptions(rows, options)
     });
@@ -434,7 +432,7 @@ const PatientRescheduleService = {
     const bus = BusNumberCalculator.fromSlot(slot);
     if (!bus.ok) return bus;
     return Result.ok({
-      reply: 'الموعد المختار: ' + DateUtils.formatDateDisplay(slot.date) +
+      reply: 'الموعد المختار: ' + DateUtils.formatClinicWeekdayDateDisplay(slot.date) +
         ' — الباص رقم ' + bus.data.busNumber + '\nهل تؤكد تغيير الموعد؟',
       conversationState: 'RESCHEDULE_CONFIRMATION',
       deliveryOptions: this._confirmOptions(options)
@@ -443,7 +441,7 @@ const PatientRescheduleService = {
 
   _confirm: function(phone, session, options) {
     if (session.reschedule_phase !== 'RESCHEDULE_CONFIRMATION' ||
-        !session.reschedule_selected_slot_id) return this._invalidReply(session);
+        !session.reschedule_selected_slot_id) return this._invalidReply(session, options);
     const current = ConversationRepository.getPatientRescheduleSession(phone);
     if (!current.ok) return current;
     if (!current.data.session ||
@@ -760,7 +758,8 @@ const PatientRescheduleService = {
         if (!savedDate.ok) return savedDate;
         return Result.ok({
           reply: 'أرسل التاريخ المطلوب بالصيغة YYYY-MM-DD.',
-          conversationState: 'RESCHEDULE_DATE_SELECTION'
+          conversationState: 'RESCHEDULE_DATE_SELECTION',
+          deliveryOptions: this._phaseOptions(savedDate.data.session, options)
         });
       }
       const saved = ConversationRepository.updatePatientRescheduleSession(phone, 'RESCHEDULE_MENU', {
@@ -789,27 +788,25 @@ const PatientRescheduleService = {
   },
 
   _menuReply: function(session, channel) {
-    const telegram = channel === 'TELEGRAM';
     return Result.ok({
-      reply: telegram
-        ? 'اختر طريقة البحث. للتاريخ المخصص اكتب «تاريخ مخصص» ثم أرسل التاريخ بصيغة YYYY-MM-DD. للرجوع اكتب «رجوع»، وللإلغاء اكتب «إلغاء».'
-        : 'اختر طريقة البحث عن موعد بديل:',
+      reply: 'اختر طريقة البحث عن موعد بديل:',
       conversationState: 'RESCHEDULE_MENU',
       deliveryOptions: this._menuOptions({ channel: channel })
     });
   },
 
-  _menuOptions: function(options) {
-    const rows = [
+  _menuRows: function() {
+    return [
       { id: 'RESCHEDULE_NEAREST', title: 'أقرب المواعيد' },
-      { id: 'RESCHEDULE_THIS_WEEK', title: 'هذا الأسبوع' },
+      { id: 'RESCHEDULE_THIS_WEEK', title: 'الأيام السبعة القادمة' },
       { id: 'RESCHEDULE_NEXT_WEEK', title: 'الأسبوع القادم' },
       { id: 'RESCHEDULE_CUSTOM_DATE', title: 'تاريخ مخصص' },
       { id: 'RESCHEDULE_CANCEL', title: 'إلغاء' }
     ];
-    // Telegram's current adapter contract permits three inline buttons.
-    // A custom date remains available as YYYY-MM-DD text input.
-    return this._deliveryOptions(options && options.channel === 'TELEGRAM' ? rows.slice(0, 3) : rows, options);
+  },
+
+  _menuOptions: function(options) {
+    return this._deliveryOptions(this._menuRows(), options);
   },
 
   _candidateReply: function(session, page, options) {
@@ -817,21 +814,16 @@ const PatientRescheduleService = {
       const bus = BusNumberCalculator.fromSlot(slot);
       return {
         id: 'RESCHEDULE_SELECT_SLOT:' + slot.slot_id,
-        title: DateUtils.normalizeDate(slot.date) + ' — باص ' +
-          (bus.ok ? bus.data.busNumber : '?')
+        title: DateUtils.formatClinicWeekdayDateDisplay(slot.date),
+        description: 'الباص رقم ' + (bus.ok ? bus.data.busNumber : '?')
       };
     });
     if (page.offset > 0) rows.push({ id: 'RESCHEDULE_PREVIOUS_PAGE', title: 'السابق' });
     if (page.hasMore) rows.push({ id: 'RESCHEDULE_NEXT_PAGE', title: 'التالي' });
-    const channel = options && options.channel;
-    if (channel !== 'TELEGRAM') {
-      rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
-      rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
-    }
+    rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
+    rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
     return Result.ok({
-      reply: channel === 'TELEGRAM'
-        ? 'المواعيد المتاحة — اختر التاريخ ورقم الباص. اكتب «رجوع» للعودة أو «إلغاء» لإيقاف العملية.'
-        : 'المواعيد المتاحة — اختر التاريخ ورقم الباص:',
+      reply: 'المواعيد المتاحة — اختر التاريخ ورقم الباص:',
       conversationState: 'RESCHEDULE_BUS_SELECTION',
       deliveryOptions: this._deliveryOptions(rows, options)
     });
@@ -845,12 +837,17 @@ const PatientRescheduleService = {
     ], options);
   },
 
+  _buttonOptions: function(rows) {
+    return { suppressOneTapNote: true, interactiveButtons: rows.slice(0, 3) };
+  },
+
   _deliveryOptions: function(rows, options) {
-    if (options && options.channel === 'TELEGRAM') {
-      return { interactiveButtons: rows.slice(0, 3) };
-    }
     const limited = rows.slice(0, 10);
+    if (options && options.channel === 'TELEGRAM') {
+      return { suppressOneTapNote: true, interactiveButtons: limited };
+    }
     return {
+      suppressOneTapNote: true,
       interactiveList: {
         buttonTitle: 'عرض الخيارات',
         sections: [{ title: 'تغيير الموعد', rows: limited }]
@@ -858,12 +855,56 @@ const PatientRescheduleService = {
     };
   },
 
+  _phaseOptions: function(session, options) {
+    const phase = session && session.reschedule_phase || 'RESCHEDULE_MENU';
+    if (phase === 'RESCHEDULE_PROCESSING') return null;
+    let rows = [];
+    if (phase === 'RESCHEDULE_MENU') {
+      rows = this._menuRows();
+    } else if (phase === 'RESCHEDULE_DATE_SELECTION') {
+      let dates = session.reschedule_candidate_ids || [];
+      if (typeof dates === 'string') {
+        try { dates = JSON.parse(dates); }
+        catch (e) { dates = []; }
+      }
+      if (session.reschedule_search_mode !== 'CUSTOM_DATE' && Array.isArray(dates)) {
+        dates.forEach(function(date) {
+          if (DateUtils.normalizeDate(date) === date) {
+            rows.push({
+              id: 'RESCHEDULE_SELECT_DATE:' + date,
+              title: DateUtils.formatClinicWeekdayDateDisplay(date)
+            });
+          }
+        });
+      }
+      rows.push({ id: 'RESCHEDULE_BACK', title: 'رجوع' });
+      rows.push({ id: 'RESCHEDULE_CANCEL', title: 'إلغاء' });
+    } else if (phase === 'RESCHEDULE_CONFIRMATION') {
+      rows = [
+        { id: 'RESCHEDULE_CONFIRM', title: 'تأكيد' },
+        { id: 'RESCHEDULE_BACK', title: 'رجوع' },
+        { id: 'RESCHEDULE_CANCEL', title: 'إلغاء' }
+      ];
+    } else {
+      rows = [
+        { id: 'RESCHEDULE_BACK', title: 'رجوع' },
+        { id: 'RESCHEDULE_CANCEL', title: 'إلغاء' }
+      ];
+    }
+    rows.push({ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' });
+    return rows.length <= 3
+      ? this._buttonOptions(rows)
+      : this._deliveryOptions(rows, options);
+  },
+
   _invalidReply: function(session, options) {
+    const processing = session && session.reschedule_phase === 'RESCHEDULE_PROCESSING';
     return Result.ok({
-      reply: 'لم أفهم الاختيار. استخدم أحد الخيارات الظاهرة في القائمة.',
+      reply: processing
+        ? 'يجري إكمال تغيير الموعد السابق. انتظر نتيجة العملية قبل اختيار إجراء آخر.'
+        : 'لم أفهم الاختيار. استخدم الخيارات الظاهرة أو اختر «إعادة بدء الحجز».',
       conversationState: session && session.reschedule_phase || 'RESCHEDULE_MENU',
-      deliveryOptions: session && session.reschedule_phase === 'RESCHEDULE_MENU'
-        ? this._menuOptions(options) : null
+      deliveryOptions: processing ? null : this._phaseOptions(session, options)
     });
   }
 };

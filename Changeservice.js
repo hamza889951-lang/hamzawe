@@ -129,13 +129,13 @@ const ChangeService = {
         return Result.ok({
           reply: 'لديك حجز مؤكد بالفعل. يمكنك استعادة حالة الحجز من الزر أدناه إذا لم تظهر خياراته.',
           conversationState: null,
-          deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'استعادة حالة الحجز' }] }
+          deliveryOptions: { suppressOneTapNote: true, interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'استعادة حالة الحجز' }] }
         });
       }
       return Result.ok({
         reply: 'لا يوجد لديك حجز غير مؤكَّد حاليًا لتغييره.',
         conversationState: null,
-        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
+        deliveryOptions: { suppressOneTapNote: true, interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
       });
     }
 

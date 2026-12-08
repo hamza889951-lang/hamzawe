@@ -329,6 +329,35 @@ test('T3-H3b — recovery callback is accepted inbound while unknown and doctor 
   }
 });
 
+test('T3-H3c — recovery callback is accepted by native Worker ingress and remains an exact allowlisted patient action', function() {
+  assert.strictEqual(worker.isAllowedCallbackPayload('HAMZAWE_RECOVER_BOOKING'), true);
+  assert.strictEqual(worker.isAllowedCallbackPayload('DOCTOR_APPROVE'), false);
+  const normalized = worker.normalizeTelegramUpdate({
+    update_id: 1007,
+    callback_query: {
+      id: 'cb-native-recover-1',
+      from: { id: Number(CHAT) },
+      message: { message_id: 92, date: 1794600000, chat: { id: Number(CHAT), type: 'private' } },
+      data: '/hz HAMZAWE_RECOVER_BOOKING'
+    }
+  }, Date.now(), ENV);
+  assert.strictEqual(normalized.ok, true);
+  assert.strictEqual(normalized.event.buttonPayload, 'HAMZAWE_RECOVER_BOOKING');
+
+  const tenRowKeyboard = { inline_keyboard: [] };
+  for (let day = 9; day <= 15; day++) {
+    const date = '2026-12-' + String(day).padStart(2, '0');
+    tenRowKeyboard.inline_keyboard.push([{ text: 'الأربعاء ' + date, callback_data: '/hz RESCHEDULE_SELECT_DATE:' + date }]);
+  }
+  tenRowKeyboard.inline_keyboard.push([{ text: 'رجوع', callback_data: '/hz RESCHEDULE_BACK' }]);
+  tenRowKeyboard.inline_keyboard.push([{ text: 'إلغاء', callback_data: '/hz RESCHEDULE_CANCEL' }]);
+  tenRowKeyboard.inline_keyboard.push([{ text: 'إعادة بدء الحجز', callback_data: '/hz HAMZAWE_RECOVER_BOOKING' }]);
+  assert.strictEqual(worker.validReplyMarkup(tenRowKeyboard), true,
+    'Worker accepts the full seven-date keyboard plus Back, Cancel and recovery');
+  assert.strictEqual(worker.validReplyMarkup({ inline_keyboard: tenRowKeyboard.inline_keyboard.concat([[{ text: 'غير مسموح', callback_data: '/hz HAMZAWE_CANCEL' }]]) }), false,
+    'Worker continues to reject keyboards above its ten-row bound');
+});
+
 test('T3-H4 — /hub_send relays the exact signed body to TBC and returns duplicate metadata', async function() {
   let captured;
   globalThis.fetch = async (url, init) => {

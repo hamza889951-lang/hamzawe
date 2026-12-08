@@ -581,9 +581,10 @@ test('T5-C4 — a late confirmation gets the same engine answer on both channels
   assert.ok(lastTg.reply && lastTg.reply.length > 0, 'the patient is told what happened');
   const sentText = tg.worker.sent[tg.worker.sent.length - 1].text;
   assert.ok(sentText.indexOf(lastTg.reply) === 0,
-    'Telegram preserves the same patient reply before its standard one-tap guidance suffix');
+    'Telegram preserves the same patient reply while the recovery-only suffix is suppressed');
   if (lastTg.buttons.indexOf('HAMZAWE_RECOVER_BOOKING') !== -1) {
-    assert.ok(sentText.indexOf('ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.') !== -1);
+    assert.strictEqual(sentText.indexOf('ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.'), -1,
+      'patient recovery buttons suppress only the redundant one-tap suffix');
   }
 });
 
