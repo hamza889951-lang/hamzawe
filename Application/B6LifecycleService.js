@@ -1221,6 +1221,30 @@ const B6LifecycleService = {
       );
     }
 
+    // The independent recovery decision record is a mandatory gate before
+    // any terminal claim-state transition or claim deletion. If the audit
+    // append is unavailable/ambiguous, retain the recovery fence.
+    var preReleaseAudit = this._appendRecoveryAudit(
+      ctx,
+      authorizationContext,
+      recoveryDecision.type,
+      'TERMINAL_PROVEN',
+      'RELEASE_PENDING_APPROVED',
+      this._details({
+        terminalClaimCleanup: true,
+        terminalProof: true,
+        priorTerminalState: lifecycle.lifecycle_state,
+        preReleaseApproval: true
+      })
+    );
+    if (!preReleaseAudit.ok) {
+      return Result.fail(
+        'B6_RECOVERY_AUDIT_PERSISTENCE_UNKNOWN',
+        'Terminal claim cleanup audit is ambiguous; ownership claim remains fenced',
+        { error: preReleaseAudit.error, recoveryOwnerToken: ctx.ownerToken }
+      );
+    }
+
     var pending = this.recordCheckpoint(
       ctx,
       this.LIFECYCLE_STATES.RELEASE_PENDING,
