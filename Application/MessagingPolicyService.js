@@ -231,11 +231,15 @@ const MessagingPolicyService = {
     if (typeof TelegramAdapter === 'undefined' || !TelegramAdapter.isEnabled()) {
       return Result.fail('TELEGRAM_DISABLED', 'Telegram channel is not enabled');
     }
+    var sendPolicy = deliveryOptions && deliveryOptions.suppressOneTapNote === true
+      ? { suppressOneTapNote: true }
+      : undefined;
     return TelegramAdapter.sendMessage(
       channelContext.externalId,
       text,
       TelegramAdapter.buildReplyMarkup(deliveryOptions),
-      'rp_' + channelContext.requestKey
+      'rp_' + channelContext.requestKey,
+      sendPolicy
     );
   },
 

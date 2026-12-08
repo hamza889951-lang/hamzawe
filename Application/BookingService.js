@@ -300,7 +300,7 @@ const BookingService = {
       return Result.ok({
         reply: 'تم حجز الموعد مؤقتاً، لكن تعذّر حفظ حالة المحادثة. لم يتم تأكيد الحجز. استخدم زر إعادة بدء الحجز لاستعادة الجلسة بأمان.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_NAME,
-        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
+        deliveryOptions: { suppressOneTapNote: true, interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
       });
     }
 
@@ -349,7 +349,7 @@ const BookingService = {
       return Result.ok({
         reply: 'تعذّر تحديد الموعد المرتبط بجلسة الحجز. لم يتم إجراء أي تغيير على المواعيد. يمكنك استعادة الجلسة بأمان.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION,
-        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
+        deliveryOptions: { suppressOneTapNote: true, interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
       });
     }
 
@@ -384,7 +384,7 @@ const BookingService = {
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION
       };
       if (recoverable) {
-        failure.deliveryOptions = {
+        failure.deliveryOptions = { suppressOneTapNote: true,
           interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }]
         };
       }
@@ -397,7 +397,7 @@ const BookingService = {
       return Result.ok({
         reply: 'تم تأكيد حجزك بالفعل، لكن تعذّر تحديث حالة المحادثة. لم يتم إلغاء الحجز. اضغط الزر لاستعادة حالة حجزك.',
         conversationState: Config.VOCABULARY.CONVERSATION_STATE.WAITING_CONFIRMATION,
-        deliveryOptions: { interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
+        deliveryOptions: { suppressOneTapNote: true, interactiveButtons: [{ id: 'HAMZAWE_RECOVER_BOOKING', title: 'إعادة بدء الحجز' }] }
       });
     }
 

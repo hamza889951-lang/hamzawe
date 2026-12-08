@@ -36,7 +36,7 @@ const TelegramAdapter = {
   },
 
   MAX_REPLY_LENGTH: 4096,
-  MAX_INLINE_BUTTONS: 3,
+  MAX_INLINE_BUTTONS: 10,
   MAX_BUTTON_TEXT: 40,
   CALLBACK_PREFIX: '/hz ',
   DEFAULT_CONTACT_LABEL: 'مشاركة رقمي',
@@ -60,7 +60,7 @@ const TelegramAdapter = {
     HAMZAWE_START_BOOKING: 'حجز موعد',
     HAMZAWE_RECOVER_BOOKING: 'إعادة بدء الحجز',
     RESCHEDULE_NEAREST: 'أقرب المواعيد',
-    RESCHEDULE_THIS_WEEK: 'هذا الأسبوع',
+    RESCHEDULE_THIS_WEEK: 'الأيام السبعة القادمة',
     RESCHEDULE_NEXT_WEEK: 'الأسبوع القادم',
     RESCHEDULE_CUSTOM_DATE: 'تاريخ مخصص',
     RESCHEDULE_SELECT_DATE: 'تاريخ محدد',
@@ -216,7 +216,7 @@ const TelegramAdapter = {
     if (Array.isArray(deliveryOptions.interactiveButtons)) {
       for (i = 0; i < deliveryOptions.interactiveButtons.length; i++) {
         var b = deliveryOptions.interactiveButtons[i];
-        entries.push({ id: b && b.id, title: b && b.title });
+        entries.push({ id: b && b.id, title: b && b.title, description: b && b.description });
       }
     } else if (Array.isArray(deliveryOptions.buttonPayloads)) {
       for (i = 0; i < deliveryOptions.buttonPayloads.length; i++) {
@@ -240,9 +240,12 @@ const TelegramAdapter = {
         continue;
       }
       var title = typeof entries[i].title === 'string' && entries[i].title.trim()
-        ? entries[i].title.trim().slice(0, this.MAX_BUTTON_TEXT)
+        ? entries[i].title.trim()
         : (kindLabels && kindLabels[id]) || this.PATIENT_BUTTON_LABELS[id];
-      rows.push([{ text: title, callback_data: this.CALLBACK_PREFIX + id }]);
+      if (typeof entries[i].description === 'string' && entries[i].description.trim()) {
+        title += ' — ' + entries[i].description.trim();
+      }
+      rows.push([{ text: title.slice(0, this.MAX_BUTTON_TEXT), callback_data: this.CALLBACK_PREFIX + id }]);
     }
     return rows.length > 0 ? { inline_keyboard: rows } : null;
   },
@@ -273,7 +276,8 @@ const TelegramAdapter = {
     ));
     var oneTapNote = 'ملاحظة: يرجى الضغط على الزر مرة واحدة فقط.';
     var outgoingText = text;
-    if (hasButtons && outgoingText.indexOf(oneTapNote) === -1) {
+    var suppressOneTapNote = !!(sendPolicy && sendPolicy.suppressOneTapNote === true);
+    if (hasButtons && !suppressOneTapNote && outgoingText.indexOf(oneTapNote) === -1) {
       outgoingText = outgoingText.slice(0, Math.max(0, this.MAX_REPLY_LENGTH - oneTapNote.length - 2)) + '\n\n' + oneTapNote;
     }
     var payload = {

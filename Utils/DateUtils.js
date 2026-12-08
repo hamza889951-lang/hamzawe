@@ -190,6 +190,30 @@ const DateUtils = {
     return Result.ok({ startDate: start, endDateExclusive: end });
   },
 
+  /** Return a clinic-local rolling calendar-date range [today, today + days). */
+  clinicRollingDaysRange(now, days) {
+    const instant = now || Clock.now();
+    const count = Number(days === undefined ? 7 : days);
+    if (!this._isDate(instant) || !Number.isInteger(count) || count < 1 || count > 31) {
+      return Result.fail('INVALID_CLINIC_ROLLING_RANGE', 'A valid instant and day count from 1 to 31 are required');
+    }
+    const startDate = this.formatClinicDate(instant);
+    if (!startDate) {
+      return Result.fail('INVALID_CLINIC_ROLLING_RANGE', 'Could not derive clinic-local start date');
+    }
+    const parts = startDate.split('-').map(Number);
+    const end = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + count));
+    const endDateExclusive = [
+      String(end.getUTCFullYear()).padStart(4, '0'),
+      String(end.getUTCMonth() + 1).padStart(2, '0'),
+      String(end.getUTCDate()).padStart(2, '0')
+    ].join('-');
+    if (startDate >= endDateExclusive) {
+      return Result.fail('INVALID_CLINIC_ROLLING_RANGE', 'Could not derive rolling date boundaries');
+    }
+    return Result.ok({ startDate: startDate, endDateExclusive: endDateExclusive });
+  },
+
   /** Format an epoch millisecond value as clinic-local YYYY-MM-DD. */
   formatClinicDateFromEpoch(timestampMs) {
     if (timestampMs === null || timestampMs === undefined) return '';
@@ -209,6 +233,17 @@ const DateUtils = {
   /** Display format is canonical too: YYYY-MM-DD. */
   formatDateDisplay(dateValue) {
     return DateUtils.normalizeDate(dateValue) || '';
+  },
+
+  /** Display a clinic-local date as Arabic weekday + DD-MM-YYYY. */
+  formatClinicWeekdayDateDisplay(dateValue) {
+    const normalized = DateUtils.normalizeDate(dateValue);
+    if (!normalized) return '';
+    const parts = normalized.split('-').map(Number);
+    const weekday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+    const weekdays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    return weekdays[weekday] + ' ' + parts[2].toString().padStart(2, '0') + '-' +
+      parts[1].toString().padStart(2, '0') + '-' + String(parts[0]).padStart(4, '0');
   },
 
   /** Display format is canonical too: HH:mm. */
