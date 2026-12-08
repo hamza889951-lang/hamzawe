@@ -1242,7 +1242,8 @@ const B6LifecycleService = {
       );
     }
 
-    var freeResult = SlotRepository.atomicUpdate(ctx.oldSlotId, function(freshSlot) {
+    var freeResult = SlotRepository.atomicUpdateForB6Lifecycle(
+      ctx.oldSlotId, ctx.phone, ctx.operationId, ctx.ownerToken, function(freshSlot) {
       if (freshSlot.status !== Config.VOCABULARY.STATUS.CONFIRMED || freshSlot.phone !== ctx.phone) {
         return Result.fail('B6_RECOVERY_SLOT_IDENTITY_NOT_PROVEN', 'Fresh Slot no longer matches recovery target');
       }
