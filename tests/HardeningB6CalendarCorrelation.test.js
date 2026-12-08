@@ -108,6 +108,19 @@ function testMultipleCorrelatedEventsFailClosed() {
   assert.strictEqual(createCalls, 0);
 }
 
+function testKnownEventInspectionAcceptsDescriptionMarkerWhenTagWriteFailed() {
+  reset();
+  const p = params();
+  const marker = sandbox.GoogleCalendar._operationMarker(p.operationId);
+  events.push(makeEvent('EVENT_ORPHAN', marker));
+  const inspected = sandbox.GoogleCalendar.inspectLifecycleEvent(
+    'EVENT_ORPHAN', p.calendarId, p.operationId
+  );
+  assert.strictEqual(inspected.status, 'MATCH');
+  assert.strictEqual(inspected.operationId, p.operationId);
+  assert.strictEqual(inspected.correlationSource, 'DESCRIPTION_MARKER');
+}
+
 function testCorrelationLookupFindsDescriptionMarkerWithoutTag() {
   reset();
   const p = params();
@@ -125,7 +138,8 @@ const tests = [
   ['Calendar create/tag failure is reconciled on retry without duplicate event', testCreateTagFailureIsReconciledOnRetry],
   ['same operation reuses existing correlated event', testTaggedEventIsReusedWithoutDuplicateCreation],
   ['multiple correlated events fail closed', testMultipleCorrelatedEventsFailClosed],
-  ['description marker recovers an event without operation tag', testCorrelationLookupFindsDescriptionMarkerWithoutTag]
+  ['description marker recovers an event without operation tag', testCorrelationLookupFindsDescriptionMarkerWithoutTag],
+  ['known event inspection accepts description marker when tag write failed', testKnownEventInspectionAcceptsDescriptionMarkerWhenTagWriteFailed]
 ];
 
 let passed = 0;
