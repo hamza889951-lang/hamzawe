@@ -101,7 +101,7 @@ const B6LifecycleService = {
       calendarEventId: '',
       calendarId: '',
       calendarCorrelationId: data.operationId,
-      recoveryCaseId: '',
+      recoveryCaseId: data.recoveryCaseId || '',
       lifecycleState: this.LIFECYCLE_STATES.ACTIVE_PRE_EFFECT,
       ownershipState: data.ownershipState,
       lastCheckpoint: '',
@@ -573,6 +573,7 @@ const B6LifecycleService = {
             (row.lifecycle_state === this.LIFECYCLE_STATES.UNRESOLVED ||
              row.lifecycle_state === this.LIFECYCLE_STATES.RECOVERY_REQUIRED ||
              row.lifecycle_state === this.LIFECYCLE_STATES.RELEASE_PENDING),
+          inspectable: !!row.recovery_case_id,
           reconciliationRequired: !!row._inventoryOnly
         };
       }, this)
@@ -605,12 +606,14 @@ const B6LifecycleService = {
       });
       var lifecycle = rows.length ? rows[rows.length - 1] : null;
       if (!lifecycle) return Result.fail('B6_RECOVERY_CASE_NOT_FOUND', 'Recovery case does not exist');
-      if ([B6LifecycleService.LIFECYCLE_STATES.UNRESOLVED,
+      if ([B6LifecycleService.LIFECYCLE_STATES.ACTIVE_PRE_EFFECT,
+           B6LifecycleService.LIFECYCLE_STATES.ACTIVE_POST_EFFECT,
+           B6LifecycleService.LIFECYCLE_STATES.UNRESOLVED,
            B6LifecycleService.LIFECYCLE_STATES.RECOVERY_REQUIRED,
            B6LifecycleService.LIFECYCLE_STATES.RELEASE_PENDING].indexOf(
              lifecycle.lifecycle_state) === -1) {
         return Result.fail('B6_RECOVERY_NOT_ELIGIBLE',
-          'Only unresolved or release-pending cases can be inspected for recovery',
+          'Only active, unresolved, or release-pending cases can be inspected',
           { lifecycleState: lifecycle.lifecycle_state });
       }
       var ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(lifecycle.phone);
