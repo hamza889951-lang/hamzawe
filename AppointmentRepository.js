@@ -324,6 +324,47 @@ const AppointmentRepository = {
     });
   },
 
+  /**
+   * Read-only inventory of B6 ownership claims for reconciliation.
+   * The caller receives only operational identifiers/state; owner tokens and
+   * raw PropertiesService values are never exposed.
+   */
+  listB6LifecycleOwnershipClaims() {
+    return Lock.runExclusive('b6-lifecycle-claims-inventory', function() {
+      try {
+        const all = PropertiesService.getScriptProperties().getProperties();
+        const prefix = 'b6_lifecycle_claim:';
+        const claims = [];
+        Object.keys(all || {}).forEach(function(key) {
+          if (key.indexOf(prefix) !== 0) return;
+          const phone = key.slice(prefix.length);
+          try {
+            const claim = JSON.parse(all[key]);
+            if (!claim || typeof claim !== 'object') throw new Error('CLAIM_NOT_OBJECT');
+            claims.push({
+              phone: phone,
+              operation_id: claim.operation_id || '',
+              ownershipState: claim.ownershipState || '',
+              recoveryCaseId: claim.recoveryCaseId || '',
+              malformed: false
+            });
+          } catch (parseError) {
+            claims.push({
+              phone: phone,
+              operation_id: '',
+              ownershipState: 'MALFORMED',
+              recoveryCaseId: '',
+              malformed: true
+            });
+          }
+        });
+        return Result.ok(claims);
+      } catch (e) {
+        return Result.fail('B6_OWNERSHIP_INVENTORY_READ_FAILED', e.message, e.stack);
+      }
+    });
+  },
+
   getB6LifecycleOwnership(phone) {
     const key = this._b6LifecycleClaimKey(phone);
 
