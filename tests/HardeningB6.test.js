@@ -1082,6 +1082,68 @@ test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable r
   assert.strictEqual(JSON.stringify(item).indexOf(PHONE), -1);
 });
 
+test('B6-R5-2 — residual claim after terminal CHANGE is cleaned only after live terminal proof', function() {
+  reset();
+  const completed = publicChange();
+  assert.strictEqual(completed.ok, true);
+  const terminal = latest(PHONE);
+  assert.strictEqual(terminal.lifecycle_state, 'RELEASED');
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: terminal.operation_id,
+    phone: PHONE,
+    ownerToken: 'STALE_TERMINAL_OWNER',
+    recoveryCaseId: terminal.recovery_case_id,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: terminal.old_slot_id
+  });
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  const item = listed.data.cases.find(function(row) { return row.operationId === terminal.operation_id; });
+  assert.ok(item);
+  assert.strictEqual(item.lifecycleState, 'CLAIM_WITH_TERMINAL_OR_NONBLOCKING_JOURNAL');
+  assert.strictEqual(item.actionable, true);
+
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    terminal.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLEANUP_TERMINAL_CLAIM' }
+  );
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.data.terminalClaimCleanup, true);
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(free('OLD').status, 'FREE');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+  assert.strictEqual(createdEventCount, 1,
+    'terminal claim cleanup must not create another Calendar event');
+});
+
+test('B6-R5-3 — terminal claim cleanup rejects a claim belonging to another operation', function() {
+  reset();
+  publicChange();
+  const terminal = latest(PHONE);
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: 'B6_DIFFERENT_OPERATION',
+    phone: PHONE,
+    ownerToken: 'OTHER_OWNER',
+    recoveryCaseId: terminal.recovery_case_id,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: terminal.old_slot_id
+  });
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    terminal.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLEANUP_TERMINAL_CLAIM' }
+  );
+  assert.strictEqual(result.ok, false);
+  assert.ok(claim(PHONE));
+  assert.strictEqual(JSON.parse(claim(PHONE)).operation_id, 'B6_DIFFERENT_OPERATION');
+});
+
 test('B6-R5-1 — active pre-effect lifecycle cases are inspectable but not actionable', function() {
   reset();
   sandbox.B6LifecycleRepository.ensureStore();
