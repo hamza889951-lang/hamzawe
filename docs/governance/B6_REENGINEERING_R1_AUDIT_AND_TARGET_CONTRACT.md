@@ -197,3 +197,26 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **Safety boundary** — inspection does not grant permission to recover or release. Active states remain non-actionable; no TTL or automatic takeover is introduced because a running Apps Script execution cannot be proven dead merely from elapsed time or a missing checkpoint.
 - **Compatibility** — the existing recovery_case_id journal column is reused; no schema migration or change to M1/M2 terminal states.
 - **Test added** — B6-R5-1 proves an ACTIVE_PRE_EFFECT case appears as inspectable/non-actionable and inspection leaves lifecycle rows unchanged.
+
+## 13. R3 lifecycle transition matrix and checkpoint decision
+
+| Current evidence/state | Permitted next state | Required proof | Automatic resource release |
+|---|---|---|---|
+| No confirmed appointment | REJECTED_NO_EFFECT | Availability query succeeds and returns zero confirmed rows | No claim is created |
+| Claim acquired, initial journal absent | Reconciliation required / inspect only | Current claim identity plus read-only Availability and Calendar evidence | Never automatic; execution may still be in flight |
+| ACTIVE_PRE_EFFECT | ACTIVE_POST_EFFECT or UNRESOLVED | Each subsequent Availability/Calendar side effect is preceded/followed by its own checkpoint; ambiguity becomes UNRESOLVED | No TTL takeover |
+| ACTIVE_POST_EFFECT | Terminal proof or UNRESOLVED | Fresh Availability ownership/state + authoritative Calendar evidence | Only after complete terminal proof and RELEASE_PENDING |
+| UNRESOLVED / RECOVERY_REQUIRED | HELD_RECOVERY then terminal proof or remain unresolved | Trusted Doctor context, matching operation/case, recovery owner fence, live Availability/Calendar reconciliation | Only after full terminal proof |
+| RESOLVED_CHANGE / RESOLVED_CANCEL | RELEASE_PENDING | Independent terminal proof | No release before RELEASE_PENDING |
+| RELEASE_PENDING + matching claim | RELEASED after exact token release | Re-verified terminal proof and current claim identity | Conditional release only |
+| RELEASE_PENDING + absent claim | RELEASED after trusted closure | Re-verified terminal proof and closure record | No slot mutation |
+| RELEASED | Terminal | Journal terminal evidence; no live claim | No further mutation |
+
+**Checkpoint minimization decision (VERIFIED from current call sites):** keep the distinct CHANGE checkpoints for replacement reservation, replacement confirmation, Calendar create attempt, Calendar create result, Calendar ID persistence, old Calendar delete attempt/result, and old slot release. Each brackets a different Availability or external Calendar side effect and closes a distinct crash/timeout window. CANCEL similarly retains target verification, Calendar delete attempt/result, and slot release. Collapsing these into fewer writes would erase whether a side effect was attempted, acknowledged, or durably attached to Availability; no safe reduction is justified by current evidence. The R3 simplification is instead to allocate one recovery identity with the claim, remove Recovery Audit from admission, and make claim/journal disagreement visible.
+
+## 14. R7 metrics contract verification
+
+- **VERIFIED** — M1 `MetricsService` counts only exact terminal pairs: RESOLVED_CANCEL + TERMINAL_CANCEL_PROVEN and RESOLVED_CHANGE + TERMINAL_CHANGE_PROVEN, deduplicated by non-empty operation_id.
+- **VERIFIED** — M2 `RateFoundationService` reconstructs appointment episodes from distinct terminal operation IDs and Availability evidence; it treats conflicting identities as period-scoped unavailable evidence rather than guessing or using last-row-wins.
+- **VERIFIED** — M1 tests (`HardeningM1.test.js`, `HardeningM1B.test.js`) cover terminal-pair filtering, duplicate operation IDs, missing identities, and source-read failures. M2 tests (`HardeningM2.test.js`, `HardeningM2Rules.test.js`) cover duplicate terminal operations and conflicting operation/slot identity.
+- **R7 decision** — no MetricsService or RateFoundationService behavior change is justified. R3/R4 additions preserve the existing terminal state/checkpoint pairs and operation_id identity; intermediate, unresolved, recovery, and release-pending rows remain excluded from terminal counts.
