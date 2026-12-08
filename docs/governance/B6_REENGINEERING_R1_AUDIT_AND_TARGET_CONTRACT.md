@@ -188,3 +188,12 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **Compatibility** — legacy events remain readable through the existing operation tag. No Sheets schema or historical row migration was introduced.
 - **Tests added** — HardeningB6CalendarCorrelation.test.js covers create-success/tag-failure/retry, idempotent reuse, duplicate ambiguity, and description-marker discovery.
 - **Residual limitation** — this preflight+marker design prevents sequential retry duplicates and recovers tag-write failures. CalendarApp does not provide an atomic compare-and-create primitive here; simultaneous external creates outside the same B6 owner execution remain a risk to be assessed in R8 and the operational recovery contract.
+
+## 12. R3/R5 implementation note — stable recovery identity and active inspection
+
+- **R3 change** — each newly acquired B6 claim now receives a recovery-case identifier in the same PropertiesService write as operation ID and owner token. The initial OWNERSHIP_ACQUIRED journal checkpoint carries that same identifier.
+- **R5 change** — recovery inventory marks journal-backed active pre-effect and post-effect cases as inspectable while keeping them non-actionable for recovery mutation.
+- **R5 change** — doctor-only read-only inspection now accepts ACTIVE_PRE_EFFECT and ACTIVE_POST_EFFECT as well as unresolved/release-pending states. This exposes the live Availability/Calendar evidence without taking over ownership.
+- **Safety boundary** — inspection does not grant permission to recover or release. Active states remain non-actionable; no TTL or automatic takeover is introduced because a running Apps Script execution cannot be proven dead merely from elapsed time or a missing checkpoint.
+- **Compatibility** — the existing recovery_case_id journal column is reused; no schema migration or change to M1/M2 terminal states.
+- **Test added** — B6-R5-1 proves an ACTIVE_PRE_EFFECT case appears as inspectable/non-actionable and inspection leaves lifecycle rows unchanged.
