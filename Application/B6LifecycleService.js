@@ -661,7 +661,7 @@ const B6LifecycleService = {
              B6LifecycleService.LIFECYCLE_STATES.RELEASED].indexOf(
                lifecycle.lifecycle_state) === -1) {
           return Result.fail('B6_RECOVERY_NOT_ELIGIBLE',
-            'Only active, unresolved, or release-pending cases can be inspected',
+            'Only active, unresolved, release-pending, or terminal cases can be inspected',
             { lifecycleState: lifecycle.lifecycle_state });
         }
         ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(lifecycle.phone);
@@ -752,7 +752,7 @@ const B6LifecycleService = {
     if (!recoveryDecision || !this._isAllowedRecoveryDecision(recoveryDecision.type)) {
       return Result.fail(
         'B6_RECOVERY_DECISION_INVALID',
-        'Recovery decision must be RESOLVE_CHANGE, RESOLVE_CANCEL, or CLOSE_RELEASE_PENDING'
+        'Recovery decision must be RESOLVE_CHANGE, RESOLVE_CANCEL, CLOSE_RELEASE_PENDING, or CLEANUP_TERMINAL_CLAIM'
       );
     }
 
