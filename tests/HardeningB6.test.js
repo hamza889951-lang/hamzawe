@@ -876,6 +876,8 @@ test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external e
   const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Application/B6LifecycleService.js'), 'utf8');
   const whatsAppAdapter = fs.readFileSync(path.join(ROOT, 'Infrastructure/WhatsAppAdapter.js'), 'utf8');
   const telegramAdapter = fs.readFileSync(path.join(ROOT, 'Infrastructure/TelegramAdapter.js'), 'utf8');
+  const routerSource = fs.readFileSync(path.join(ROOT, 'Core/Router.js'), 'utf8');
+  const rescheduleSource = fs.readFileSync(path.join(ROOT, 'Application/PatientRescheduleService.js'), 'utf8');
   const calendarSource = fs.readFileSync(path.join(ROOT, 'Infrastructure/GoogleCalendar.js'), 'utf8');
 
   const fenceStart = appointmentSource.indexOf('atomicUpdateB6OwnedSlot(');
@@ -891,6 +893,15 @@ test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external e
 
   assert.strictEqual(whatsAppAdapter.indexOf('B6LifecycleService'), -1);
   assert.strictEqual(telegramAdapter.indexOf('B6LifecycleService'), -1);
+  assert.strictEqual(whatsAppAdapter.indexOf('ChangeService'), -1);
+  assert.strictEqual(telegramAdapter.indexOf('ChangeService'), -1);
+  assert.strictEqual(whatsAppAdapter.indexOf('CancelService'), -1);
+  assert.strictEqual(telegramAdapter.indexOf('CancelService'), -1);
+  assert.ok(routerSource.indexOf('PatientRescheduleService.begin(phone, Config.VOCABULARY.STATUS.CONFIRMED') !== -1);
+  assert.ok(routerSource.indexOf('CancelService.cancelAppointment(phone)') !== -1);
+  assert.strictEqual((rescheduleSource.match(/ChangeService\\.changeConfirmedAppointment/g) || []).length, 1,
+    'both verified patient channels must converge on the same B6 CHANGE application service');
+  assert.ok(rescheduleSource.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1);
   assert.ok(lifecycleSource.indexOf('begin: function(phone, command)') !== -1);
   assert.strictEqual(lifecycleSource.indexOf('class B6LifecycleEngine'), -1);
   assert.strictEqual(calendarSource.indexOf('LockService'), -1);
