@@ -695,6 +695,30 @@ test('B6-23 — RELEASE_PENDING journal blocks normal admission until CLOSE_RELE
   assert.ok(allowed.data.reply.indexOf('تم إلغاء') !== -1);
 });
 
+test('B6-R5-2 — CLOSE_RELEASE_PENDING safely reconciles a matching residual RELEASE_PENDING claim', function() {
+  reset();
+  propertyDeleteFailure = true;
+  const completed = publicChange();
+  assert.strictEqual(completed.ok, true);
+  const recoveryCaseId = latest(PHONE).recovery_case_id;
+  const residualClaim = JSON.parse(claim(PHONE));
+  assert.strictEqual(residualClaim.ownershipState, 'RELEASE_PENDING');
+  assert.strictEqual(residualClaim.operation_id, latest(PHONE).operation_id);
+
+  propertyDeleteFailure = false;
+  const closed = sandbox.B6LifecycleService.recoverRecoveryCase(
+    recoveryCaseId,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLOSE_RELEASE_PENDING' }
+  );
+  assert.strictEqual(closed.ok, true);
+  assert.strictEqual(closed.data.lifecycleState, 'RELEASED');
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(free('OLD').status, 'FREE');
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+});
+
 test('B6-24 — CLOSE_RELEASE_PENDING requires the recovery execution token on re-entry', function() {
   reset();
   failReleasedCheckpoint = true;
