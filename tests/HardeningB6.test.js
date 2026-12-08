@@ -807,7 +807,6 @@ test('B6-28 — structural: dedicated stores, operation tag, and no public recov
 
 test('B6-29 — structural: no TTL/automatic takeover; confirmed lifecycle writes use owner fencing', function() {
   const appointmentSource = fs.readFileSync(path.join(ROOT, 'AppointmentRepository.js'), 'utf8');
-  const slotRepositorySource = fs.readFileSync(path.join(ROOT, 'Repositories/SlotRepository.js'), 'utf8');
   const changeSource = fs.readFileSync(path.join(ROOT, 'Changeservice.js'), 'utf8');
   const cancelSource = fs.readFileSync(path.join(ROOT, 'Application/CancelService.js'), 'utf8');
   assert.ok(appointmentSource.indexOf("'b6_lifecycle_claim:' + phone") !== -1);
