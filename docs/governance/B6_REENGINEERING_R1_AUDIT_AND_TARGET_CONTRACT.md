@@ -247,3 +247,10 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **Idempotency / safety** — no slot or Calendar mutation is performed by this closure path. A matching claim is only fenced to the recovery owner, then re-verified terminal proof and the existing recovery-audit approval precede RELEASE_PENDING release and RELEASED checkpoint.
 - **Audit accuracy** — closure evidence records whether a prior claim was present and matched; it no longer incorrectly asserts `claimAbsent` for the residual-claim case.
 - **Test added** — B6-R5-2 injects PropertiesService deletion failure after terminal proof, confirms the residual RELEASE_PENDING claim, then retries closure and verifies exact claim removal without changing the already-correct appointment state.
+
+## 17. R6 recovery-audit data minimization
+
+- **R6 change** — new B6_RECOVERY_AUDIT rows store only the last four phone digits in the existing phone column; the full phone is not duplicated into the secondary audit ledger.
+- **R6 change** — the raw phone string is also redacted from evidence_summary before append. Recovery case ID and operation ID remain the join keys to the authoritative lifecycle journal.
+- **Compatibility** — no column/schema migration; historical rows remain unchanged and readable. New rows are intentionally less identifying.
+- **Test added** — B6-R6-2 verifies that the new audit row contains only the phone suffix and that neither full phone nor ownerToken appears in evidence_summary.
