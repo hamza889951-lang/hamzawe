@@ -150,13 +150,13 @@ A stage is not complete until its own regression suite and all dependent tests p
 **Implementation branch:** `refactor/b6-lifecycle-reengineering`
 
 - Added `AppointmentRepository.withB6LifecycleOwnership(phone, operationId, ownerToken, mutationFn)`. It reads the current claim while holding the same ScriptLock used by claim state changes, verifies phone + operation ID + current owner token, and permits only `HELD_ACTIVE` or `HELD_RECOVERY`.
-- Added `SlotRepository.atomicUpdateForB6Lifecycle(...)`. It executes that owner check and the existing fresh-read / decision / checked Availability write in the same critical section via `_atomicUpdateWithoutLock`; it does not nest LockService acquisition.
-- Routed confirmed CHANGE's replacement reservation, confirmation, Calendar event ID persistence, and old-slot release through the fenced mutation API.
-- Routed confirmed CANCEL's target-slot release and B6 Recovery's owned-slot release through the same API.
+- Added `AppointmentRepository.atomicUpdateB6OwnedSlot(...)`. It holds the claim fence and delegates the fresh-read / decision / checked Availability write to `SlotRepository.atomicUpdateWithinScriptLock`; it does not nest LockService acquisition or introduce a reverse repository dependency.
+- Routed confirmed CHANGE's replacement reservation, confirmation, Calendar event ID persistence, and old-slot release through `AppointmentRepository.atomicUpdateB6OwnedSlot`.
+- Routed confirmed CANCEL's target-slot release and B6 Recovery's owned-slot release through the same `AppointmentRepository.atomicUpdateB6OwnedSlot` boundary.
 - Left the separate unconfirmed/reserved change path on ordinary `atomicUpdate`; it is not a B6 confirmed-appointment lifecycle and must not require a B6 claim.
 - Kept Calendar API calls outside ScriptLock. No safe takeover or TTL was introduced. A future takeover must reconcile external Calendar effects before changing ownership; the new fence ensures an old owner cannot perform a later Availability mutation after its token is replaced.
 - Added `B6-R2-1` in `HardeningB6.test.js` to inject an ownership-token change between reservation and confirmation and assert the stale owner cannot confirm the slot or proceed to Calendar creation.
-- Added `HardeningB6OwnershipFencing.test.js` to exercise the real AppointmentRepository + SlotRepository fence: current owner success, stale token rejection, operation mismatch rejection, unresolved-state rejection, and recovery-owner token behavior.
+- Added `HardeningB6OwnershipFencing.test.js` to exercise the real AppointmentRepository + SlotRepository mutation boundary: current owner success, stale token rejection, operation mismatch rejection, unresolved-state rejection, and recovery-owner token behavior.
 
 **R2 safety boundary:** the ScriptLock is global and non-reentrant in Apps Script. Therefore the fenced callback must remain a short Availability read/decision/write only; it must not call Calendar, messaging, or another lock-taking repository. Existing Calendar effects remain outside the critical section and are not claimed to be atomically fenced by LockService.
 
