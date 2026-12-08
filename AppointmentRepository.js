@@ -351,6 +351,8 @@ const AppointmentRepository = {
             claims.push({
               phone: phone,
               operation_id: claim.operation_id || '',
+              command: claim.command || '',
+              oldSlotId: claim.oldSlotId || '',
               ownershipState: claim.ownershipState || '',
               recoveryCaseId: claim.recoveryCaseId || '',
               malformed: false
