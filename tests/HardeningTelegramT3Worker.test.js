@@ -343,6 +343,19 @@ test('T3-H3c — recovery callback is accepted by native Worker ingress and rema
   }, Date.now(), ENV);
   assert.strictEqual(normalized.ok, true);
   assert.strictEqual(normalized.event.buttonPayload, 'HAMZAWE_RECOVER_BOOKING');
+
+  const tenRowKeyboard = { inline_keyboard: [] };
+  for (let day = 9; day <= 15; day++) {
+    const date = '2026-12-' + String(day).padStart(2, '0');
+    tenRowKeyboard.inline_keyboard.push([{ text: 'الأربعاء ' + date, callback_data: '/hz RESCHEDULE_SELECT_DATE:' + date }]);
+  }
+  tenRowKeyboard.inline_keyboard.push([{ text: 'رجوع', callback_data: '/hz RESCHEDULE_BACK' }]);
+  tenRowKeyboard.inline_keyboard.push([{ text: 'إلغاء', callback_data: '/hz RESCHEDULE_CANCEL' }]);
+  tenRowKeyboard.inline_keyboard.push([{ text: 'إعادة بدء الحجز', callback_data: '/hz HAMZAWE_RECOVER_BOOKING' }]);
+  assert.strictEqual(worker.validReplyMarkup(tenRowKeyboard), true,
+    'Worker accepts the full seven-date keyboard plus Back, Cancel and recovery');
+  assert.strictEqual(worker.validReplyMarkup({ inline_keyboard: tenRowKeyboard.inline_keyboard.concat([[{ text: 'غير مسموح', callback_data: '/hz HAMZAWE_CANCEL' }]]) }), false,
+    'Worker continues to reject keyboards above its ten-row bound');
 });
 
 test('T3-H4 — /hub_send relays the exact signed body to TBC and returns duplicate metadata', async function() {

@@ -157,6 +157,11 @@ assert.deepStrictEqual(JSON.parse(JSON.stringify(telegramMenu.data.deliveryOptio
   'RESCHEDULE_NEAREST', 'RESCHEDULE_THIS_WEEK', 'RESCHEDULE_NEXT_WEEK',
   'RESCHEDULE_CUSTOM_DATE', 'RESCHEDULE_CANCEL'
 ]);
+const whatsappMenu = service._menuReply(session, 'WHATSAPP');
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(whatsappMenu.data.deliveryOptions.interactiveList.sections[0].rows.map(x => x.id))),
+  ['RESCHEDULE_NEAREST', 'RESCHEDULE_THIS_WEEK', 'RESCHEDULE_NEXT_WEEK', 'RESCHEDULE_CUSTOM_DATE', 'RESCHEDULE_CANCEL']
+);
 
 const telegramPage = service._candidateReply(session, {
   items: [targetSlot], offset: 0, hasMore: true
@@ -357,6 +362,12 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(
   JSON.parse(JSON.stringify(dateList.data.deliveryOptions.interactiveButtons.slice(7).map(function(x) { return x.id; }))),
   ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL']
+);
+const whatsappDateList = service._searchDates(phone, session, 'THIS_WEEK', { channel: 'WHATSAPP' }, 0);
+assert.strictEqual(whatsappDateList.ok, true);
+assert.deepStrictEqual(
+  JSON.parse(JSON.stringify(whatsappDateList.data.deliveryOptions.interactiveList.sections[0].rows.map(function(x) { return x.id; }))),
+  sevenAvailableDates.map(function(date) { return 'RESCHEDULE_SELECT_DATE:' + date; }).concat(['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL'])
 );
 const invalidDateList = service._invalidReply(session, { channel: 'TELEGRAM' });
 assert.strictEqual(invalidDateList.data.deliveryOptions.interactiveButtons.length, 10);
