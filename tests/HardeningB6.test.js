@@ -60,10 +60,12 @@ let b6Sheets = {};
 let lifecycleAppendFailure = false;
 let failReleasedCheckpoint = false;
 let auditAppendFailure = false;
-function resetSheets() { b6Sheets = {}; lifecycleAppendFailure = false; failReleasedCheckpoint = false; auditAppendFailure = false; }
+let auditEnsureFailure = false;
+function resetSheets() { b6Sheets = {}; lifecycleAppendFailure = false; failReleasedCheckpoint = false; auditAppendFailure = false; auditEnsureFailure = false; }
 function clone(value) { return Object.assign({}, value); }
 sandbox.GoogleSheets = {
   getOrCreateSheet: function(name, headers) {
+    if (name === 'B6_RECOVERY_AUDIT' && auditEnsureFailure) throw new Error('AUDIT_STORE_UNAVAILABLE');
     if (!b6Sheets[name]) b6Sheets[name] = { headers: headers.slice(), rows: [] };
     return {};
   },
@@ -301,6 +303,17 @@ function free(slotId) { return slots.find(function(item) { return item.slot_id =
 
 const tests = [];
 function test(name, fn) { tests.push({ name: name, fn: fn }); }
+
+test('B6-R3-1 — recovery audit store outage does not block normal CHANGE admission or completion', function() {
+  reset();
+  auditEnsureFailure = true;
+  const result = publicChange();
+  assert.strictEqual(result.ok, true);
+  assert.ok(result.data.reply.indexOf('تم تغيير موعدك بنجاح') !== -1);
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+});
 
 test('B6-1 — normal CHANGE owns full lifecycle, proves terminal state, then releases', function() {
   reset();
