@@ -512,6 +512,22 @@ const AppointmentRepository = {
         return Result.fail('B6_OWNERSHIP_MALFORMED', e.message, e.stack);
       }
 
+      if (!claim || claim.operation_id !== operationId) {
+        return Result.fail(
+          'B6_RECOVERY_OPERATION_MISMATCH',
+          'Recovery cannot acquire a claim owned by a different lifecycle operation',
+          { expectedOperationId: operationId, actualOperationId: claim && claim.operation_id || '' }
+        );
+      }
+
+      if (claim.recoveryCaseId && claim.recoveryCaseId !== recoveryCaseId) {
+        return Result.fail(
+          'B6_RECOVERY_CASE_MISMATCH',
+          'Recovery cannot acquire a claim associated with another recovery case',
+          { expectedRecoveryCaseId: recoveryCaseId, actualRecoveryCaseId: claim.recoveryCaseId || '' }
+        );
+      }
+
       if (claim.ownershipState === 'HELD_RECOVERY') {
         if (claim.recoveryCaseId !== recoveryCaseId ||
           claim.recoveryOperatorId !== operatorId ||
