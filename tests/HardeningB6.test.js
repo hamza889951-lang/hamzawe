@@ -103,6 +103,7 @@ let slots = [];
 let failEventIdPersistence = false;
 let failOldSlotFree = false;
 let recoveryInterleave = null;
+let b6FenceInterleave = null;
 function slot(id, status, phone) {
   return {
     slot_id: id,
@@ -133,6 +134,16 @@ sandbox.SlotRepository = {
   queryResult: function(predicateFn) {
     return sandbox.Result.ok(slots.filter(predicateFn).map(clone));
   },
+  atomicUpdateForB6Lifecycle: function(slotId, phone, operationId, ownerToken, decisionFn) {
+    if (b6FenceInterleave) {
+      const interleave = b6FenceInterleave;
+      if (interleave(slotId, phone, operationId, ownerToken)) b6FenceInterleave = null;
+    }
+    return sandbox.AppointmentRepository.withB6LifecycleOwnership(
+      phone, operationId, ownerToken,
+      function() { return sandbox.SlotRepository.atomicUpdate(slotId, decisionFn); }
+    );
+  },
   atomicUpdate: function(slotId, decisionFn) {
     const persisted = slots.find(function(item) { return item.slot_id === slotId; });
     if (!persisted) return sandbox.Result.fail('SLOT_NOT_FOUND', 'missing');
@@ -141,6 +152,7 @@ sandbox.SlotRepository = {
     if (recoveryInterleave && slotId === 'OLD' && decision.data.status === sandbox.Config.VOCABULARY.STATUS.FREE) {
       const fn = recoveryInterleave;
       recoveryInterleave = null;
+  b6FenceInterleave = null;
       fn();
     }
     if (failEventIdPersistence && slotId !== 'OLD' && decision.data.calendar_event_id) {
@@ -313,6 +325,30 @@ test('B6-R3-1 — recovery audit store outage does not block normal CHANGE admis
   assert.strictEqual(claim(PHONE), undefined);
   assert.strictEqual(confirmed(PHONE).length, 1);
   assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+});
+
+test('B6-R2-1 — stale CHANGE owner cannot confirm a reserved slot after ownership token changes', function() {
+  reset();
+  b6FenceInterleave = function(slotId, phone, operationId) {
+    if (slotId !== 'A' || free('A').status !== 'RESERVED') return false;
+    const current = JSON.parse(claim(phone));
+    current.ownerToken = 'B6OWN_NEW_OWNER';
+    current.ownershipState = 'HELD_ACTIVE';
+    properties['b6_lifecycle_claim:' + phone] = JSON.stringify(current);
+    return true;
+  };
+
+  publicChange();
+
+  assert.strictEqual(free('A').status, 'RESERVED',
+    'the stale owner must not confirm the replacement slot');
+  assert.strictEqual(free('A').phone, PHONE);
+  assert.strictEqual(createdEventCount, 0,
+    'Calendar creation must not start after the fenced confirmation is rejected');
+  assert.strictEqual(JSON.parse(claim(PHONE)).ownerToken, 'B6OWN_NEW_OWNER',
+    'the newer owner claim must not be overwritten or released by the stale execution');
+  assert.strictEqual(free('OLD').status, 'CONFIRMED',
+    'the original confirmed appointment must remain protected');
 });
 
 test('B6-1 — normal CHANGE owns full lifecycle, proves terminal state, then releases', function() {
