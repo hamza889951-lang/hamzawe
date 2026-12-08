@@ -104,25 +104,6 @@ const SlotRepository = {
     return SlotRepository._atomicUpdateWithoutLock(slotId, decisionFn);
   },
 
-  /**
-   * B6 fenced Availability mutation. Ownership validation and the repository's
-   * fresh-read / checked-write sequence execute under one ScriptLock.
-   * Do not call from inside another Lock.runExclusive callback.
-   */
-  atomicUpdateForB6Lifecycle: function(slotId, phone, operationId, ownerToken, decisionFn) {
-    if (typeof decisionFn !== 'function') {
-      return Result.fail('INVALID_ATOMIC_UPDATE_DECISION', 'A slot decision callback is required');
-    }
-    return AppointmentRepository.withB6LifecycleOwnership(
-      phone,
-      operationId,
-      ownerToken,
-      function() {
-        return SlotRepository._atomicUpdateWithoutLock(slotId, decisionFn);
-      }
-    );
-  },
-
   /** ADR-017: cross-repository recovery boundary. Do not call atomicUpdate() or another lock wrapper inside. */
   runBookingRecoveryExclusive: function(operationFn) {
     if (typeof operationFn !== 'function') return Result.fail('INVALID_BOOKING_RECOVERY_OPERATION', 'A booking recovery operation callback is required');
