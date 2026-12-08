@@ -1656,7 +1656,8 @@ const B6LifecycleService = {
   _isAllowedRecoveryDecision: function(type) {
     return type === this.RECOVERY_DECISIONS.RESOLVE_CHANGE ||
       type === this.RECOVERY_DECISIONS.RESOLVE_CANCEL ||
-      type === this.RECOVERY_DECISIONS.CLOSE_RELEASE_PENDING;
+      type === this.RECOVERY_DECISIONS.CLOSE_RELEASE_PENDING ||
+      type === this.RECOVERY_DECISIONS.CLEANUP_TERMINAL_CLAIM;
   },
 
   _parseDetails: function(value) {
