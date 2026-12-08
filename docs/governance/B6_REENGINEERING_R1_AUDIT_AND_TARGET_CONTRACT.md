@@ -260,3 +260,11 @@ A stage is not complete until its own regression suite and all dependent tests p
 - Claim-only inspection returns the explicit `reconciliationStatus: NEEDS_RECONCILIATION` together with `reconciliationRequired: true` and remains non-actionable. The doctor UI receives an unambiguous state rather than inferring it from an internal lifecycle label.
 - Journal-backed active inspection is explicitly `INSPECTION_ONLY`; it does not imply permission to take over or mutate the operation.
 - Test coverage asserts the explicit result and confirms inspection leaves the original claim/token unchanged.
+
+## 18. R4/R5 Calendar create-response reconciliation
+
+- **R4 correction** — a durable operation marker alone was insufficient if Calendar created the event but the later tag write/response failed: Availability could still have an empty calendar_event_id, preventing terminal CHANGE proof.
+- **R4/R5 change** — verifyReplacementAppointment now accepts a confirmed replacement slot with no persisted event ID only under HELD_RECOVERY. It searches the operation/time window, requires exactly one correlated event, inspects that event against the operation ID, and persists its ID through atomicUpdateB6OwnedSlot using the recovery owner fence.
+- **R4/R5 change** — after the fenced Availability repair, recovery appends CALENDAR_EVENT_ID_PERSISTED when the previous durable checkpoint was CALENDAR_CREATE_ATTEMPTED or CALENDAR_CREATE_CONFIRMED. It never calls Calendar create during reconciliation.
+- **Safety** — zero or multiple correlated events, a different pre-existing Availability event ID, wrong slot owner/status, or a non-recovery caller all fail closed. Calendar lookup remains outside ScriptLock; only the short Availability write is fenced.
+- **Test added** — B6-R4-2 injects a Calendar create-success/post-create response failure, then proves doctor recovery correlates the event, persists its ID, deletes the old event, frees the old slot, and does not create a duplicate.
