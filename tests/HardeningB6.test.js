@@ -1252,6 +1252,34 @@ test('B6-R5-4 — residual claim after terminal CHANGE is cleaned only after liv
     'terminal claim cleanup must not create another Calendar event');
 });
 
+test('B6-R5-6 — terminal claim cleanup requires durable pre-release audit', function() {
+  reset();
+  publicChange();
+  const terminal = latest(PHONE);
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: terminal.operation_id,
+    phone: PHONE,
+    ownerToken: 'STALE_TERMINAL_OWNER',
+    recoveryCaseId: terminal.recovery_case_id,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: terminal.old_slot_id
+  });
+  auditAppendFailure = true;
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    terminal.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLEANUP_TERMINAL_CLAIM' }
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'B6_RECOVERY_AUDIT_PERSISTENCE_UNKNOWN');
+  const retained = JSON.parse(claim(PHONE));
+  assert.ok(retained, 'claim must remain when the independent decision audit cannot be persisted');
+  assert.strictEqual(retained.ownershipState, 'HELD_RECOVERY');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED',
+    'audit failure must occur before appending RELEASE_PENDING or RELEASED cleanup checkpoints');
+});
+
 test('B6-R5-5 — terminal claim cleanup rejects a claim belonging to another operation', function() {
   reset();
   publicChange();
