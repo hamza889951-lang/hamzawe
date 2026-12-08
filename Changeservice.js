@@ -158,8 +158,7 @@ const ChangeService = {
 
         const newSlot = reserveResult.data.slot;
 
-        const freeResult = SlotRepository.atomicUpdateForB6Lifecycle(
-          oldSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshOld) {
+        const freeResult = SlotRepository.atomicUpdate(oldSlot.slot_id, function(freshOld) {
           if (freshOld.phone !== phone) {
             return Result.fail(
               'SLOT_OWNER_MISMATCH',
@@ -556,7 +555,8 @@ const ChangeService = {
           return B6LifecycleService.enterUnresolved(ctx, 'CHECKPOINT_PERSISTENCE_UNKNOWN', checkpointResult.error);
         }
 
-        const freeResult = SlotRepository.atomicUpdate(oldSlot.slot_id, function(freshOld) {
+        const freeResult = SlotRepository.atomicUpdateForB6Lifecycle(
+          oldSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshOld) {
           if (freshOld.phone !== phone) {
             return Result.fail(
               'SLOT_OWNER_MISMATCH',
