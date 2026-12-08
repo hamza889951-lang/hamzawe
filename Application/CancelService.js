@@ -114,7 +114,8 @@ const CancelService = {
           return B6LifecycleService.enterUnresolved(ctx, 'CHECKPOINT_PERSISTENCE_UNKNOWN', checkpointResult.error);
         }
 
-        const freeResult = SlotRepository.atomicUpdate(targetSlot.slot_id, function(freshSlot) {
+        const freeResult = SlotRepository.atomicUpdateForB6Lifecycle(
+          targetSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshSlot) {
           if (freshSlot.phone !== phone) {
             return Result.fail(
               'SLOT_OWNER_MISMATCH',
