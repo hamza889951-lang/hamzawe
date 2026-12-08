@@ -899,8 +899,8 @@ test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external e
   assert.strictEqual(telegramAdapter.indexOf('CancelService'), -1);
   assert.ok(routerSource.indexOf('PatientRescheduleService.begin(phone, Config.VOCABULARY.STATUS.CONFIRMED') !== -1);
   assert.ok(routerSource.indexOf('CancelService.cancelAppointment(phone)') !== -1);
-  assert.strictEqual((rescheduleSource.match(/ChangeService\.changeConfirmedAppointment/g) || []).length, 1,
-    'both verified patient channels must converge on the same B6 CHANGE application service');
+  assert.strictEqual((rescheduleSource.match(/ChangeService\.changeConfirmedAppointment/g) || []).length, 2,
+    'normal confirmed rescheduling and RESCHEDULE_PROCESSING re-entry must both converge on the same B6 CHANGE application service');
   assert.ok(rescheduleSource.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1);
   assert.ok(lifecycleSource.indexOf('begin: function(phone, command)') !== -1);
   assert.strictEqual(lifecycleSource.indexOf('class B6LifecycleEngine'), -1);
