@@ -809,13 +809,16 @@ test('B6-29 — structural: no TTL/automatic takeover; confirmed lifecycle write
   const appointmentSource = fs.readFileSync(path.join(ROOT, 'AppointmentRepository.js'), 'utf8');
   const changeSource = fs.readFileSync(path.join(ROOT, 'Changeservice.js'), 'utf8');
   const cancelSource = fs.readFileSync(path.join(ROOT, 'Application/CancelService.js'), 'utf8');
+  const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Application/B6LifecycleService.js'), 'utf8');
   assert.ok(appointmentSource.indexOf("'b6_lifecycle_claim:' + phone") !== -1);
   assert.strictEqual(appointmentSource.indexOf('setTimeout'), -1);
   assert.strictEqual(appointmentSource.indexOf('safeTakeover'), -1);
-  assert.ok(appointmentSource.indexOf('withB6LifecycleOwnership') !== -1);
   assert.ok(appointmentSource.indexOf('atomicUpdateB6OwnedSlot') !== -1);
   assert.ok(changeSource.indexOf('B6LifecycleService.COMMANDS.CHANGE') !== -1);
   assert.ok(cancelSource.indexOf('B6LifecycleService.COMMANDS.CANCEL') !== -1);
+  assert.ok(changeSource.indexOf('AppointmentRepository.atomicUpdateB6OwnedSlot') !== -1);
+  assert.ok(cancelSource.indexOf('AppointmentRepository.atomicUpdateB6OwnedSlot') !== -1);
+  assert.ok(lifecycleSource.indexOf('AppointmentRepository.atomicUpdateB6OwnedSlot') !== -1);
 });
 
 test('B6-30 — completed RELEASED lifecycle rejects a second recovery attempt with the same recovery case', function() {
