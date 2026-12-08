@@ -177,3 +177,14 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **Safety boundary** — no automatic takeover or cleanup is introduced. The inventory fails closed if PropertiesService cannot be read.
 - **Compatibility** — no B6_LIFECYCLE or B6_RECOVERY_AUDIT schema change; existing journal rows and M1/M2 terminal semantics remain unchanged.
 - **Test added** — B6-R3-2 proves a claim-without-journal is visible, non-actionable, and does not expose the phone or owner token.
+
+## 11. R4 implementation note — Calendar create correlation and retry
+
+- **VERIFIED gap** — the previous lifecycle create path created a Calendar event and then wrote its operation tag. If tagging failed after event creation, the event existed without a discoverable tag; a repeated create could create a duplicate.
+- **R4 change** — each lifecycle event now carries a stable operation marker in its description as part of the initial Calendar create request, before the separate tag write.
+- **R4 change** — correlation lookup accepts either the explicit operation tag or the immutable description marker. This allows reconciliation of an event created before a tag-write failure.
+- **R4 change** — lifecycle create first searches the operation/time window. Exactly one match is reused; multiple matches fail closed as B6_CALENDAR_CORRELATION_AMBIGUOUS; zero matches permits creation.
+- **No external calls under LockService** — Calendar lookup/create remains outside the B6 slot-mutation critical section.
+- **Compatibility** — legacy events remain readable through the existing operation tag. No Sheets schema or historical row migration was introduced.
+- **Tests added** — HardeningB6CalendarCorrelation.test.js covers create-success/tag-failure/retry, idempotent reuse, duplicate ambiguity, and description-marker discovery.
+- **Residual limitation** — this preflight+marker design prevents sequential retry duplicates and recovers tag-write failures. CalendarApp does not provide an atomic compare-and-create primitive here; simultaneous external creates outside the same B6 owner execution remain a risk to be assessed in R8 and the operational recovery contract.
