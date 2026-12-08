@@ -1000,6 +1000,7 @@ test('B6-35 — recovery inspection is doctor-only, read-only, and exposes curre
 
 test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable reconciliation work', function() {
   reset();
+  sandbox.B6LifecycleRepository.ensureStore();
   properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
     operation_id: 'B6_ORPHAN_OPERATION',
     phone: PHONE,
