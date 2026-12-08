@@ -371,7 +371,7 @@ assert.deepStrictEqual(
   ['RESCHEDULE_BACK', 'RESCHEDULE_CANCEL', 'HAMZAWE_RECOVER_BOOKING']
 );
 assert.strictEqual(session.reschedule_search_mode, 'CUSTOM_DATE');
-assert.deepStrictEqual(session.reschedule_candidate_ids, []);
+assert.strictEqual(session.reschedule_candidate_ids.length, 0);
 const invalidCustomDate = service._invalidReply(session, { channel: 'TELEGRAM' });
 assert.deepStrictEqual(
   JSON.parse(JSON.stringify(invalidCustomDate.data.deliveryOptions.interactiveButtons.map(function(x) { return x.id; }))),
