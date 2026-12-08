@@ -1473,9 +1473,10 @@ const B6LifecycleService = {
   },
 
   _ensureStores: function() {
-    var lifecycle = B6LifecycleRepository.ensureStore();
-    if (!lifecycle.ok) return lifecycle;
-    return B6RecoveryAuditRepository.ensureStore();
+    // The lifecycle journal is required for the operation evidence contract.
+    // Recovery audit is historical/diagnostic and is written best-effort only
+    // when a recovery case is actually recorded; it must not gate admission.
+    return B6LifecycleRepository.ensureStore();
   },
 
   _isBlockingJournalRecord: function(record) {
