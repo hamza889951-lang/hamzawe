@@ -166,3 +166,14 @@ A stage is not complete until its own regression suite and all dependent tests p
 - No new Booking Engine, Router, StateMachine, booking lifecycle, tenant datastore, or channel-specific business rules.
 - No changes to WhatsApp/Telegram business semantics.
 - No merge to `main`, Apps Script deployment, `clasp push`, Worker deployment, secrets/settings change, Clinic B sync, or production Sheets edit under this task.
+
+
+## 10. R3 implementation note — claim/journal inventory gap
+
+- **VERIFIED** — admission persists the B6 Properties claim before appending OWNERSHIP_ACQUIRED; the two stores cannot be committed atomically.
+- **VERIFIED** — the previous recovery inventory was derived only from B6_LIFECYCLE rows, so a process interruption in that window was invisible to the doctor inventory.
+- **R3 change** — AppointmentRepository.listB6LifecycleOwnershipClaims() reads only the B6 claim namespace under the existing ScriptLock and returns a redacted operational projection. Owner tokens and raw property values are not exposed.
+- **R3 change** — B6LifecycleService.listRecoveryCases() merges claim inventory with journal-derived cases. Claims without a matching blocking journal, malformed claims, and claims associated with terminal/non-blocking journal rows are surfaced as reconciliationRequired and explicitly non-actionable. This is discovery only; it does not release, replace, or mutate ownership.
+- **Safety boundary** — no automatic takeover or cleanup is introduced. The inventory fails closed if PropertiesService cannot be read.
+- **Compatibility** — no B6_LIFECYCLE or B6_RECOVERY_AUDIT schema change; existing journal rows and M1/M2 terminal semantics remain unchanged.
+- **Test added** — B6-R3-2 proves a claim-without-journal is visible, non-actionable, and does not expose the phone or owner token.
