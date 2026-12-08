@@ -254,3 +254,9 @@ A stage is not complete until its own regression suite and all dependent tests p
 - **R6 change** — the raw phone string is also redacted from evidence_summary before append. Recovery case ID and operation ID remain the join keys to the authoritative lifecycle journal.
 - **Compatibility** — no column/schema migration; historical rows remain unchanged and readable. New rows are intentionally less identifying.
 - **Test added** — B6-R6-2 verifies that the new audit row contains only the phone suffix and that neither full phone nor ownerToken appears in evidence_summary.
+
+## 17. R5 reconciliation result contract
+
+- Claim-only inspection returns the explicit `reconciliationStatus: NEEDS_RECONCILIATION` together with `reconciliationRequired: true` and remains non-actionable. The doctor UI receives an unambiguous state rather than inferring it from an internal lifecycle label.
+- Journal-backed active inspection is explicitly `INSPECTION_ONLY`; it does not imply permission to take over or mutate the operation.
+- Test coverage asserts the explicit result and confirms inspection leaves the original claim/token unchanged.
