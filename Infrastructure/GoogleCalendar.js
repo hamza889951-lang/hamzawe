@@ -147,7 +147,10 @@ const GoogleCalendar = {
     }
 
     const actualOperationId = event.getTag(this.B6_OPERATION_TAG_KEY);
-    if (expectedOperationId && actualOperationId !== expectedOperationId) {
+    const markerMatches = !!expectedOperationId &&
+      typeof event.getDescription === 'function' &&
+      this._descriptionHasOperationMarker(event.getDescription(), expectedOperationId);
+    if (expectedOperationId && actualOperationId !== expectedOperationId && !markerMatches) {
       return {
         status: 'CORRELATION_MISMATCH',
         eventId: eventId,
@@ -161,7 +164,9 @@ const GoogleCalendar = {
       status: 'MATCH',
       eventId: eventId,
       calendarId: resolvedCalendarId,
-      operationId: actualOperationId || '',
+      operationId: actualOperationId || (markerMatches ? expectedOperationId : ''),
+      correlationSource: markerMatches && actualOperationId === expectedOperationId
+        ? 'TAG_AND_DESCRIPTION' : (markerMatches ? 'DESCRIPTION_MARKER' : 'TAG_OR_UNSCOPED'),
       contextResolved: true
     };
   },
