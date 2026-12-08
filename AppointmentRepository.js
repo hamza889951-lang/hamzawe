@@ -239,6 +239,10 @@ const AppointmentRepository = {
 
       const operationId = 'B6_' + ULID.generate();
       const ownerToken = 'B6OWN_' + ULID.generate();
+      // Allocate a stable inspection identity in the same durable claim write.
+      // If execution stops before the first journal append, the claim-only
+      // orphan remains discoverable and inspectable without permitting takeover.
+      const recoveryCaseId = 'RCV_' + ULID.generate();
       const ownershipState = activeAppointments.length === 1
         ? 'HELD_ACTIVE'
         : 'HELD_UNRESOLVED';
@@ -246,6 +250,7 @@ const AppointmentRepository = {
         operation_id: operationId,
         phone: phone,
         ownerToken: ownerToken,
+        recoveryCaseId: recoveryCaseId,
         ownershipState: ownershipState,
         acquiredAt: Clock.now().getTime(),
         command: command,
@@ -265,6 +270,7 @@ const AppointmentRepository = {
           status: 'RECOVERY_REQUIRED',
           operationId: operationId,
           ownerToken: ownerToken,
+          recoveryCaseId: recoveryCaseId,
           phone: phone,
           command: command,
           ownershipState: ownershipState,
@@ -277,6 +283,7 @@ const AppointmentRepository = {
         status: 'OWNERSHIP_ACQUIRED',
         operationId: operationId,
         ownerToken: ownerToken,
+        recoveryCaseId: recoveryCaseId,
         phone: phone,
         command: command,
         ownershipState: ownershipState,
