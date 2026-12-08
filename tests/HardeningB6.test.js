@@ -43,6 +43,9 @@ sandbox.PropertiesService = {
       deleteProperty: function(key) {
         if (propertyDeleteFailure) throw new Error('PROPERTY_DELETE_FAILED');
         delete properties[key];
+      },
+      getProperties: function() {
+        return Object.assign({}, properties);
       }
     };
   }
@@ -60,10 +63,12 @@ let b6Sheets = {};
 let lifecycleAppendFailure = false;
 let failReleasedCheckpoint = false;
 let auditAppendFailure = false;
-function resetSheets() { b6Sheets = {}; lifecycleAppendFailure = false; failReleasedCheckpoint = false; auditAppendFailure = false; }
+let auditEnsureFailure = false;
+function resetSheets() { b6Sheets = {}; lifecycleAppendFailure = false; failReleasedCheckpoint = false; auditAppendFailure = false; auditEnsureFailure = false; }
 function clone(value) { return Object.assign({}, value); }
 sandbox.GoogleSheets = {
   getOrCreateSheet: function(name, headers) {
+    if (name === 'B6_RECOVERY_AUDIT' && auditEnsureFailure) throw new Error('AUDIT_STORE_UNAVAILABLE');
     if (!b6Sheets[name]) b6Sheets[name] = { headers: headers.slice(), rows: [] };
     return {};
   },
@@ -130,6 +135,9 @@ sandbox.SlotRepository = {
   },
   queryResult: function(predicateFn) {
     return sandbox.Result.ok(slots.filter(predicateFn).map(clone));
+  },
+  atomicUpdateWithinScriptLock: function(slotId, decisionFn) {
+    return sandbox.SlotRepository.atomicUpdate(slotId, decisionFn);
   },
   atomicUpdate: function(slotId, decisionFn) {
     const persisted = slots.find(function(item) { return item.slot_id === slotId; });
@@ -203,6 +211,7 @@ sandbox.CommandExecutor = { execute: function(command, context, fn) { try { retu
 
 let events = {};
 let createFailure = false;
+let createAfterEffectFailure = false;
 let deleteFailure = false;
 let manyMatches = false;
 let calendarInterleave = null;
@@ -213,6 +222,10 @@ sandbox.CalendarRepository = {
     if (createFailure) return sandbox.Result.fail('CALENDAR_CREATE_OUTCOME_UNKNOWN', 'injected create failure');
     const id = 'NEW_EVENT_' + (++createdEventCount);
     events[id] = { eventId: id, operationId: params.operationId, calendarId: 'CAL_DEFAULT' };
+    if (createAfterEffectFailure) {
+      createAfterEffectFailure = false;
+      return sandbox.Result.fail('CALENDAR_CREATE_OUTCOME_UNKNOWN', 'injected post-create tag/response failure');
+    }
     return sandbox.Result.ok({ eventId: id, calendarId: 'CAL_DEFAULT', operationId: params.operationId });
   },
   inspectLifecycleAppointmentEvent: function(eventId, calendarId, expectedOperationId) {
@@ -237,8 +250,13 @@ sandbox.CalendarRepository = {
 };
 
 let alerts = [];
+let alertFailure = false;
 let logs = [];
-sandbox.B6RecoveryAlertRepository = { notifyRecoveryRequired: function(payload) { alerts.push(clone(payload)); return sandbox.Result.ok({}); } };
+sandbox.B6RecoveryAlertRepository = { notifyRecoveryRequired: function(payload) {
+  if (alertFailure) return sandbox.Result.fail('ALERT_TRANSPORT_FAILED', 'injected alert failure');
+  alerts.push(clone(payload));
+  return sandbox.Result.ok({});
+} };
 sandbox.LogRepository = { write: function(entry) { logs.push(entry); } };
 sandbox.ConversationRepository = {
   findByPhone: function() { return { state: sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED }; },
@@ -277,12 +295,14 @@ function reset() {
   failOldSlotFree = false;
   recoveryInterleave = null;
   createFailure = false;
+  createAfterEffectFailure = false;
   deleteFailure = false;
   manyMatches = false;
   calendarInterleave = null;
   createdEventCount = 0;
   events = { OLD_EVENT: { eventId: 'OLD_EVENT', operationId: '', calendarId: 'CAL_DEFAULT' } };
   alerts = [];
+  alertFailure = false;
   logs = [];
   slots = [
     slot('OLD', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, PHONE),
@@ -301,6 +321,45 @@ function free(slotId) { return slots.find(function(item) { return item.slot_id =
 
 const tests = [];
 function test(name, fn) { tests.push({ name: name, fn: fn }); }
+
+test('B6-R3-1 — recovery audit store outage does not block normal CHANGE admission or completion', function() {
+  reset();
+  auditEnsureFailure = true;
+  const result = publicChange();
+  assert.strictEqual(result.ok, true);
+  assert.ok(result.data.reply.indexOf('تم تغيير موعدك بنجاح') !== -1);
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+});
+
+test('B6-R2-1 — stale CHANGE owner cannot confirm a reserved slot after ownership token changes', function() {
+  reset();
+  const originalFencedMutation = sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot;
+  sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot = function(slotId, phone, operationId, ownerToken, decisionFn) {
+    if (slotId === 'A' && free('A').status === 'RESERVED') {
+      const current = JSON.parse(claim(phone));
+      current.ownerToken = 'B6OWN_NEW_OWNER';
+      current.ownershipState = 'HELD_ACTIVE';
+      properties['b6_lifecycle_claim:' + phone] = JSON.stringify(current);
+    }
+    return originalFencedMutation.call(
+      sandbox.AppointmentRepository, slotId, phone, operationId, ownerToken, decisionFn);
+  };
+
+  publicChange();
+  sandbox.AppointmentRepository.atomicUpdateB6OwnedSlot = originalFencedMutation;
+
+  assert.strictEqual(free('A').status, 'RESERVED',
+    'the stale owner must not confirm the replacement slot');
+  assert.strictEqual(free('A').phone, PHONE);
+  assert.strictEqual(createdEventCount, 0,
+    'Calendar creation must not start after the fenced confirmation is rejected');
+  assert.strictEqual(JSON.parse(claim(PHONE)).ownerToken, 'B6OWN_NEW_OWNER',
+    'the newer owner claim must not be overwritten or released by the stale execution');
+  assert.strictEqual(free('OLD').status, 'CONFIRMED',
+    'the original confirmed appointment must remain protected');
+});
 
 test('B6-1 — normal CHANGE owns full lifecycle, proves terminal state, then releases', function() {
   reset();
@@ -411,6 +470,61 @@ test('B6-7 — explicit Calendar create failure retains ownership and creates re
   assert.strictEqual(recoveryRows().length, 1);
   assert.strictEqual(alerts.length, 1);
   assert.strictEqual(confirmed(PHONE).length, 2);
+});
+
+test('B6-R4-2 — recovery correlates Calendar-created event when tag/response failed before Availability persistence', function() {
+  reset();
+  createAfterEffectFailure = true;
+  publicChange();
+  const unresolved = latest(PHONE);
+  assert.strictEqual(unresolved.lifecycle_state, 'UNRESOLVED');
+  assert.ok(claim(PHONE));
+  assert.strictEqual(createdEventCount, 1);
+  assert.strictEqual(free('A').status, 'CONFIRMED');
+  assert.strictEqual(free('A').calendar_event_id, '');
+
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    unresolved.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'RESOLVE_CHANGE' }
+  );
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(free('A').calendar_event_id, 'NEW_EVENT_1');
+  assert.strictEqual(free('OLD').status, 'FREE');
+  assert.strictEqual(events.OLD_EVENT, undefined);
+  assert.strictEqual(events.NEW_EVENT_1.operationId, unresolved.operation_id);
+  assert.strictEqual(createdEventCount, 1,
+    'reconciliation must reuse the already-created event, never create another');
+});
+
+test('B6-R6-2 — recovery audit redacts full patient phone from fields and evidence text', function() {
+  reset();
+  createFailure = true;
+  publicChange();
+  const sheet = b6Sheets.B6_RECOVERY_AUDIT;
+  assert.ok(sheet && sheet.rows.length === 1);
+  const phoneIndex = sheet.headers.indexOf('phone');
+  const evidenceIndex = sheet.headers.indexOf('evidence_summary');
+  const auditRow = sheet.rows[0];
+  assert.strictEqual(auditRow[phoneIndex], PHONE.slice(-4));
+  assert.strictEqual(String(auditRow[evidenceIndex]).indexOf(PHONE), -1);
+  const currentClaim = JSON.parse(claim(PHONE));
+  assert.strictEqual(String(auditRow[evidenceIndex]).indexOf(currentClaim.ownerToken), -1);
+});
+
+test('B6-R6-1 — recovery alert transport failure does not alter lifecycle safety outcome', function() {
+  reset();
+  createFailure = true;
+  alertFailure = true;
+  const result = publicChange();
+  assert.strictEqual(result.ok, true);
+  assert.ok(claim(PHONE));
+  assert.strictEqual(JSON.parse(claim(PHONE)).ownershipState, 'HELD_UNRESOLVED');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'UNRESOLVED');
+  assert.strictEqual(confirmed(PHONE).length, 2);
+  assert.strictEqual(alerts.length, 0);
 });
 
 test('B6-8 — event ID persistence failure retains ownership and does not create a second event on retry', function() {
@@ -629,6 +743,30 @@ test('B6-23 — RELEASE_PENDING journal blocks normal admission until CLOSE_RELE
   assert.ok(allowed.data.reply.indexOf('تم إلغاء') !== -1);
 });
 
+test('B6-R5-2 — CLOSE_RELEASE_PENDING safely reconciles a matching residual RELEASE_PENDING claim', function() {
+  reset();
+  propertyDeleteFailure = true;
+  const completed = publicChange();
+  assert.strictEqual(completed.ok, true);
+  const recoveryCaseId = latest(PHONE).recovery_case_id;
+  const residualClaim = JSON.parse(claim(PHONE));
+  assert.strictEqual(residualClaim.ownershipState, 'RELEASE_PENDING');
+  assert.strictEqual(residualClaim.operation_id, latest(PHONE).operation_id);
+
+  propertyDeleteFailure = false;
+  const closed = sandbox.B6LifecycleService.recoverRecoveryCase(
+    recoveryCaseId,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLOSE_RELEASE_PENDING' }
+  );
+  assert.strictEqual(closed.ok, true);
+  assert.strictEqual(closed.data.lifecycleState, 'RELEASED');
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(free('OLD').status, 'FREE');
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+});
+
 test('B6-24 — CLOSE_RELEASE_PENDING requires the recovery execution token on re-entry', function() {
   reset();
   failReleasedCheckpoint = true;
@@ -733,6 +871,56 @@ test('B6-27 — ambiguous recovery audit write never releases ownership', functi
   assert.strictEqual(JSON.parse(claim(PHONE)).ownershipState, 'HELD_UNRESOLVED');
 });
 
+test('B6-R8-1 — final architecture keeps one B6 lifecycle owner and external effects outside the slot fence', function() {
+  const appointmentSource = fs.readFileSync(path.join(ROOT, 'AppointmentRepository.js'), 'utf8');
+  const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Application/B6LifecycleService.js'), 'utf8');
+  const whatsAppAdapter = fs.readFileSync(path.join(ROOT, 'Infrastructure/WhatsAppAdapter.js'), 'utf8');
+  const telegramAdapter = fs.readFileSync(path.join(ROOT, 'Infrastructure/TelegramAdapter.js'), 'utf8');
+  const routerSource = fs.readFileSync(path.join(ROOT, 'Core/Router.js'), 'utf8');
+  const rescheduleSource = fs.readFileSync(path.join(ROOT, 'Application/PatientRescheduleService.js'), 'utf8');
+  const calendarSource = fs.readFileSync(path.join(ROOT, 'Infrastructure/GoogleCalendar.js'), 'utf8');
+
+  const fenceStart = appointmentSource.indexOf('atomicUpdateB6OwnedSlot(');
+  const fenceEnd = appointmentSource.indexOf('listB6LifecycleOwnershipClaims()', fenceStart);
+  assert.ok(fenceStart >= 0 && fenceEnd > fenceStart);
+  const fenceBody = appointmentSource.slice(fenceStart, fenceEnd);
+  assert.ok(fenceBody.indexOf('getB6LifecycleOwnershipWithinScriptLock') !== -1);
+  assert.ok(fenceBody.indexOf('_matchesB6OwnershipToken') !== -1);
+  assert.ok(fenceBody.indexOf('SlotRepository.atomicUpdateWithinScriptLock') !== -1);
+  assert.strictEqual(fenceBody.indexOf('CalendarRepository'), -1);
+  assert.strictEqual(fenceBody.indexOf('MessagingPolicyService'), -1);
+  assert.strictEqual(fenceBody.indexOf('CalendarApp'), -1);
+
+  assert.strictEqual(whatsAppAdapter.indexOf('B6LifecycleService'), -1);
+  assert.strictEqual(telegramAdapter.indexOf('B6LifecycleService'), -1);
+  assert.strictEqual(whatsAppAdapter.indexOf('ChangeService'), -1);
+  assert.strictEqual(telegramAdapter.indexOf('ChangeService'), -1);
+  assert.strictEqual(whatsAppAdapter.indexOf('CancelService'), -1);
+  assert.strictEqual(telegramAdapter.indexOf('CancelService'), -1);
+  assert.ok(routerSource.indexOf('PatientRescheduleService.begin(phone, Config.VOCABULARY.STATUS.CONFIRMED') !== -1);
+  assert.ok(routerSource.indexOf('CancelService.cancelAppointment(phone)') !== -1);
+  const confirmStart = rescheduleSource.indexOf('_confirm: function(');
+  const confirmEnd = rescheduleSource.indexOf('_releaseOriginalAfterReplacement: function(', confirmStart);
+  const resumeStart = rescheduleSource.indexOf('_resumeProcessing: function(');
+  const resumeEnd = rescheduleSource.indexOf('_reserveSelectedCandidate: function(', resumeStart);
+  assert.ok(confirmStart >= 0 && confirmEnd > confirmStart,
+    'normal reschedule confirmation boundary must exist');
+  assert.ok(resumeStart >= 0 && resumeEnd > resumeStart,
+    'RESCHEDULE_PROCESSING re-entry boundary must exist');
+  const confirmBody = rescheduleSource.slice(confirmStart, confirmEnd);
+  const resumeBody = rescheduleSource.slice(resumeStart, resumeEnd);
+  assert.ok(confirmBody.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1 &&
+    confirmBody.indexOf('targetSlotId: target.slot_id') !== -1,
+    'normal confirmed rescheduling must delegate its selected target to the shared B6 CHANGE application service');
+  assert.ok(resumeBody.indexOf('ChangeService.changeConfirmedAppointment(phone, {') !== -1 &&
+    resumeBody.indexOf('targetSlotId: session.reschedule_selected_slot_id') !== -1,
+    'RESCHEDULE_PROCESSING re-entry must delegate its persisted target to the same B6 CHANGE application service');
+  assert.ok(lifecycleSource.indexOf('begin: function(phone, command)') !== -1);
+  assert.strictEqual(lifecycleSource.indexOf('class B6LifecycleEngine'), -1);
+  assert.strictEqual(calendarSource.indexOf('LockService'), -1);
+  assert.strictEqual(calendarSource.indexOf('Lock.runExclusive'), -1);
+});
+
 test('B6-28 — structural: dedicated stores, operation tag, and no public recovery entry are present', function() {
   const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Repositories/B6LifecycleRepository.js'), 'utf8');
   const auditSource = fs.readFileSync(path.join(ROOT, 'Repositories/B6RecoveryAuditRepository.js'), 'utf8');
@@ -761,15 +949,20 @@ test('B6-28 — structural: dedicated stores, operation tag, and no public recov
   assert.strictEqual(webhookSource.indexOf('recoverRecoveryCase'), -1);
 });
 
-test('B6-29 — structural: B6 claim has no TTL/takeover and Change/CANCEL share B6 begin', function() {
+test('B6-29 — structural: no TTL/automatic takeover; confirmed lifecycle writes use owner fencing', function() {
   const appointmentSource = fs.readFileSync(path.join(ROOT, 'AppointmentRepository.js'), 'utf8');
   const changeSource = fs.readFileSync(path.join(ROOT, 'Changeservice.js'), 'utf8');
   const cancelSource = fs.readFileSync(path.join(ROOT, 'Application/CancelService.js'), 'utf8');
+  const lifecycleSource = fs.readFileSync(path.join(ROOT, 'Application/B6LifecycleService.js'), 'utf8');
   assert.ok(appointmentSource.indexOf("'b6_lifecycle_claim:' + phone") !== -1);
   assert.strictEqual(appointmentSource.indexOf('setTimeout'), -1);
-  assert.strictEqual(appointmentSource.indexOf('takeover'), -1);
+  assert.strictEqual(appointmentSource.indexOf('safeTakeover'), -1);
+  assert.ok(appointmentSource.indexOf('atomicUpdateB6OwnedSlot') !== -1);
   assert.ok(changeSource.indexOf('B6LifecycleService.COMMANDS.CHANGE') !== -1);
   assert.ok(cancelSource.indexOf('B6LifecycleService.COMMANDS.CANCEL') !== -1);
+  assert.ok(changeSource.indexOf('AppointmentRepository.atomicUpdateB6OwnedSlot') !== -1);
+  assert.ok(cancelSource.indexOf('AppointmentRepository.atomicUpdateB6OwnedSlot') !== -1);
+  assert.ok(lifecycleSource.indexOf('AppointmentRepository.atomicUpdateB6OwnedSlot') !== -1);
 });
 
 test('B6-30 — completed RELEASED lifecycle rejects a second recovery attempt with the same recovery case', function() {
@@ -864,7 +1057,8 @@ test('B6-32 — deterministic recovery interleave blocks a second execution and 
 
   assert.strictEqual(doctorA.ok, true);
   assert.strictEqual(executionBRecovery.ok, false);
-  assert.strictEqual(executionBRecovery.error.code, 'B6_RECOVERY_ALREADY_OWNED');
+  assert.strictEqual(executionBRecovery.error.code, 'LOCK_TIMEOUT',
+    'the non-reentrant ScriptLock must reject an interleaved recovery while a fenced slot write is in progress');
   assert.strictEqual(executionBChange.ok, true);
   assert.strictEqual(executionBCancel.ok, true);
   assert.ok(executionBChange.data.reply.indexOf('تعذّر تغيير') !== -1);
@@ -943,6 +1137,219 @@ test('B6-35 — recovery inspection is doctor-only, read-only, and exposes curre
     'read-only inspection must not append lifecycle checkpoints');
   assert.strictEqual(recoveryRows().length, beforeAudit,
     'read-only inspection must not append recovery audit rows');
+});
+
+test('B6-R3-3 — injected initial journal failure leaves a discoverable fenced claim', function() {
+  reset();
+  lifecycleAppendFailure = true;
+  publicChange();
+  const raw = claim(PHONE);
+  assert.ok(raw, 'claim must survive an ambiguous initial journal append');
+  const stored = JSON.parse(raw);
+  assert.strictEqual(stored.ownershipState, 'HELD_UNRESOLVED');
+  assert.ok(stored.recoveryCaseId);
+  assert.strictEqual(b6Sheets.B6_LIFECYCLE.rows.length, 0);
+
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  const item = listed.data.cases.find(function(row) {
+    return row.recoveryCaseId === stored.recoveryCaseId;
+  });
+  assert.ok(item);
+  assert.strictEqual(item.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(item.actionable, false);
+  assert.strictEqual(item.reconciliationRequired, true);
+
+  lifecycleAppendFailure = false;
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    stored.recoveryCaseId, { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.reconciliationRequired, true);
+  assert.strictEqual(claim(PHONE), raw,
+    'inspection must not release, rotate, or otherwise mutate the original claim');
+});
+
+test('B6-R3-2 — claim without lifecycle journal is visible as non-actionable reconciliation work', function() {
+  reset();
+  sandbox.B6LifecycleRepository.ensureStore();
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: 'B6_ORPHAN_OPERATION',
+    phone: PHONE,
+    ownerToken: 'MUST_NOT_LEAK',
+    recoveryCaseId: 'RCV_ORPHAN_OPERATION',
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: 'OLD'
+  });
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  assert.strictEqual(listed.data.totalCount, 1);
+  const item = listed.data.cases[0];
+  assert.strictEqual(item.operationId, 'B6_ORPHAN_OPERATION');
+  assert.strictEqual(item.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(item.command, 'CHANGE');
+  assert.strictEqual(item.oldSlotId, 'OLD');
+  assert.strictEqual(item.ownershipState, 'HELD_ACTIVE');
+  assert.strictEqual(item.phoneSuffix, PHONE.slice(-4));
+  assert.strictEqual(item.actionable, false);
+  assert.strictEqual(item.reconciliationRequired, true);
+  assert.strictEqual(item.inspectable, true);
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    'RCV_ORPHAN_OPERATION', { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.lifecycleState, 'CLAIM_WITHOUT_JOURNAL');
+  assert.strictEqual(inspected.data.reconciliationRequired, true);
+  assert.strictEqual(inspected.data.reconciliationStatus, 'NEEDS_RECONCILIATION');
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.oldSlot.phoneMatches, true);
+  assert.strictEqual(JSON.stringify(item).indexOf('MUST_NOT_LEAK'), -1);
+  assert.strictEqual(JSON.stringify(item).indexOf(PHONE), -1);
+});
+
+test('B6-R5-4 — residual claim after terminal CHANGE is cleaned only after live terminal proof', function() {
+  reset();
+  const completed = publicChange();
+  assert.strictEqual(completed.ok, true);
+  const terminal = latest(PHONE);
+  assert.strictEqual(terminal.lifecycle_state, 'RELEASED');
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: terminal.operation_id,
+    phone: PHONE,
+    ownerToken: 'STALE_TERMINAL_OWNER',
+    recoveryCaseId: terminal.recovery_case_id,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: terminal.old_slot_id
+  });
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  const item = listed.data.cases.find(function(row) { return row.operationId === terminal.operation_id; });
+  assert.ok(item);
+  assert.strictEqual(item.lifecycleState, 'CLAIM_WITH_TERMINAL_OR_NONBLOCKING_JOURNAL');
+  assert.strictEqual(item.actionable, true);
+
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    terminal.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLEANUP_TERMINAL_CLAIM' }
+  );
+  assert.strictEqual(result.ok, true, JSON.stringify(result));
+  assert.strictEqual(result.data.terminalClaimCleanup, true);
+  assert.strictEqual(claim(PHONE), undefined);
+  assert.strictEqual(confirmed(PHONE).length, 1);
+  assert.strictEqual(free('OLD').status, 'FREE');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+  assert.strictEqual(createdEventCount, 1,
+    'terminal claim cleanup must not create another Calendar event');
+});
+
+test('B6-R5-6 — terminal claim cleanup requires durable pre-release audit', function() {
+  reset();
+  publicChange();
+  const terminal = latest(PHONE);
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: terminal.operation_id,
+    phone: PHONE,
+    ownerToken: 'STALE_TERMINAL_OWNER',
+    recoveryCaseId: terminal.recovery_case_id,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: terminal.old_slot_id
+  });
+  auditAppendFailure = true;
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    terminal.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLEANUP_TERMINAL_CLAIM' }
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'B6_RECOVERY_AUDIT_PERSISTENCE_UNKNOWN');
+  const retained = JSON.parse(claim(PHONE));
+  assert.ok(retained, 'claim must remain when the independent decision audit cannot be persisted');
+  assert.strictEqual(retained.ownershipState, 'HELD_RECOVERY');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED',
+    'audit failure must occur before appending RELEASE_PENDING or RELEASED cleanup checkpoints');
+});
+
+test('B6-R5-5 — terminal claim cleanup rejects a claim belonging to another operation', function() {
+  reset();
+  publicChange();
+  const terminal = latest(PHONE);
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: 'B6_DIFFERENT_OPERATION',
+    phone: PHONE,
+    ownerToken: 'OTHER_OWNER',
+    recoveryCaseId: terminal.recovery_case_id,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: terminal.old_slot_id
+  });
+  const result = sandbox.B6LifecycleService.recoverRecoveryCase(
+    terminal.recovery_case_id,
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' },
+    { type: 'CLEANUP_TERMINAL_CLAIM' }
+  );
+  assert.strictEqual(result.ok, false);
+  assert.ok(claim(PHONE));
+  assert.strictEqual(JSON.parse(claim(PHONE)).operation_id, 'B6_DIFFERENT_OPERATION');
+});
+
+test('B6-R5-1 — active pre-effect lifecycle cases are inspectable but not actionable', function() {
+  reset();
+  sandbox.B6LifecycleRepository.ensureStore();
+  const operationId = 'B6_ACTIVE_OPERATION';
+  const recoveryCaseId = 'RCV_ACTIVE_OPERATION';
+  properties['b6_lifecycle_claim:' + PHONE] = JSON.stringify({
+    operation_id: operationId,
+    phone: PHONE,
+    ownerToken: 'PRIVATE_ACTIVE_TOKEN',
+    recoveryCaseId: recoveryCaseId,
+    ownershipState: 'HELD_ACTIVE',
+    command: 'CHANGE',
+    oldSlotId: 'OLD'
+  });
+  const appended = sandbox.B6LifecycleRepository.appendCheckpoint({
+    operation_id: operationId,
+    phone: PHONE,
+    command: 'CHANGE',
+    old_slot_id: 'OLD',
+    new_slot_id: '',
+    lifecycle_state: 'ACTIVE_PRE_EFFECT',
+    ownership_state: 'HELD_ACTIVE',
+    checkpoint: 'OWNERSHIP_ACQUIRED',
+    calendar_correlation_id: operationId,
+    recovery_case_id: recoveryCaseId
+  });
+  assert.strictEqual(appended.ok, true);
+
+  const listed = sandbox.B6LifecycleService.listRecoveryCases(
+    { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(listed.ok, true);
+  const item = listed.data.cases.find(function(row) { return row.recoveryCaseId === recoveryCaseId; });
+  assert.ok(item);
+  assert.strictEqual(item.inspectable, true);
+  assert.strictEqual(item.actionable, false);
+
+  const beforeRows = b6Sheets.B6_LIFECYCLE.rows.length;
+  const inspected = sandbox.B6LifecycleService.inspectRecoveryCase(
+    recoveryCaseId, { operatorId: 'doctor-1', authorityType: 'DOCTOR' }
+  );
+  assert.strictEqual(inspected.ok, true);
+  assert.strictEqual(inspected.data.lifecycleState, 'ACTIVE_PRE_EFFECT');
+  assert.strictEqual(inspected.data.currentOwnership.present, true);
+  assert.strictEqual(inspected.data.oldSlot.phoneMatches, true);
+  assert.strictEqual(b6Sheets.B6_LIFECYCLE.rows.length, beforeRows,
+    'active inspection is read-only and must not alter lifecycle evidence');
 });
 
 test('B6-36 — recovery inventory is doctor-only and reports unresolved cases without exposing full phone', function() {

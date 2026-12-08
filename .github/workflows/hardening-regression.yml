@@ -30,6 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check Infrastructure/GoogleCalendar.js
+          node --check tests/HardeningB6CalendarCorrelation.test.js
           node --check Infrastructure/GoogleSheets.js
           node --check Repositories/SlotRepository.js
           node --check Application/MaintenanceService.js
@@ -91,6 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningCalendarDeleteVerification.test.js
+          node tests/HardeningB6CalendarCorrelation.test.js
 
       - name: Targeted B6 terminal proof test
         shell: bash

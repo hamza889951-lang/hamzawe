@@ -239,6 +239,10 @@ const AppointmentRepository = {
 
       const operationId = 'B6_' + ULID.generate();
       const ownerToken = 'B6OWN_' + ULID.generate();
+      // Allocate a stable inspection identity in the same durable claim write.
+      // If execution stops before the first journal append, the claim-only
+      // orphan remains discoverable and inspectable without permitting takeover.
+      const recoveryCaseId = 'RCV_' + ULID.generate();
       const ownershipState = activeAppointments.length === 1
         ? 'HELD_ACTIVE'
         : 'HELD_UNRESOLVED';
@@ -246,6 +250,7 @@ const AppointmentRepository = {
         operation_id: operationId,
         phone: phone,
         ownerToken: ownerToken,
+        recoveryCaseId: recoveryCaseId,
         ownershipState: ownershipState,
         acquiredAt: Clock.now().getTime(),
         command: command,
@@ -265,6 +270,7 @@ const AppointmentRepository = {
           status: 'RECOVERY_REQUIRED',
           operationId: operationId,
           ownerToken: ownerToken,
+          recoveryCaseId: recoveryCaseId,
           phone: phone,
           command: command,
           ownershipState: ownershipState,
@@ -277,11 +283,94 @@ const AppointmentRepository = {
         status: 'OWNERSHIP_ACQUIRED',
         operationId: operationId,
         ownerToken: ownerToken,
+        recoveryCaseId: recoveryCaseId,
         phone: phone,
         command: command,
         ownershipState: ownershipState,
         appointment: activeAppointments[0]
       });
+    });
+  },
+
+  /**
+   * Execute one B6-owned Availability mutation under the same ScriptLock used
+   * for claim changes. Current claim validation and SlotRepository's fresh-read
+   * / checked-write sequence therefore form one atomic fencing boundary.
+   *
+   * Keep this callback to one short Sheets mutation. Do not call Calendar,
+   * messaging, or another lock-taking repository from inside it.
+   */
+  atomicUpdateB6OwnedSlot(slotId, phone, operationId, ownerToken, decisionFn) {
+    if (!phone || !operationId || !ownerToken || typeof decisionFn !== 'function') {
+      return Result.fail('B6_OWNERSHIP_FENCE_ARGUMENTS_INVALID',
+        'Phone, operation ID, owner token, and slot decision callback are required');
+    }
+
+    return Lock.runExclusive('b6-lifecycle-mutation:' + phone, function() {
+      const ownershipResult = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(phone);
+      if (!ownershipResult.ok) return ownershipResult;
+
+      const claim = ownershipResult.data;
+      if (!claim ||
+          claim.phone !== phone ||
+          claim.operation_id !== operationId ||
+          !AppointmentRepository._matchesB6OwnershipToken(claim, ownerToken)) {
+        return Result.fail('B6_OWNERSHIP_FENCE_REJECTED',
+          'B6 lifecycle mutation was rejected because the current owner does not match',
+          { phone: phone, operationId: operationId });
+      }
+
+      if (claim.ownershipState !== 'HELD_ACTIVE' &&
+          claim.ownershipState !== 'HELD_RECOVERY') {
+        return Result.fail('B6_OWNERSHIP_FENCE_STATE_REJECTED',
+          'B6 lifecycle mutation requires active or recovery ownership',
+          { ownershipState: claim.ownershipState || '' });
+      }
+
+      return SlotRepository.atomicUpdateWithinScriptLock(slotId, decisionFn);
+    });
+  },
+
+  /**
+   * Read-only inventory of B6 ownership claims for reconciliation.
+   * The caller receives only operational identifiers/state; owner tokens and
+   * raw PropertiesService values are never exposed.
+   */
+  listB6LifecycleOwnershipClaims() {
+    return Lock.runExclusive('b6-lifecycle-claims-inventory', function() {
+      try {
+        const all = PropertiesService.getScriptProperties().getProperties();
+        const prefix = 'b6_lifecycle_claim:';
+        const claims = [];
+        Object.keys(all || {}).forEach(function(key) {
+          if (key.indexOf(prefix) !== 0) return;
+          const phone = key.slice(prefix.length);
+          try {
+            const claim = JSON.parse(all[key]);
+            if (!claim || typeof claim !== 'object') throw new Error('CLAIM_NOT_OBJECT');
+            claims.push({
+              phone: phone,
+              operation_id: claim.operation_id || '',
+              command: claim.command || '',
+              oldSlotId: claim.oldSlotId || '',
+              ownershipState: claim.ownershipState || '',
+              recoveryCaseId: claim.recoveryCaseId || '',
+              malformed: false
+            });
+          } catch (parseError) {
+            claims.push({
+              phone: phone,
+              operation_id: '',
+              ownershipState: 'MALFORMED',
+              recoveryCaseId: '',
+              malformed: true
+            });
+          }
+        });
+        return Result.ok(claims);
+      } catch (e) {
+        return Result.fail('B6_OWNERSHIP_INVENTORY_READ_FAILED', e.message, e.stack);
+      }
     });
   },
 
@@ -421,6 +510,22 @@ const AppointmentRepository = {
         claim = JSON.parse(raw);
       } catch (e) {
         return Result.fail('B6_OWNERSHIP_MALFORMED', e.message, e.stack);
+      }
+
+      if (!claim || claim.operation_id !== operationId) {
+        return Result.fail(
+          'B6_RECOVERY_OPERATION_MISMATCH',
+          'Recovery cannot acquire a claim owned by a different lifecycle operation',
+          { expectedOperationId: operationId, actualOperationId: claim && claim.operation_id || '' }
+        );
+      }
+
+      if (claim.recoveryCaseId && claim.recoveryCaseId !== recoveryCaseId) {
+        return Result.fail(
+          'B6_RECOVERY_CASE_MISMATCH',
+          'Recovery cannot acquire a claim associated with another recovery case',
+          { expectedRecoveryCaseId: recoveryCaseId, actualRecoveryCaseId: claim.recoveryCaseId || '' }
+        );
       }
 
       if (claim.ownershipState === 'HELD_RECOVERY') {

@@ -338,7 +338,8 @@ const ChangeService = {
           oldSlot.patient_name,
           reservedUntil,
           oldSlot.slot_id,
-          targetSlotId
+          targetSlotId,
+          ctx
         );
         if (!reserveResult.ok) {
           if (reserveResult.error && reserveResult.error.code === 'NO_SLOT_AVAILABLE') {
@@ -375,7 +376,8 @@ const ChangeService = {
         if (!busResult.ok) {
           return B6LifecycleService.enterUnresolved(ctx, 'PATIENT_PRESENTATION_UNAVAILABLE', busResult.error);
         }
-        const confirmResult = SlotRepository.atomicUpdate(newSlot.slot_id, function(freshNew) {
+        const confirmResult = AppointmentRepository.atomicUpdateB6OwnedSlot(
+          newSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshNew) {
           if (freshNew.phone !== phone) {
             return Result.fail(
               'SLOT_OWNER_MISMATCH',
@@ -471,7 +473,8 @@ const ChangeService = {
           return B6LifecycleService.enterUnresolved(ctx, 'CHECKPOINT_PERSISTENCE_UNKNOWN', checkpointResult.error);
         }
 
-        const storeEventResult = SlotRepository.atomicUpdate(newSlot.slot_id, function(freshNew) {
+        const storeEventResult = AppointmentRepository.atomicUpdateB6OwnedSlot(
+          newSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshNew) {
           if (freshNew.phone !== phone || freshNew.status !== Config.VOCABULARY.STATUS.CONFIRMED) {
             return Result.fail(
               'SLOT_OWNER_MISMATCH',
@@ -552,7 +555,8 @@ const ChangeService = {
           return B6LifecycleService.enterUnresolved(ctx, 'CHECKPOINT_PERSISTENCE_UNKNOWN', checkpointResult.error);
         }
 
-        const freeResult = SlotRepository.atomicUpdate(oldSlot.slot_id, function(freshOld) {
+        const freeResult = AppointmentRepository.atomicUpdateB6OwnedSlot(
+          oldSlot.slot_id, phone, ctx.operationId, ctx.ownerToken, function(freshOld) {
           if (freshOld.phone !== phone) {
             return Result.fail(
               'SLOT_OWNER_MISMATCH',
@@ -681,7 +685,7 @@ const ChangeService = {
     return hh + ':' + mm + ' ' + suffix;
   },
 
-  _reserveAlternativeSlot(phone, patientName, reservedUntil, oldSlotId, targetSlotId) {
+  _reserveAlternativeSlot(phone, patientName, reservedUntil, oldSlotId, targetSlotId, lifecycleContext) {
     if (targetSlotId) {
       const readResult = SlotRepository.findByIdResult(targetSlotId);
       if (!readResult.ok) return readResult;
@@ -718,7 +722,7 @@ const ChangeService = {
       if (!selectionResult.ok) return selectionResult;
 
       const slot = selectionResult.data;
-      const updateResult = SlotRepository.atomicUpdate(slot.slot_id, function(freshSlot) {
+      const reserveDecision = function(freshSlot) {
         const check = Validators.validateTransition(
           freshSlot.status,
           Config.VOCABULARY.COMMANDS.RESERVE_SLOT
@@ -740,7 +744,11 @@ const ChangeService = {
           reserved_until: reservedUntil,
           reserved_until_unix: reservedUntil.getTime()
         });
-      });
+      };
+      const updateResult = lifecycleContext
+        ? AppointmentRepository.atomicUpdateB6OwnedSlot(
+            slot.slot_id, phone, lifecycleContext.operationId, lifecycleContext.ownerToken, reserveDecision)
+        : SlotRepository.atomicUpdate(slot.slot_id, reserveDecision);
 
       if (updateResult.ok) return Result.ok({ slot: slot });
 
