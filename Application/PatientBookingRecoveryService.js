@@ -27,6 +27,25 @@ const PatientBookingRecoveryService = {
   },
 
   _restartLocked: function(phone) {
+    // A recovery callback may outlive the keyboard that produced it. Re-read
+    // the persisted Conversation while the booking ScriptLock is held; never
+    // let a stale callback clear an in-flight reschedule resume anchor.
+    const recoveryPreflight = ConversationRepository.validatePatientBookingRecoveryWithinScriptLock(phone);
+    if (!recoveryPreflight || !recoveryPreflight.ok) {
+      const code = recoveryPreflight && recoveryPreflight.error && recoveryPreflight.error.code;
+      if (code === 'BOOKING_RECOVERY_OPERATION_ACTIVE') {
+        return Result.ok({
+          reply: 'عملية تغيير الموعد ما زالت قيد المعالجة. يرجى انتظار اكتمالها قبل إعادة بدء الحجز.',
+          conversationState: null,
+          recoveryBlocked: true
+        });
+      }
+      return recoveryPreflight || Result.fail(
+        'BOOKING_RECOVERY_READ_FAILED',
+        'Unable to validate the current patient workflow before recovery.'
+      );
+    }
+
     let active = [];
     try {
       const read = SlotRepository.queryResult(function(slot) {
