@@ -43,7 +43,8 @@ const BusNumberCalculator = {
    * @param {Object} slot
    * @returns {Result} data: { busNumber: number }
    */
-  fromSlot(slot, settingsSnapshot) {
+  fromSlot(slot) {
+    var settingsSnapshot = arguments.length > 1 ? arguments[1] : undefined;
     if (!slot) {
       return Result.fail('BUS_CALC_ERROR', 'Slot is missing');
     }
@@ -73,7 +74,8 @@ const BusNumberCalculator = {
    * @param {Date|string} timeValue
    * @returns {Result} data: { busNumber: number }
    */
-  fromTime(timeValue, settingsSnapshot) {
+  fromTime(timeValue) {
+    var settingsSnapshot = arguments.length > 1 ? arguments[1] : undefined;
     if (!timeValue) {
       return Result.fail('BUS_CALC_ERROR', 'No time value provided');
     }
@@ -120,6 +122,56 @@ const BusNumberCalculator = {
       return Result.fail('BUS_CALC_ERROR', e.message || 'Unknown error calculating bus number');
     }
   },
+
+  // ── QM-1/P3 BEGIN — additive (HAMZAWE-QM1-QUEUE-MANAGEMENT-v1 §6.2 / §7.2) ──
+  /**
+   * حساب جماعي لرقم الباص من لقطة إعدادات مقروءة مسبقًا — دالة نقية.
+   * الصيغة هي صيغة fromTime حرفيًا (نفس ترتيب التحقق ونفس الرموز والرسائل)،
+   * لكن دون أي قراءة لورقة Settings: المستدعي يقرأ Settings مرة واحدة
+   * ويمرر اللقطة، فيُحسب باص كل صفوف اللوحة بلا قراءة إضافية لكل صف (F-13).
+   * لا تلمس هذه الدالة fromSlot ولا fromTime ولا تستدعيهما.
+   *
+   * @param {Date|string} timeValue - كائن Date أو نص HH:mm (كما في fromTime)
+   * @param {{workStart: (string|Date), slotDurationMinutes: number}} snapshot
+   * @returns {Result} data: { busNumber: number }
+   */
+  fromSettingsSnapshot(timeValue, snapshot) {
+    if (!timeValue) {
+      return Result.fail('BUS_CALC_ERROR', 'No time value provided');
+    }
+
+    try {
+      var workStart = snapshot ? snapshot.workStart : undefined;
+      var slotDuration = snapshot ? snapshot.slotDurationMinutes : undefined;
+
+      if (!workStart || !slotDuration || slotDuration <= 0) {
+        return Result.fail('BUS_CALC_ERROR', 'Missing work_start or slot duration in Settings');
+      }
+
+      var startParts = BusNumberCalculator._parseHourMinuteText(workStart);
+      if (!startParts) {
+        return Result.fail('BUS_CALC_ERROR', 'Invalid work_start in Settings');
+      }
+      var startMinutes = startParts.hour * 60 + startParts.minute;
+
+      var slotParts = BusNumberCalculator._extractClinicHourMinute(timeValue);
+      if (!slotParts) {
+        return Result.fail('BUS_CALC_ERROR', 'Invalid slot time value');
+      }
+      var slotMinutes = slotParts.hour * 60 + slotParts.minute;
+
+      var busNumber = Math.floor((slotMinutes - startMinutes) / slotDuration) + 1;
+
+      if (busNumber < 1) {
+        return Result.fail('BUS_CALC_ERROR', 'Slot time is before work start');
+      }
+
+      return Result.ok({ busNumber: busNumber });
+    } catch (e) {
+      return Result.fail('BUS_CALC_ERROR', e.message || 'Unknown error calculating bus number');
+    }
+  },
+  // ── QM-1/P3 END ──────────────────────────────────────────────────────────
 
   _extractClinicHourMinute(timeValue) {
     var normalized = DateUtils.normalizeTime(timeValue);
