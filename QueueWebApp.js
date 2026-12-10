@@ -91,6 +91,7 @@ const QueueWebApp = {
     QUEUE_TOKEN_EXPIRED: { message: 'انتهت الجلسة. سجّل الدخول من جديد.', retryable: false },
     QUEUE_BOARD_READ_FAILED: { message: 'تعذّر تحميل القائمة. أعد المحاولة.', retryable: true },
     QUEUE_DAY_INVALID: { message: 'تاريخ غير صالح.', retryable: false },
+    QUEUE_ENTRY_ROW_INVALID: { message: 'تعذّر التحقق من بيانات أحد المواعيد. راجع المشرف.', retryable: false },
     ATTENDANCE_BOOKING_CHANGED: { message: 'تغيّر هذا الحجز. تم تحديث القائمة.', retryable: false },
     INVALID_TRANSITION: { message: 'سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', retryable: false },
     ATTENDANCE_BLOCKED_BY_LIFECYCLE: {
