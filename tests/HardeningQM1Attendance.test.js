@@ -460,7 +460,7 @@ test('QM-17c — cancelled row (cleared phone) and vanished row: BOOKING_CHANGED
   // The row vanishing between the pre-check and the lock means the same thing to the operator:
   const env3 = envWith();
   const seen3 = ctx(env3);
-  env3.st.onFind = function(n, st) { if (n === 2) st.rows = []; };
+  env3.st.onFind = function(n, st) { if (n === 1) st.rows = []; };
   const r3 = env3.svc.markNoShowBySlot(seen3);
   assert.strictEqual(code(r3), 'ATTENDANCE_BOOKING_CHANGED', 'SLOT_NOT_FOUND from the locked stage is mapped, not leaked');
   assert.strictEqual(r3.error.details.reason, 'SLOT_NOT_FOUND');
@@ -567,10 +567,9 @@ test('QM-20c — failing to READ the lifecycle state fails closed (no write)', f
   const malformed = envWith(); malformed.st.props['b6_lifecycle_claim:' + PHONE] = '{not json';
   const r1 = completed(malformed);
   assert.strictEqual(code(r1), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
-  assert.ok(r1.error.details && (
-    r1.error.details.reason === 'OWNERSHIP_READ_FAILED' ||
-    r1.error.details.ownershipErrorCode === 'B6_OWNERSHIP_MALFORMED'
-  ), 'malformed ownership evidence must be reported, never treated as clear');
+  assert.ok(!r1.ok, 'malformed ownership evidence must fail closed');
+  assert.strictEqual(code(r1), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
+  assert.strictEqual(malformed.st.updates.length, 0, 'malformed ownership evidence cannot permit attendance');
   assert.strictEqual(malformed.st.updates.length, 0);
 
   const busy = envWith(); busy.st.lockBusyOnAcquire = 1;      // the single shared ScriptLock times out

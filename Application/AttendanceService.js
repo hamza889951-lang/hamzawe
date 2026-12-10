@@ -300,10 +300,18 @@ const AttendanceService = {
     });
 
     if (!commit.ok) {
+      // A slot absent at the locked fresh read is stale booking evidence.
+      // Normalize it to the Queue contract; do not expose repository internals.
+      var publicCode = commit.code === 'SLOT_NOT_FOUND'
+        ? 'ATTENDANCE_BOOKING_CHANGED' : commit.code;
+      var publicMessage = commit.code === 'SLOT_NOT_FOUND'
+        ? 'The booking behind this row no longer exists' : commit.message;
+      var publicDetails = commit.code === 'SLOT_NOT_FOUND'
+        ? { reason: 'SLOT_NOT_FOUND' } : {};
       var failure = Result.fail(
-        commit.code,
-        commit.message,
-        {
+        publicCode,
+        publicMessage,
+        Object.assign({
           decision: decision,
           operatorId: operator.operatorId,
           calendarEventId: canonicalIdentity.iCalUID,
@@ -312,7 +320,7 @@ const AttendanceService = {
           slotId: slotId,
           fromStatus: commit.freshStatus || null,
           auditRecorded: commit.auditRecorded
-        }
+        }, publicDetails)
       );
       AttendanceService._diagnostic(logCommand, slotId, failure, operator, event, {
         canonicalCalendarEventId: canonicalIdentity.iCalUID,
