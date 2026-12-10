@@ -595,6 +595,28 @@ test('QM-20d — lifecycle claim observed at the locked decision point blocks at
   assert.strictEqual(env.st.audit.length, 0);
   assert.strictEqual(env.st.lockAcquires, 1);
 });
+ 
+test('QM-20e — a competing B6 claim acquisition cannot interleave with the attendance ScriptLock', function() {
+  const env = envWith();
+  let claimAttempt = null;
+
+  // Simulate a B6 command attempting to acquire ownership while attendance
+  // already holds the global ScriptLock. The real repository method must be
+  // rejected at Lock.runExclusive, before it can read or persist a claim.
+  env.st.onFind = function(call) {
+    if (call === 1) {
+      claimAttempt = env.sandbox.AppointmentRepository.acquireB6LifecycleOwnership(PHONE, 'CANCEL');
+    }
+  };
+
+  const attendance = completed(env);
+  assertMarkShape(attendance);
+  assert.strictEqual(claimAttempt.ok, false);
+  assert.strictEqual(claimAttempt.error.code, 'LOCK_TIMEOUT');
+  assert.strictEqual(env.st.props['b6_lifecycle_claim:' + PHONE], undefined);
+  assert.strictEqual(env.st.updates.length, 1);
+  assert.strictEqual(env.st.lockAcquires, 2, 'one attendance lock plus one rejected competing acquisition');
+});
 
 // ══════════════════════════════════════════════════════════
 // QM-21 — post-write verification (F-14)
