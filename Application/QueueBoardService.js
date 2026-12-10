@@ -647,20 +647,33 @@ const QueueBoardService = {
       var knownStatus = knownValues.indexOf(row.status) !== -1;
 
       if (!knownStatus) {
-        return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
-          'An Availability row for the requested clinic day has an unknown status',
-          { reason: 'STATUS_INVALID' });
+        if (rowDay === dayKey || rowDay === '') {
+          return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
+            'An Availability row for the requested clinic day has an unknown status',
+            { reason: 'STATUS_INVALID' });
+        }
+        continue;
       }
       if (!boardStatus) continue;
 
-      // A board-state row with no valid day/time cannot be safely assigned to
-      // another day and therefore must not be omitted as if it were valid.
+      // Validate the date component before excluding another day. An active
+      // appointment with no trustworthy day cannot safely be treated as old.
+      var dateText = rowDay;
+      var normalizedDate = /^\\d{8}$/.test(dateText)
+        ? DateUtils.normalizeDate(dateText.substring(0, 4) + '-' + dateText.substring(4, 6) + '-' + dateText.substring(6, 8))
+        : null;
+      if (!normalizedDate) {
+        return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
+          'An Availability appointment row has no trustworthy clinic date',
+          { reason: 'DAY_INVALID' });
+      }
+      if (rowDay !== dayKey) continue;
+
       if (!QueueBoardService._isValidBoardRow(row)) {
         return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
           'An Availability appointment row is missing required identity or time data',
           { reason: 'BOARD_ROW_INVALID' });
       }
-      if (rowDay !== dayKey) continue;
 
       var slotId = QueueBoardService._text(row.slot_id).trim();
       if (Object.prototype.hasOwnProperty.call(seen, slotId)) {
