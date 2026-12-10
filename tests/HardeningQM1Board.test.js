@@ -1263,11 +1263,31 @@ test('QM-09 — revealPhone: الهاتف الكامل عند تطابق bk فق
   assert.strictEqual(world.state.reads.Settings + world.state.reads.ATTENDANCE_AUDIT, 0);
   assert.strictEqual(world.state.cryptoCounters.constantTimeEqual, 1, 'token comparison is constant-time');
 
-  // الحالة تتغير بعد التسجيل (CONFIRMED → COMPLETED) والرمز نفسه يبقى صالحًا.
-  const rows = edgeDayRows();
-  rows.filter(function(r) { return r.slot_id === 'SLT_B1'; })[0].status = 'COMPLETED';
-  world.setAvailability(rows);
-  assert.strictEqual(plain(world.board.revealPhone('SLT_B1', entry.bk)).ok, true, 'bk survives the status change');
+  // RESERVED remains eligible while the booking is active.
+  const reserved = entryOf(world.get({ dayKey: DAY }).data, 'SLT_B5');
+  const reservedResult = plain(world.board.revealPhone('SLT_B5', reserved.bk));
+  assert.strictEqual(reservedResult.ok, true);
+  assert.deepStrictEqual(reservedResult.data, { phone: person(6).phone });
+
+  // The booking token is status-independent, but disclosure is not:
+  // finalized attendance states are rejected by the server even with a valid bk.
+  ['COMPLETED', 'NO_SHOW'].forEach(function(status) {
+    const rows = edgeDayRows();
+    rows.filter(function(r) { return r.slot_id === 'SLT_B1'; })[0].status = status;
+    world.setAvailability(rows);
+    const rejected = plain(world.board.revealPhone('SLT_B1', entry.bk));
+    assert.strictEqual(rejected.ok, false, status + ' must not disclose a phone');
+    assert.strictEqual(rejected.error.code, 'ATTENDANCE_BOOKING_CHANGED');
+    assert.strictEqual(rejected.data, null);
+    assert.ok(JSON.stringify(rejected).indexOf(fullPhone) === -1, 'failure must not leak phone');
+    // Caller-supplied extra status/phone fields cannot override the fresh row.
+    const forged = plain(world.board.revealPhone('SLT_B1', entry.bk, {
+      status: 'CONFIRMED', phone: '9647799999999'
+    }));
+    assert.strictEqual(forged.ok, false, 'extra client arguments are ignored');
+    assert.strictEqual(forged.data, null);
+  });
+  assertNoSideEffects(world, 'phone disclosure status policy');
 });
 
 test('QM-09 — revealPhone يرفض: bk مخالف أو قديم، صف لم يعد في اللوحة، صف غير موجود، مدخل غير صالح، وفشل القراءة', function() {
