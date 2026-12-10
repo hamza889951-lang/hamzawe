@@ -420,6 +420,9 @@ test('QM-41c: السكربت يُجمَّع بصياغة صحيحة ولا يض�
   new vm.Script(SCRIPT, { filename: 'QueueUI.html#script' });
   var env = makeEnv();
   assert.deepStrictEqual(env.globalsAdded, ['QueueUI']);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(env.qui(), 'app'), false,
+    'the live application instance and its session state are never exported on window.QueueUI');
+  assert.strictEqual(env.qui().getState, undefined, 'no live state accessor is public');
 });
 
 // ═════════════════════════════════════════════════════════════
