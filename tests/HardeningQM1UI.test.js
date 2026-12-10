@@ -1051,7 +1051,7 @@ test('QM-48d: مؤشر «آخر تحديث قبل N ث» يتبع الزمن و�
   env.controller().dispatch({ type: 'TICK' });
   assert.strictEqual(age(), 'آخر تحديث قبل ' + Math.floor((env.clock.now() - loadedAt) / 1000) + ' ث');
   await env.tick(60000);
-  env.state().dispatch({ type: 'TICK' });
+  env.controller().dispatch({ type: 'TICK' });
   var secs = Math.floor((env.clock.now() - loadedAt) / 1000);
   assert.ok(secs >= 60 && secs < 120);
   assert.strictEqual(age(), 'آخر تحديث قبل 1 د', 'minutes are shown as whole minutes, not seconds');
@@ -1151,7 +1151,7 @@ test('QM-51a: انقطاع الاتصال: شريط تنبيه وتعطيل ال
   assert.ok(i.ok.disabled && i.no.disabled);
   assert.ok(i.rev.disabled);
   assert.ok(env.allText().indexOf('غير متصل') >= 0);
-  env.state().dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
+  env.controller().dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
   assert.ok(!isVisible(env.info('S01').arm), 'a tap event while offline never arms a card');
   var before = env.S.calls.length;
   await env.tick(120000);
