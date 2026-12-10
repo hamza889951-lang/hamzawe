@@ -773,7 +773,13 @@ const AttendanceService = {
     }
     var phone = (freshSlot.phone === undefined || freshSlot.phone === null)
       ? '' : String(freshSlot.phone);
-    if (phone === '') return Result.ok({ checked: false });
+    if (phone.trim() === '') {
+      return Result.fail(
+        'ATTENDANCE_LIFECYCLE_CHECK_FAILED',
+        'Could not verify the appointment lifecycle state without a patient identity',
+        { reason: 'OWNERSHIP_IDENTITY_MISSING' }
+      );
+    }
 
     var ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(phone);
     if (!ownership.ok) {
