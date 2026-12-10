@@ -724,7 +724,7 @@ root.QueueUI = api;
 if (typeof document !== 'undefined' && document.getElementById && document.getElementById('app') && root.google && root.google.script && root.google.script.run) {
   var memory = {}, store;
   try { store = root.sessionStorage; store.getItem('x'); } catch (e) { store = { getItem: function (k) { return memory[k] || null; }, setItem: function (k, v) { memory[k] = v; }, removeItem: function (k) { delete memory[k]; } }; }
-  api.app = start({ document: document, window: root, api: createGoogleApi(root.google), storage: store, online: root.navigator ? root.navigator.onLine : true,
+  start({ document: document, window: root, api: createGoogleApi(root.google), storage: store, online: root.navigator ? root.navigator.onLine : true,
     now: function () { return Date.now(); }, setTimeout: function (f, m) { return root.setTimeout(f, m); }, clearTimeout: function (i) { root.clearTimeout(i); } });
 }
 })(typeof window !== 'undefined' ? window : globalThis);
