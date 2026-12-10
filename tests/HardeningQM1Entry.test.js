@@ -1494,26 +1494,25 @@ test('P4 الحقيقية — طلب إلغاء/تغيير (6B) قيد التن�
   assert.strictEqual(storedRow(f.world, 'SLT_A').status, 'COMPLETED');
 });
 
-test('P4 الحقيقية — القفل مشغول: فحص 6B ⇒ ATTENDANCE_LIFECYCLE_CHECK_FAILED وقفل الموعد ⇒ LOCK_TIMEOUT، بلا كتابة ويقبلان الإعادة', function() {
+test('P4 الحقيقية — فشل القفل المشترك يمنع الحضور، ثم تنجح الإعادة باستحواذ واحد', function() {
   const f = realFixture();
   const request = realRequest(f, 'SLT_A');
 
+  // B6 ownership and attendance now share the SAME ScriptLock. There is no
+  // preliminary B6 lock acquisition and therefore only one acquisition exists.
   f.world.state.lockAcquires = 0;
   f.world.state.lockFailOnAcquire = 1;
-  assertFail(f.world.call('QUEUE_mark', f.token, request), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED', true, 'تعذّر التحقق من حالة الطلب. أعد المحاولة.');
-  assert.deepStrictEqual(legitWrites(f.world), []);
-
-  f.world.state.lockAcquires = 0;
-  f.world.state.lockFailOnAcquire = 2;
   assertFail(f.world.call('QUEUE_mark', f.token, request), 'LOCK_TIMEOUT', true, 'النظام مشغول لحظيًا. أعد المحاولة.');
+  assert.strictEqual(f.world.state.lockAcquires, 1, 'one shared ScriptLock acquisition');
   assert.deepStrictEqual(legitWrites(f.world), []);
   assert.strictEqual(storedRow(f.world, 'SLT_A').status, 'CONFIRMED');
 
   f.world.state.lockAcquires = 0;
   f.world.state.lockFailOnAcquire = 0;
   const retried = f.world.call('QUEUE_mark', f.token, request);
-  assertOk(retried, 'retry once the lock is free');
+  assertOk(retried, 'retry once the shared lock is free');
   assert.strictEqual(retried.data.applied, true);
+  assert.strictEqual(f.world.state.lockAcquires, 1, 'retry also uses one shared ScriptLock acquisition');
 });
 
 test('P4 الحقيقية — كتابة لم تُحفظ (F-14): ATTENDANCE_WRITE_NOT_CONFIRMED بلا صف APPLIED، وبعد زوال العطل تنجح الإعادة', function() {
