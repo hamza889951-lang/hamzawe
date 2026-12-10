@@ -151,7 +151,7 @@ const QueueWebApp = {
       return output;
     } catch (error2) {
       // الزائر هنا يحمل المفتاح الصحيح: التشخيص مأمون الحجم.
-      QueueWebApp._diagnose('QUEUE_doGet', 'PAGE_UNAVAILABLE', error2);
+      QueueWebApp._diagnose('QUEUE_doGet', 'PAGE_UNAVAILABLE', '');
       return QueueWebApp._neutralPage();
     }
   },
