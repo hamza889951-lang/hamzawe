@@ -568,7 +568,9 @@ test('QM-20c — failing to READ the lifecycle state fails closed (no write)', f
   const r1 = completed(malformed);
   assert.strictEqual(code(r1), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
   assert.ok(!r1.ok, 'malformed ownership evidence must fail closed');
-  assert.strictEqual(code(r1), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
+  assert.strictEqual(r1.error.details.reason, 'OWNERSHIP_READ_FAILED',
+    'the service-level failure must preserve the ownership read diagnostic');
+  assert.strictEqual(r1.error.details.ownershipErrorCode, 'B6_OWNERSHIP_MALFORMED');
   assert.strictEqual(malformed.st.updates.length, 0, 'malformed ownership evidence cannot permit attendance');
   assert.strictEqual(malformed.st.updates.length, 0);
 
