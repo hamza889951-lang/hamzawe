@@ -93,6 +93,7 @@ Browser-visible error codes and retry semantics are sourced from `QueueWebApp.ME
 | `QUEUE_TOKEN_EXPIRED` | no |
 | `QUEUE_BOARD_READ_FAILED` | yes |
 | `QUEUE_DAY_INVALID` | no |
+| `QUEUE_ENTRY_ROW_INVALID` | no |
 | `ATTENDANCE_BOOKING_CHANGED` | no |
 | `INVALID_TRANSITION` | no |
 | `ATTENDANCE_BLOCKED_BY_LIFECYCLE` | yes |
