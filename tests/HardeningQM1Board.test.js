@@ -538,20 +538,35 @@ test('QM-01 — sort_key المقروء رقمًا (تحويل الورقة) ي�
   assert.deepStrictEqual(numericWorld.get({ dayKey: DAY }).data.entries, textWorld.get({ dayKey: DAY }).data.entries);
 });
 
-test('QM-01 — تعادل sort_key يُكسر بـ slot_id؛ وصف sort_key غير قابل للتحليل لا يُسقَط بل يوضع أخيرًا', function() {
+test('QM-01 — تعادل sort_key يُكسر بـ slot_id؛ الصف ذو الوقت المشوه يمنع عرض لوحة تبدو صالحة', function() {
   const rows = [
     slotRow('16:00', 'CONFIRMED', Object.assign(person(1), { slot_id: 'SLT_Z' })),
     slotRow('16:00', 'CONFIRMED', Object.assign(person(2), { slot_id: 'SLT_A' })),
     makeRow(Object.assign(person(3), { slot_id: 'SLT_BAD', status: 'CONFIRMED', sort_key: DAY + 'abcd' })),
     slotRow('16:15', 'CONFIRMED', Object.assign(person(4), { slot_id: 'SLT_M' }))
   ];
-  const world = createWorld().setAvailability(rows);
-  const data = world.get({ dayKey: DAY }).data;
-  assert.deepStrictEqual(data.entries.map(function(e) { return e.slotId; }), ['SLT_A', 'SLT_Z', 'SLT_M', 'SLT_BAD']);
-  const bad = entryOf(data, 'SLT_BAD');
-  assert.strictEqual(bad.busNumber, null);
-  assert.strictEqual(bad.flags.busUnavailable, true);
-  assert.strictEqual(data.stats.total, 4, 'a row with a malformed time is still counted');
+  const result = createWorld().setAvailability(rows).get({ dayKey: DAY });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.error.code, 'QUEUE_ENTRY_ROW_INVALID');
+  assert.deepStrictEqual(result.error.details, { reason: 'BOARD_ROW_INVALID' });
+});
+
+test('QM-01b — صفوف الهوية المشوهة والحالة المجهولة وتكرار slot_id تفشل مغلقاً', function() {
+  const valid = function(id) {
+    return slotRow('16:00', 'CONFIRMED', Object.assign(person(1), { slot_id: id }));
+  };
+  const cases = [
+    { name: 'missing slot_id', rows: [valid('')] },
+    { name: 'missing phone identity', rows: [Object.assign(valid('SLT_PHONE'), { phone: '' })] },
+    { name: 'unknown state on clinic day', rows: [Object.assign(valid('SLT_UNKNOWN'), { status: 'IN_PROGRESS' })] },
+    { name: 'duplicate slot identity', rows: [valid('SLT_DUP'), valid('SLT_DUP')] }
+  ];
+  cases.forEach(function(c) {
+    const result = createWorld().setAvailability(c.rows).get({ dayKey: DAY });
+    assert.strictEqual(result.ok, false, c.name);
+    assert.strictEqual(result.error.code, 'QUEUE_ENTRY_ROW_INVALID', c.name);
+    assert.strictEqual(JSON.stringify(result).indexOf('9647700000001'), -1, c.name + ': no phone in failure');
+  });
 });
 
 // ── QM-02: الاشتقاق والشكل ───────────────────────────────────────────
