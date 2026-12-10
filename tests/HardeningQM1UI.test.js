@@ -328,12 +328,16 @@ function makeEnv(opts) {
   vm.runInContext('(function(){ var R = Date; class FD extends R { constructor(...a) { if (a.length === 0) super(__nowMs()); else super(...a); } static now() { return __nowMs(); } } globalThis.Date = FD; })();', ctx);
   var before = Object.keys(sandbox);
   vm.runInContext(TEST_SCRIPT, ctx, { filename: 'QueueUI.html#script (test-only instrumentation)' });
+  // Capture test-only controller functions once; never read an app instance from window.QueueUI.
+  var testController = sandbox.__qm1TestState;
+  var testDispatch = testController && testController.dispatch;
+  var testGetState = testController && testController.getState;
   var env = {
     clock: clock, dom: dom, S: S, storage: storage, ctx: ctx, root: dom.app, globalsAdded: Object.keys(sandbox).filter(function(k) { return before.indexOf(k) < 0; }),
     tick: function(ms) { return clock.advance(ms); }, flush: flush,
     qui: function() { return sandbox.QueueUI; },
-    state: function() { return sandbox.__qm1TestState.getState(); },
-    controller: function() { return sandbox.__qm1TestState; },
+    state: function() { return testGetState(); },
+    controller: function() { return { dispatch: testDispatch, getState: testGetState }; },
     byId: function(id) { return dom.document.getElementById(id); },
     cards: function() { var ul = findAll(dom.app, function(n) { return n.tagName === 'UL'; })[0]; return ul ? ul.children : []; },
     card: function(slot) { return findAll(dom.app, function(n) { return n.tagName === 'LI' && n._a['data-slot'] === slot; })[0] || null; },
