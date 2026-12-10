@@ -42,7 +42,7 @@ const PARTS = (function() {
 })();
 const SCRIPT = PARTS.scripts[0] ? PARTS.scripts[0].body : '';
 // Test-only VM instrumentation captures start()'s return value without adding a production hook.
-const TEST_SCRIPT = SCRIPT.replace('api.app = start(', 'root.__qm1TestState = start(');
+const TEST_SCRIPT = SCRIPT.replace('  start({ document:', '  root.__qm1TestState = start({ document:');
 const CSS = PARTS.styles.join('\n');
 
 function stripJsComments(src) {
