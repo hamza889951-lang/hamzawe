@@ -430,9 +430,10 @@ test('QM-17 — cancel then rebook for another patient on the same slot_id: the 
   assert.strictEqual(auditRows(env)[0].calendar_event_id, 'EVT_Q_002@google.com', 'the audit records the STORED event id of the row that was protected');
 });
 
-test('QM-17b — the same rebook happening between the pre-check and the lock is caught inside the lock (TOCTOU)', function() {
+test('QM-17b — a rebook visible at the locked fresh read is rejected (TOCTOU)', function() {
   const env = envWith();
   const seen = ctx(env);
+  // Replace the booking at the fresh-read boundary, before the identity guard runs.
   env.st.onFind = function(n, st) {
     if (n === 1) st.rows[0] = slotRow({ patient_name: 'Patient Beta', phone: PHONE_B, calendar_event_id: 'EVT_Q_002@google.com' });
   };
@@ -457,7 +458,7 @@ test('QM-17c — cancelled row (cleared phone) and vanished row: BOOKING_CHANGED
   assert.strictEqual(r2.error.details.reason, 'SLOT_NOT_FOUND');
   assert.strictEqual(env2.st.audit.length, 0, 'a row that no longer exists is diagnosed in LOG_SYSTEM only');
   assert.ok(env2.st.logs.length >= 1);
-  // The row vanishing between the pre-check and the lock means the same thing to the operator:
+  // A row absent at the authoritative locked fresh read is stale booking evidence:
   const env3 = envWith();
   const seen3 = ctx(env3);
   env3.st.onFind = function(n, st) { if (n === 1) st.rows = []; };
