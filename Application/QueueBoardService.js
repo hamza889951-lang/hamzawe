@@ -220,8 +220,11 @@ const QueueBoardService = {
       // Include every board-state row (even one with a malformed/missing day key)
       // plus every row assigned to this day, so an unknown status on today's
       // schedule cannot silently disappear from the operator's board.
+      var known = Object.keys(Config.VOCABULARY.STATUS).some(function(key) {
+        return Config.VOCABULARY.STATUS[key] === row.status;
+      });
       return QueueBoardService._isBoardStatus(row.status) ||
-        QueueBoardService._dayOfSortKey(row.sort_key) === dayKey;
+        QueueBoardService._dayOfSortKey(row.sort_key) === dayKey || !known;
     });
     if (!sourceResult || !sourceResult.ok ||
         Object.prototype.toString.call(sourceResult.data) !== '[object Array]') {
@@ -643,7 +646,7 @@ const QueueBoardService = {
       var boardStatus = QueueBoardService._isBoardStatus(row.status);
       var knownStatus = knownValues.indexOf(row.status) !== -1;
 
-      if (!knownStatus && rowDay === dayKey) {
+      if (!knownStatus) {
         return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
           'An Availability row for the requested clinic day has an unknown status',
           { reason: 'STATUS_INVALID' });
