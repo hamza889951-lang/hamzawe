@@ -22,8 +22,7 @@ function createGoogleScriptRun(options) {
     throw new TypeError('methods must be a non-empty list of Queue RPC names');
   }
 
-  return function() {
-    function builder(ok, fail) {
+  function builder(ok, fail) {
       const api = {
         withSuccessHandler: function(fn) { return builder(fn, fail); },
         withFailureHandler: function(fn) { return builder(ok, fn); }
@@ -44,9 +43,8 @@ function createGoogleScriptRun(options) {
         };
       });
       return api;
-    }
-    return builder(null, null);
-  };
+  }
+  return builder(null, null);
 }
 
 module.exports = { createGoogleScriptRun: createGoogleScriptRun };
