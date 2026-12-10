@@ -933,6 +933,21 @@ test('منقّح التشخيص: سطر أول فقط، بلا تحكّم ولا
   assert.strictEqual(scrub(('word ').repeat(100)).length, 160);
 });
 
+test('التشخيص العام يسجل رمز الخطأ فقط ولا يكتب تفاصيل قد تحمل بيانات مريض', function() {
+  const world = createWorld().bootstrap();
+  world.sb.QueueWebApp._respond('QUEUE_probe',
+    world.sb.Result.fail('QUEUE_INTERNAL_ERROR', 'internal', { message: 'Patient Secret 9647701234567' }), false, []);
+  world.sb.QueueWebApp._respond('QUEUE_probe',
+    world.sb.Result.fail('UNLISTED_CODE', 'unlisted', { patientName: 'Patient Secret' }), false, []);
+  assert.strictEqual(world.state.logRows.length, 2);
+  world.state.logRows.forEach(function(row) {
+    const detail = JSON.parse(row.error);
+    assert.strictEqual(detail.detail, '');
+    assert.strictEqual(JSON.stringify(detail).indexOf('Patient Secret'), -1);
+    assert.strictEqual(JSON.stringify(detail).indexOf('9647701234567'), -1);
+  });
+});
+
 test('تعذّر كتابة التشخيص (ورقة السجل معطّلة) لا يغيّر الرد ولا يرمي', function() {
   const world = createWorld().bootstrap();
   const token = world.token();
