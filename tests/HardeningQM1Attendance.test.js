@@ -528,7 +528,7 @@ test('QM-19b — two operators racing: the loser gets alreadyApplied (same decis
 });
 
 // ══════════════════════════════════════════════════════════
-// QM-20 — 6B lifecycle ownership (advisory, fail closed)
+// QM-20 — 6B lifecycle ownership (atomic with attendance, fail closed)
 // ══════════════════════════════════════════════════════════
 
 function claim(env, state, phone) {
@@ -544,7 +544,7 @@ test('QM-20a — an active 6B claim blocks the decision without any write', func
     assert.strictEqual(env.st.updates.length, 0, String(state) + ': no write');
     assert.strictEqual(env.st.audit.length, 0, 'a pre-lock rejection is diagnosed in LOG_SYSTEM, not audited');
     assert.ok(env.st.logs.length >= 1);
-    assert.strictEqual(env.st.atomicCalls, 0, 'never reached the slot lock');
+    assert.strictEqual(env.st.atomicCalls, 1, 'ownership arbitration runs inside the slot lock');
   });
 });
 
@@ -564,26 +564,28 @@ test('QM-20c — failing to READ the lifecycle state fails closed (no write)', f
   assert.strictEqual(r1.error.details.reason, 'OWNERSHIP_READ_FAILED');
   assert.strictEqual(malformed.st.updates.length, 0);
 
-  const busy = envWith(); busy.st.lockBusyOnAcquire = 1;      // the 6B lock itself times out
+  const busy = envWith(); busy.st.lockBusyOnAcquire = 1;      // the single shared ScriptLock times out
   const r2 = completed(busy);
-  assert.strictEqual(code(r2), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
-  assert.strictEqual(r2.error.details.ownershipErrorCode, 'LOCK_TIMEOUT');
+  assert.strictEqual(code(r2), 'LOCK_TIMEOUT');
   assert.strictEqual(busy.st.updates.length, 0);
 
-  const unreadable = envWith(); unreadable.st.findFailOnCall = 1;   // the point read of the slot row fails
+  const unreadable = envWith(); unreadable.st.findFailOnCall = 1;   // fresh slot read fails under the lock
   const r3 = completed(unreadable);
-  assert.strictEqual(code(r3), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
-  assert.strictEqual(r3.error.details.reason, 'SLOT_READ_FAILED');
+  assert.ok(!r3.ok, 'a failed fresh read must reject attendance');
   assert.strictEqual(unreadable.st.updates.length, 0);
-  [malformed, busy, unreadable].forEach(function(e) { assert.strictEqual(e.st.audit.length, 0); assert.strictEqual(e.st.atomicCalls, 0); });
+  [malformed, busy, unreadable].forEach(function(e) { assert.strictEqual(e.st.audit.length, 0); });
 });
 
-test('QM-20d — the 6B claim appearing between the pre-check and the lock is the documented residual race (R-03)', function() {
+test('QM-20d — lifecycle claim observed at the locked decision point blocks attendance', function() {
   const env = envWith();
-  env.st.onRelease = function() { claim(env, 'HELD_ACTIVE'); };       // claim appears AFTER the advisory check
+  // Inject a claim before the in-lock ownership read. In production, claim
+  // acquisition uses the same ScriptLock and cannot interleave with this section.
+  env.st.onFind = function(call) { if (call === 1) claim(env, 'HELD_ACTIVE'); };
   const r = completed(env);
-  assertMarkShape(r);                                                 // contract: the check narrows the window, it cannot close it
-  assert.strictEqual(r.data.applied, true);
+  assert.strictEqual(code(r), 'ATTENDANCE_BLOCKED_BY_LIFECYCLE');
+  assert.strictEqual(env.st.updates.length, 0);
+  assert.strictEqual(env.st.audit.length, 0);
+  assert.strictEqual(env.st.lockAcquires, 1);
 });
 
 // ══════════════════════════════════════════════════════════
@@ -790,10 +792,11 @@ test('QM-26a — no Calendar call anywhere in the Queue path (runtime, every out
 test('QM-26b — structural: no Calendar / UrlFetch / Date / Math.random / logging primitives in the Queue path', function() {
   const env = createEnv();
   const src = stripComments([env.svc.markCompletedBySlot, env.svc.markNoShowBySlot, env.svc._applyAttendanceBySlot,
-    env.svc._validateQueueOperator, env.svc._validateQueueSlotContext, env.svc._checkLifecycleOwnership, env.svc._commitAndAudit].map(String).join('\n'));
+    env.svc._validateQueueOperator, env.svc._validateQueueSlotContext, env.svc._checkLifecycleOwnershipWithinScriptLock, env.svc._commitAndAudit].map(String).join('\n'));
   assert.ok(!/CalendarApp|CalendarRepository|GoogleCalendar|Calendar\.Events|UrlFetchApp|resolveAppointmentEventIdentity/.test(src), 'no Calendar');
   assert.ok(!/new\s+Date|Date\.now|Math\.random|console\.|Logger\./.test(src), 'no time source other than Clock, no randomness, no console');
-  assert.ok(/getB6LifecycleOwnership\(/.test(src) && /QueueBookingToken\.compute\(/.test(src) && /constantTimeEqual\(/.test(src));
+  assert.ok(/getB6LifecycleOwnershipWithinScriptLock\(/.test(src) && /QueueBookingToken\.compute\(/.test(src) && /constantTimeEqual\(/.test(src));
+  assert.ok(!/getB6LifecycleOwnership\(/.test(src), 'must not reacquire ScriptLock from inside the atomic callback');
   const orchestrator = stripComments([env.svc._applyAttendanceBySlot, env.svc._validateQueueOperator, env.svc._validateQueueSlotContext].map(String).join('\n'));
   assert.ok(!/\bphone\b/.test(orchestrator), 'the orchestrator and the validators never touch the phone');
 });
@@ -804,19 +807,19 @@ test('P4-c — locking: no I/O while the ScriptLock is held except the fresh row
   const inside = env.st.events.filter(function(e) { return e.inLock && e.op !== 'lock.wait' && e.op !== 'lock.release'; }).map(function(e) { return e.op; });
   const allowed = ['findRowByColumn', 'updateRowByColumn', 'Properties.getProperty'];
   inside.forEach(function(op) { assert.ok(allowed.indexOf(op) !== -1, 'unexpected I/O under the lock: ' + op); });
-  assert.deepStrictEqual(inside, ['Properties.getProperty', 'findRowByColumn', 'updateRowByColumn'],
-    'the only calls under a lock: the 6B claim read (its own lock) and the slot lock\'s fresh read + one write');
+  assert.deepStrictEqual(inside, ['findRowByColumn', 'Properties.getProperty', 'updateRowByColumn'],
+    'one ScriptLock contains the fresh slot read, B6 claim read, and single status write');
   ['appendRows', 'appendRow', 'getHeaders', 'getOrCreateSheet', 'Calendar.Events.get'].forEach(function(op) {
     assert.ok(!env.st.events.some(function(e) { return e.op === op && e.inLock; }), op + ' must never run under the lock');
   });
 });
 
-test('P4-d — call order and cost: pre-read, 6B lock, slot lock (read + write), verify read, audit, log; 3 reads, 0 scans', function() {
+test('P4-d — call order and cost: one lock (fresh row + claim read + write), verify read, audit, log; 2 reads, 0 scans', function() {
   const env = envWith();
   assertMarkShape(completed(env));
   const seq = ops(env).filter(function(o) { return ['findRowByColumn', 'lock.wait', 'lock.release', 'updateRowByColumn', 'appendRows', 'appendRow'].indexOf(o) !== -1; });
-  assert.deepStrictEqual(seq, ['findRowByColumn', 'lock.wait', 'lock.release', 'lock.wait', 'findRowByColumn', 'updateRowByColumn', 'lock.release', 'findRowByColumn', 'appendRows', 'appendRow']);
-  assert.strictEqual(env.st.findCalls, 3, 'pre-check read, locked fresh read, verification read');
+  assert.deepStrictEqual(seq, ['lock.wait', 'findRowByColumn', 'updateRowByColumn', 'lock.release', 'findRowByColumn', 'appendRows', 'appendRow']);
+  assert.strictEqual(env.st.findCalls, 2, 'locked fresh read and post-write verification read');
   assert.strictEqual(ops(env).filter(function(o) { return o === 'queryRows'; }).length, 0, 'the Queue path never scans the Availability sheet');
 });
 
