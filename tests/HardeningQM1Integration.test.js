@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const SharedMockServer = require('./qm1/SharedMockServer');
 
 const ROOT = path.resolve(__dirname, '..');
 const DAY = '20260904';
@@ -226,21 +227,18 @@ function makeUi(server, opts) {
   const clock = createClock(NOW_MS), dom = createDom(), latency = opts.latency || 300, store = {};
   const calls = [];
   function makeRun() {
-    function builder(ok, fail) {
-      const b = { withSuccessHandler: function(f) { return builder(f, fail); }, withFailureHandler: function(f) { return builder(ok, f); } };
-      FUNCS.forEach(function(name) {
-        b[name] = function() {
-          const args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));
-          server.state.nowMs = clock.now();                                   // ساعة الخادم تتبع ساعة الواجهة
-          calls.push({ fn: name, args: args, at: clock.now() });
-          let env;
-          try { env = JSON.parse(JSON.stringify(server.call.apply(null, [name].concat(args)))); } catch (e) { clock.setTimeout(function() { fail(e); }, latency); return; }
-          clock.setTimeout(function() { ok(env); }, latency);
-        };
-      });
-      return b;
-    }
-    return builder(function() {}, function() {});
+    return SharedMockServer.createGoogleScriptRun({
+      methods: FUNCS,
+      latency: latency,
+      schedule: clock.setTimeout,
+      onCall: function(name, args) {
+        server.state.nowMs = clock.now();
+        calls.push({ fn: name, args: args, at: clock.now() });
+      },
+      dispatch: function(name, args) {
+        return server.call.apply(null, [name].concat(args));
+      }
+    });
   }
   const sandbox = { document: dom.document, google: { script: { run: makeRun() } }, navigator: { onLine: true }, __nowMs: clock.now, console: { log: function() {} },
     sessionStorage: { getItem: function(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; }, setItem: function(k, v) { store[k] = String(v); }, removeItem: function(k) { delete store[k]; } },
