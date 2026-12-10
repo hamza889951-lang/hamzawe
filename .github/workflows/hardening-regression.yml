@@ -211,6 +211,18 @@ jobs:
           node --check tests/HardeningSlotExpiration.test.js
           node tests/HardeningSlotExpiration.test.js
 
+      - name: Targeted QM-1 regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningQM1Foundations.test.js
+          node tests/HardeningQM1Access.test.js
+          node tests/HardeningQM1Board.test.js
+          node tests/HardeningQM1Attendance.test.js
+          node tests/HardeningQM1Entry.test.js
+          node tests/HardeningQM1UI.test.js
+          node tests/HardeningQM1Integration.test.js
+
       - name: Full hardening regression
         shell: bash
         run: |
