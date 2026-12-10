@@ -1087,10 +1087,12 @@ test('QM-07 — duplicatePhone: أكثر من صف CONFIRMED لهاتف واحد
     { status: 'COMPLETED', phone: '9647700000002' },
     { status: 'COMPLETED', phone: '9647700000002' }
   ]), [false, false]);
-  assert.deepStrictEqual(flagsFor([
-    { status: 'CONFIRMED', phone: '' },
-    { status: 'CONFIRMED', phone: '' }
-  ]), [false, false], 'الهاتف الفارغ لا يُعدّ مكررًا');
+  const emptyPhone = createWorld().setAvailability([
+    slotRow('16:00', 'CONFIRMED', { slot_id: 'SLT_EMPTY_1', phone: '' }),
+    slotRow('16:15', 'CONFIRMED', { slot_id: 'SLT_EMPTY_2', phone: '' })
+  ]).get({ dayKey: DAY });
+  assert.strictEqual(emptyPhone.ok, false, 'a missing booking identity fails closed rather than becoming a non-duplicate row');
+  assert.strictEqual(emptyPhone.error.code, 'QUEUE_ENTRY_ROW_INVALID');
   assert.deepStrictEqual(flagsFor([
     { status: 'CONFIRMED', phone: '9647700000002' },
     { status: 'CONFIRMED', phone: '9647700000002', day: NEXT_DAY }
@@ -1171,7 +1173,7 @@ test('QM-08 — حدود الحقول في البصمة غير ملتبسة (ت�
     return versionOf(createWorld().setAvailability(rows));
   }
   assert.notStrictEqual(versionFor('12', '3'), versionFor('1', '23'));
-  assert.notStrictEqual(versionFor('1', '23'), versionFor('', '123'));
+  assert.notStrictEqual(versionFor('1', '23'), versionFor('x', '123'));
   assert.notStrictEqual(versionFor('a|b', 'c'), versionFor('a', 'b|c'));
   assert.notStrictEqual(versionFor('9647700000001', ''), versionFor('964770000000', '1'));
   assert.strictEqual(versionFor('9647700000001', 'E'), versionFor('9647700000001', 'E'));
@@ -1227,7 +1229,6 @@ test('QM-09 — لا هاتف كاملًا في الحمولة: القناع ي�
     ['12345', '*2345'],
     ['1234', '****'],
     ['123', '***'],
-    ['', '']
   ];
   const rows = phones.map(function(pair, i) {
     return slotRow(hhmm(960 + i * 15), 'CONFIRMED', { slot_id: 'SLT_P' + i, phone: pair[0], patient_name: 'م' + i, calendar_event_id: 'EVT_' + i });
@@ -1241,6 +1242,12 @@ test('QM-09 — لا هاتف كاملًا في الحمولة: القناع ي�
   ['9647701234567', '964770123', '770 123', '7701234567', '9647701234568', '964770123456'].forEach(function(fragment) {
     assert.strictEqual(serialized.indexOf(fragment), -1, 'payload must not contain "' + fragment + '"');
   });
+
+  const emptyPhone = createWorld().setAvailability([
+    slotRow('16:00', 'CONFIRMED', { slot_id: 'SLT_EMPTY_PHONE', phone: '' })
+  ]).get({ dayKey: DAY });
+  assert.strictEqual(emptyPhone.ok, false);
+  assert.strictEqual(emptyPhone.error.code, 'QUEUE_ENTRY_ROW_INVALID');
 
   const edgeSerialized = JSON.stringify(edgeWorld().get({ dayKey: DAY }));
   edgeDayRows().forEach(function(row) {
