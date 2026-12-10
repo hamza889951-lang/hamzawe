@@ -2,7 +2,7 @@
 
 Status: **FROZEN BASELINE SPECIFICATION FOR REVIEW**. This specification is reconstructed from the current `QueueWebApp.js`, `QueueAccessService.js`, `QueueBoardService.js`, `AttendanceService.js`, `QueueUI.html`, and tests. It replaces the missing standalone artifact for the current PR; it does not claim to reproduce the missing original PDF/contract verbatim.
 
-Reviewed baseline: PR #113, branch `qm1/integration`, HEAD `f98de78b2c8d71342a86a066ee05f2b0be4f8edd`.
+Reviewed baseline: PR #113, branch `qm1/integration`, HEAD `e37306c79e2e32391f1250f8aa43bc8ccd9d7ed9`.
 
 ## 1. Transport and envelope
 
