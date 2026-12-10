@@ -179,8 +179,7 @@ const QueueBoardService = {
   toEntry: function(row) {
     try {
       if (row === null || typeof row !== 'object' ||
-          QueueBoardService._text(row.slot_id).trim() === '' ||
-          !QueueBoardService._isBoardStatus(row.status)) {
+          !QueueBoardService._isValidBoardRow(row)) {
         return Result.fail(
           QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
           'toEntry requires an Availability row with a slot_id and a queue-board status'
@@ -218,8 +217,11 @@ const QueueBoardService = {
     // قراءة واحدة لـ Availability؛ الفلتر يقتصر على حالات اللوحة ويوم العيادة
     // (أول 8 خانات من sort_key)، فتبقى الصفوف المعادة بحجم يوم واحد.
     var sourceResult = SlotRepository.queryResult(function(row) {
-      if (!QueueBoardService._isBoardStatus(row.status)) return false;
-      return QueueBoardService._dayOfSortKey(row.sort_key) === dayKey;
+      // Include every board-state row (even one with a malformed/missing day key)
+      // plus every row assigned to this day, so an unknown status on today's
+      // schedule cannot silently disappear from the operator's board.
+      return QueueBoardService._isBoardStatus(row.status) ||
+        QueueBoardService._dayOfSortKey(row.sort_key) === dayKey;
     });
     if (!sourceResult || !sourceResult.ok ||
         Object.prototype.toString.call(sourceResult.data) !== '[object Array]') {
@@ -231,7 +233,9 @@ const QueueBoardService = {
       );
     }
 
-    var ordered = QueueBoardService._orderRows(sourceResult.data);
+    var validatedRows = QueueBoardService._validateBoardRows(sourceResult.data, dayKey);
+    if (!validatedRows.ok) return validatedRows;
+    var ordered = QueueBoardService._orderRows(validatedRows.data);
     var boardVersion = QueueBoardService._computeVersion(ordered);
 
     // sinceVersion مطابق ⇒ لا حمولة، ولا قراءة لـ Settings أو التدقيق.
@@ -592,6 +596,79 @@ const QueueBoardService = {
       status === statuses.CONFIRMED ||
       status === statuses.COMPLETED ||
       status === statuses.NO_SHOW;
+  },
+
+  /**
+   * Required identity/validity fields for a board appointment.
+   * patient_name and calendar_event_id remain optional: neither is used as
+   * the booking's unique identity, and missing Calendar correlation is an
+   * explicitly surfaced operational condition.
+   */
+  _isValidBoardRow: function(row) {
+    if (!row || typeof row !== 'object' ||
+        QueueBoardService._text(row.slot_id).trim() === '' ||
+        !QueueBoardService._isBoardStatus(row.status) ||
+        QueueBoardService._text(row.phone).trim() === '') return false;
+
+    var key = QueueBoardService._text(row.sort_key);
+    if (!/^\\d{12}$/.test(key)) return false;
+    var date = key.substring(0, 8);
+    var time = key.substring(8, 10) + ':' + key.substring(10, 12);
+    var normalizedDate = DateUtils.normalizeDate(
+      date.substring(0, 4) + '-' + date.substring(4, 6) + '-' + date.substring(6, 8)
+    );
+    return !!normalizedDate && DateUtils.normalizeTime(time) !== null;
+  },
+
+  /**
+   * Fail closed for malformed appointment candidates. Known non-board states
+   * (FREE/CANCELLED/EXPIRED) are intentionally ignored; unknown states assigned
+   * to the requested day are not silently filtered out.
+   */
+  _validateBoardRows: function(rows, dayKey) {
+    var knownStatuses = Config.VOCABULARY.STATUS;
+    var knownValues = Object.keys(knownStatuses).map(function(key) { return knownStatuses[key]; });
+    var selected = [];
+    var seen = Object.create(null);
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row || typeof row !== 'object') {
+        return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
+          'An Availability row required by the queue board is malformed',
+          { reason: 'ROW_SHAPE_INVALID' });
+      }
+
+      var rowDay = QueueBoardService._dayOfSortKey(row.sort_key);
+      var boardStatus = QueueBoardService._isBoardStatus(row.status);
+      var knownStatus = knownValues.indexOf(row.status) !== -1;
+
+      if (!knownStatus && rowDay === dayKey) {
+        return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
+          'An Availability row for the requested clinic day has an unknown status',
+          { reason: 'STATUS_INVALID' });
+      }
+      if (!boardStatus) continue;
+
+      // A board-state row with no valid day/time cannot be safely assigned to
+      // another day and therefore must not be omitted as if it were valid.
+      if (!QueueBoardService._isValidBoardRow(row)) {
+        return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
+          'An Availability appointment row is missing required identity or time data',
+          { reason: 'BOARD_ROW_INVALID' });
+      }
+      if (rowDay !== dayKey) continue;
+
+      var slotId = QueueBoardService._text(row.slot_id).trim();
+      if (Object.prototype.hasOwnProperty.call(seen, slotId)) {
+        return Result.fail(QueueBoardService.ERRORS.ENTRY_ROW_INVALID,
+          'Availability contains duplicate slot identity for the requested clinic day',
+          { reason: 'DUPLICATE_SLOT_ID' });
+      }
+      seen[slotId] = true;
+      selected.push(row);
+    }
+    return Result.ok(selected);
   },
 
   /** أول 8 خانات من sort_key (YYYYMMDD)، سواء قُرئ نصًا أو رقمًا. */
