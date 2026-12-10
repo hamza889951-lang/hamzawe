@@ -709,7 +709,7 @@ test('QM-44b: «لم يحضر» يرسل MARK_NO_SHOW، والتراجع قبل 
 
 test('QM-44c: ضغط مزدوج وأحداث مكررة لا تنتج أكثر من طلب واحد للصف نفسه', async function() {
   var env = await loggedIn();
-  var app = env.qui().app;
+  var app = env.state();
   app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
   app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
   app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_NO_SHOW' });
@@ -1047,10 +1047,10 @@ test('QM-48d: مؤشر «آخر تحديث قبل N ث» يتبع الزمن و�
   env.S.boardFail = true;                      // لا تحديث ناجح: يكبر العمر
   var loadedAt = env.state().board.loadedAtMs;
   await env.tick(8000);
-  env.qui().app.dispatch({ type: 'TICK' });
+  env.state().dispatch({ type: 'TICK' });
   assert.strictEqual(age(), 'آخر تحديث قبل ' + Math.floor((env.clock.now() - loadedAt) / 1000) + ' ث');
   await env.tick(60000);
-  env.qui().app.dispatch({ type: 'TICK' });
+  env.state().dispatch({ type: 'TICK' });
   var secs = Math.floor((env.clock.now() - loadedAt) / 1000);
   assert.ok(secs >= 60 && secs < 120);
   assert.strictEqual(age(), 'آخر تحديث قبل 1 د', 'minutes are shown as whole minutes, not seconds');
@@ -1150,7 +1150,7 @@ test('QM-51a: انقطاع الاتصال: شريط تنبيه وتعطيل ال
   assert.ok(i.ok.disabled && i.no.disabled);
   assert.ok(i.rev.disabled);
   assert.ok(env.allText().indexOf('غير متصل') >= 0);
-  env.qui().app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
+  env.state().dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
   assert.ok(!isVisible(env.info('S01').arm), 'a tap event while offline never arms a card');
   var before = env.S.calls.length;
   await env.tick(120000);
@@ -1308,7 +1308,7 @@ test('QM-53b: 120 بطاقة — بناء مرة واحدة، وإعادة ال�
   var env = await loggedIn({ rows: manyRows(120) });
   assert.strictEqual(env.cards().length, 120);
   assert.ok(env.dom.metrics.created < 120 * 40 + 200, 'bounded node count: ' + env.dom.metrics.created);
-  var app = env.qui().app, w0 = env.dom.metrics.writes;
+  var app = env.state(), w0 = env.dom.metrics.writes;
   app.dispatch({ type: 'SEARCH', value: '' }); app.dispatch({ type: 'FILTER', value: 'ALL' }); app.dispatch({ type: 'REFRESH' });
   assert.strictEqual(env.dom.metrics.writes, w0, 'an unchanged state performs zero DOM writes');
   var t0 = process.hrtime.bigint();
