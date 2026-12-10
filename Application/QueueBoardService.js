@@ -611,7 +611,7 @@ const QueueBoardService = {
         QueueBoardService._text(row.phone).trim() === '') return false;
 
     var key = QueueBoardService._text(row.sort_key);
-    if (!/^\\d{12}$/.test(key)) return false;
+    if (!/^\d{12}$/.test(key)) return false;
     var date = key.substring(0, 8);
     var time = key.substring(8, 10) + ':' + key.substring(10, 12);
     var normalizedDate = DateUtils.normalizeDate(
