@@ -22,7 +22,7 @@ Reviewed implementation: PR #113 branch `qm1/integration`. Public boundary is `Q
 3. Session verification precedes board, mark and phone disclosure.
 4. Unknown service errors collapse to `QUEUE_INTERNAL_ERROR`.
 5. **Privacy hardening added:** `QueueWebApp._respond` now records only a safe error code/marker for generic and unknown failures. Arbitrary service `details` and `message` values are not copied into diagnostics, because they may contain patient data. The public response remains the existing safe envelope.
-6. A negative test asserts that arbitrary patient-name/phone details are absent from diagnostics.
+6. A negative test asserts that arbitrary patient-name/phone details and PII-bearing exceptions from HtmlService/envelope handling are absent from diagnostics.
 
 ## Residual risks
 
