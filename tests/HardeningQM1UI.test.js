@@ -333,6 +333,7 @@ function makeEnv(opts) {
     tick: function(ms) { return clock.advance(ms); }, flush: flush,
     qui: function() { return sandbox.QueueUI; },
     state: function() { return sandbox.__qm1TestState.getState(); },
+    controller: function() { return sandbox.__qm1TestState; },
     byId: function(id) { return dom.document.getElementById(id); },
     cards: function() { var ul = findAll(dom.app, function(n) { return n.tagName === 'UL'; })[0]; return ul ? ul.children : []; },
     card: function(slot) { return findAll(dom.app, function(n) { return n.tagName === 'LI' && n._a['data-slot'] === slot; })[0] || null; },
@@ -709,7 +710,7 @@ test('QM-44b: «لم يحضر» يرسل MARK_NO_SHOW، والتراجع قبل 
 
 test('QM-44c: ضغط مزدوج وأحداث مكررة لا تنتج أكثر من طلب واحد للصف نفسه', async function() {
   var env = await loggedIn();
-  var app = env.state();
+  var app = env.controller();
   app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
   app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED' });
   app.dispatch({ type: 'TAP', slotId: 'S01', decision: 'MARK_NO_SHOW' });
@@ -1047,7 +1048,7 @@ test('QM-48d: مؤشر «آخر تحديث قبل N ث» يتبع الزمن و�
   env.S.boardFail = true;                      // لا تحديث ناجح: يكبر العمر
   var loadedAt = env.state().board.loadedAtMs;
   await env.tick(8000);
-  env.state().dispatch({ type: 'TICK' });
+  env.controller().dispatch({ type: 'TICK' });
   assert.strictEqual(age(), 'آخر تحديث قبل ' + Math.floor((env.clock.now() - loadedAt) / 1000) + ' ث');
   await env.tick(60000);
   env.state().dispatch({ type: 'TICK' });
@@ -1308,7 +1309,7 @@ test('QM-53b: 120 بطاقة — بناء مرة واحدة، وإعادة ال�
   var env = await loggedIn({ rows: manyRows(120) });
   assert.strictEqual(env.cards().length, 120);
   assert.ok(env.dom.metrics.created < 120 * 40 + 200, 'bounded node count: ' + env.dom.metrics.created);
-  var app = env.state(), w0 = env.dom.metrics.writes;
+  var app = env.controller(), w0 = env.dom.metrics.writes;
   app.dispatch({ type: 'SEARCH', value: '' }); app.dispatch({ type: 'FILTER', value: 'ALL' }); app.dispatch({ type: 'REFRESH' });
   assert.strictEqual(env.dom.metrics.writes, w0, 'an unchanged state performs zero DOM writes');
   var t0 = process.hrtime.bigint();
