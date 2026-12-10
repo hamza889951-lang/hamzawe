@@ -435,6 +435,7 @@ const AttendanceService = {
         ok: false,
         code: code,
         message: updateResult.error ? updateResult.error.message : 'Attendance decision failed',
+        details: updateResult.error ? updateResult.error.details : null,
         freshStatus: freshStatus,
         auditRecorded: auditRecorded,
         auditFailure: auditFailure
