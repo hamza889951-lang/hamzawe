@@ -1120,7 +1120,7 @@ test('M4F-48 — full hardening regression: all hardening suites must pass', fun
       execFileSync(process.execPath, [path.join('tests', f)], { cwd: ROOT, stdio: 'pipe' });
     } catch (e) {
       const out = String(e.stdout || '') + String(e.stderr || '');
-      const matches = out.match(/FAIL(?::\s+|\s{2,}).*/g) || [];
+      const matches = out.match(/FAIL: .*/g) || [];
       matches.forEach(function(m) { failed.push(f + ' :: ' + m.trim()); });
       if (!matches.length) failed.push(f + ' :: SUITE_ERROR');
     }
