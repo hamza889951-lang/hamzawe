@@ -2,7 +2,7 @@
 
 Status: **FROZEN BASELINE SPECIFICATION FOR REVIEW**. This specification is reconstructed from the current `QueueWebApp.js`, `QueueAccessService.js`, `QueueBoardService.js`, `AttendanceService.js`, `QueueUI.html`, and tests. It replaces the missing standalone artifact for the current PR; it does not claim to reproduce the missing original PDF/contract verbatim.
 
-Reviewed baseline: PR #113, branch `qm1/integration`, HEAD `b9b7d0c11c64a1a405bb247c00557804a9cf2b4c`.
+Reviewed baseline: PR #113, branch `qm1/integration`, HEAD `f98de78b2c8d71342a86a066ee05f2b0be4f8edd`.
 
 ## 1. Transport and envelope
 
@@ -122,6 +122,8 @@ Internal errors not explicitly mapped to the public message table must be collap
 8. Ordinary board DTO contains masked phone only; phone reveal is a separate authorized call.
 9. No raw error details, stack traces, session material, PINs, or full phone in diagnostics.
 10. No new storage, lock, permission manager, router, or lifecycle manager is introduced by this contract.
+
+Implementation: `tests/qm1/SharedMockServer.js`; consumed by `tests/HardeningQM1Integration.test.js`. The helper exposes the `google.script.run` object contract directly, deep-clones the call boundary, and schedules deterministic callbacks through the test clock.
 
 ## 6. Mock-server conformance
 
