@@ -353,7 +353,7 @@ const QueueWebApp = {
       S._diagnose(command, code || 'UNKNOWN_SHAPE', '', secrets);
       return S._internalFailure();
     } catch (error) {
-      S._diagnose(command, 'ENVELOPE_FAILED', error, secrets);
+      S._diagnose(command, 'ENVELOPE_FAILED', '', secrets);
       return S._internalFailure();
     }
   },
