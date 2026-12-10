@@ -659,7 +659,7 @@ const QueueBoardService = {
       // Validate the date component before excluding another day. An active
       // appointment with no trustworthy day cannot safely be treated as old.
       var dateText = rowDay;
-      var normalizedDate = /^\\d{8}$/.test(dateText)
+      var normalizedDate = /^\d{8}$/.test(dateText)
         ? DateUtils.normalizeDate(dateText.substring(0, 4) + '-' + dateText.substring(4, 6) + '-' + dateText.substring(6, 8))
         : null;
       if (!normalizedDate) {
