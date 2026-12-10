@@ -140,10 +140,14 @@ const QueueBoardService = {
       }
 
       var row = readResult.data;
-      if (!row || !QueueBoardService._isBoardStatus(row.status)) {
+      // Full phone disclosure is operationally useful only before attendance
+      // is finalized. Enforce the same boundary as QueueUI on the server;
+      // client visibility is not an authorization control.
+      var statuses = Config.VOCABULARY.STATUS;
+      if (!row || (row.status !== statuses.RESERVED && row.status !== statuses.CONFIRMED)) {
         return Result.fail(
           errors.BOOKING_CHANGED,
-          'The booking is no longer part of the queue board',
+          'The booking is no longer eligible for phone disclosure',
           { slotId: slotId }
         );
       }
