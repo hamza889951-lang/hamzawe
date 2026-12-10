@@ -532,8 +532,30 @@ const AttendanceService = {
     var expectedBk = slotCheck.data.bk;
     var clientRequestId = slotCheck.data.clientRequestId;
 
-    // 4-7. Arbitrate lifecycle ownership and attendance in the SAME ScriptLock
-    // critical section; a separate pre-check leaves a claim-acquisition race.
+    // 4. 6B lifecycle ownership (advisory; narrows the race, does not remove it —
+    //    the existing 6B recovery path remains the safety net)
+    var lifecycle = AttendanceService._checkLifecycleOwnership(slotId);
+    if (!lifecycle.ok) {
+      var lifecycleFailure = Result.fail(
+        lifecycle.error.code,
+        lifecycle.error.message,
+        Object.assign({
+          decision: decision,
+          operatorId: operator.operatorId,
+          slotId: slotId,
+          fromStatus: null,
+          auditRecorded: false
+        }, lifecycle.error.details || {})
+      );
+      AttendanceService._diagnostic(logCommand, slotId, lifecycleFailure, operator, null, {
+        source: 'QUEUE',
+        clientRequestId: clientRequestId,
+        failureDetails: lifecycle.error.details || null
+      });
+      return lifecycleFailure;
+    }
+
+    // 5-7. decide under the lock, verify the write, audit
     var commit = AttendanceService._commitAndAudit({
       slotId: slotId,
       decision: decision,
@@ -556,9 +578,6 @@ const AttendanceService = {
             { slotId: slotId, freshStatus: freshSlot.status }
           );
         }
-        // Runs inside SlotRepository.atomicUpdate's decision callback.
-        var lifecycle = AttendanceService._checkLifecycleOwnershipWithinScriptLock(freshSlot);
-        if (!lifecycle.ok) return lifecycle;
         return null;
       },
       guardRejectionCode: 'ATTENDANCE_BOOKING_CHANGED',
@@ -748,23 +767,34 @@ const AttendanceService = {
   },
 
   /**
-   * Read B6 ownership while the caller already holds the shared ScriptLock.
-   * The fresh slot snapshot is authoritative; do not reacquire the lock here.
-   * Unknown/malformed ownership and read failures fail closed.
+   * 6B ownership check (contract 6.3 step 4). Advisory and OUTSIDE the lock: a
+   * point read of the row, then the lifecycle claim for its phone. An active
+   * claim blocks the decision; any failure to read fails CLOSED. A row without a
+   * phone cannot be owned by a lifecycle operation and goes straight to the
+   * locked stage, where the bk check gives the authoritative answer.
+   * The returned details never contain the phone.
    */
-  _checkLifecycleOwnershipWithinScriptLock: function(freshSlot) {
-    if (!freshSlot || typeof freshSlot !== 'object') {
+  _checkLifecycleOwnership: function(slotId) {
+    var read = SlotRepository.findByIdResult(slotId);
+    if (!read.ok) {
       return Result.fail(
         'ATTENDANCE_LIFECYCLE_CHECK_FAILED',
         'Could not verify the appointment lifecycle state before recording attendance',
-        { reason: 'FRESH_SLOT_MISSING' }
+        { reason: 'SLOT_READ_FAILED', readErrorCode: read.error ? read.error.code : '' }
       );
     }
-    var phone = (freshSlot.phone === undefined || freshSlot.phone === null)
-      ? '' : String(freshSlot.phone);
+    var row = read.data;
+    if (!row) {
+      return Result.fail(
+        'ATTENDANCE_BOOKING_CHANGED',
+        'The booking behind this row no longer exists',
+        { reason: 'SLOT_NOT_FOUND' }
+      );
+    }
+    var phone = (row.phone === undefined || row.phone === null) ? '' : String(row.phone);
     if (phone === '') return Result.ok({ checked: false });
 
-    var ownership = AppointmentRepository.getB6LifecycleOwnershipWithinScriptLock(phone);
+    var ownership = AppointmentRepository.getB6LifecycleOwnership(phone);
     if (!ownership.ok) {
       return Result.fail(
         'ATTENDANCE_LIFECYCLE_CHECK_FAILED',

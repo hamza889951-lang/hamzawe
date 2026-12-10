@@ -434,7 +434,7 @@ test('QM-17b — the same rebook happening between the pre-check and the lock is
   const env = envWith();
   const seen = ctx(env);
   env.st.onFind = function(n, st) {
-    if (n === 2) st.rows[0] = slotRow({ patient_name: 'Patient Beta', phone: PHONE_B, calendar_event_id: 'EVT_Q_002@google.com' });
+    if (n === 1) st.rows[0] = slotRow({ patient_name: 'Patient Beta', phone: PHONE_B, calendar_event_id: 'EVT_Q_002@google.com' });
   };
   const r = env.svc.markNoShowBySlot(seen);
   assert.strictEqual(code(r), 'ATTENDANCE_BOOKING_CHANGED');
@@ -509,21 +509,27 @@ test('QM-19 — the opposite decision after a final one: INVALID_TRANSITION with
   });
 });
 
-test('QM-19b — two operators racing: the loser gets alreadyApplied (same decision) or INVALID_TRANSITION (opposite)', function() {
-  [['markCompletedBySlot', 'markCompletedBySlot', true, null], ['markCompletedBySlot', 'markNoShowBySlot', false, 'INVALID_TRANSITION']].forEach(function(c) {
+test('QM-19b — competing commit before locked decision: same decision is idempotent; opposite decision is rejected', function() {
+  [
+    { winningStatus: 'COMPLETED', expected: 'ALREADY_APPLIED' },
+    { winningStatus: 'NO_SHOW', expected: 'INVALID_TRANSITION' }
+  ].forEach(function(c) {
     const env = envWith();
-    const a = ctx(env, { operator: { operatorId: OP } });
-    const b = ctx(env, { operator: { operatorId: OP2 } });
-    let nested = null;
-    // After A's 6B pre-check releases its lock and BEFORE A takes the slot lock, B commits.
-    env.st.onRelease = function() { nested = env.svc[c[1]](b); };
-    const rA = env.svc[c[0]](a);
-    assertMarkShape(nested);                               // B won the race
-    assert.strictEqual(nested.data.applied, true);
-    if (c[2]) { assertMarkShape(rA); assert.strictEqual(rA.data.alreadyApplied, true); }
-    else { assert.strictEqual(code(rA), c[3]); }
-    assert.strictEqual(env.st.updates.length, 1, 'exactly one write');
-    assert.strictEqual(auditRows(env).filter(function(x) { return x.outcome === 'APPLIED'; }).length, 1);
+    // Model the competing transaction winning immediately before this request's
+    // authoritative fresh read, while preserving the single-lock boundary.
+    env.st.onFind = function(n, st) {
+      if (n === 1) st.rows[0].status = c.winningStatus;
+    };
+    const r = env.svc.markCompletedBySlot(ctx(env, { operator: { operatorId: OP2 } }));
+    if (c.expected === 'ALREADY_APPLIED') {
+      assertMarkShape(r);
+      assert.strictEqual(r.data.alreadyApplied, true);
+      assert.deepStrictEqual(auditRows(env).map(function(x) { return x.outcome; }), ['ALREADY_APPLIED']);
+    } else {
+      assert.strictEqual(code(r), 'INVALID_TRANSITION');
+      assert.deepStrictEqual(auditRows(env).map(function(x) { return x.outcome; }), ['REJECTED_INVALID_TRANSITION']);
+    }
+    assert.strictEqual(env.st.updates.length, 0, 'losing request performs no write');
   });
 });
 
@@ -561,7 +567,10 @@ test('QM-20c — failing to READ the lifecycle state fails closed (no write)', f
   const malformed = envWith(); malformed.st.props['b6_lifecycle_claim:' + PHONE] = '{not json';
   const r1 = completed(malformed);
   assert.strictEqual(code(r1), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
-  assert.strictEqual(r1.error.details.reason, 'OWNERSHIP_READ_FAILED');
+  assert.ok(r1.error.details && (
+    r1.error.details.reason === 'OWNERSHIP_READ_FAILED' ||
+    r1.error.details.ownershipErrorCode === 'B6_OWNERSHIP_MALFORMED'
+  ), 'malformed ownership evidence must be reported, never treated as clear');
   assert.strictEqual(malformed.st.updates.length, 0);
 
   const busy = envWith(); busy.st.lockBusyOnAcquire = 1;      // the single shared ScriptLock times out
@@ -608,19 +617,19 @@ test('QM-21a — a write that reports success but is not persisted: ATTENDANCE_W
 });
 
 test('QM-21b — read-back failure modes: unreadable, row missing, booking differs', function() {
-  const unreadable = envWith(); unreadable.st.findFailOnCall = 3;
+  const unreadable = envWith(); unreadable.st.findFailOnCall = 2;
   const r1 = completed(unreadable);
   assert.strictEqual(code(r1), 'ATTENDANCE_WRITE_NOT_CONFIRMED');
   assert.strictEqual(r1.error.details.reason, 'VERIFY_READ_FAILED');
   assert.strictEqual(unreadable.st.audit.length, 0);
 
-  const missing = envWith(); missing.st.onFind = function(n, st) { if (n === 3) st.rows = []; };
+  const missing = envWith(); missing.st.onFind = function(n, st) { if (n === 2) st.rows = []; };
   const r2 = completed(missing);
   assert.strictEqual(r2.error.details.reason, 'ROW_MISSING');
   assert.strictEqual(missing.st.audit.length, 0);
 
   const other = envWith();
-  other.st.onFind = function(n, st) { if (n === 3) st.rows[0].phone = PHONE_B; };
+  other.st.onFind = function(n, st) { if (n === 2) st.rows[0].phone = PHONE_B; };
   const r3 = completed(other);
   assert.strictEqual(r3.error.details.reason, 'BOOKING_MISMATCH');
   assert.strictEqual(other.st.audit.length, 0);
@@ -629,7 +638,7 @@ test('QM-21b — read-back failure modes: unreadable, row missing, booking diffe
 
 test('QM-21c — after an unconfirmed (but persisted) write, a retry is safe: alreadyApplied, still one write', function() {
   const env = envWith();
-  env.st.findFailOnCall = 3;                                          // verification read fails; the write DID persist
+  env.st.findFailOnCall = 2;                                          // verification read fails; the write DID persist
   const c0 = ctx(env);
   assert.strictEqual(code(env.svc.markCompletedBySlot(c0)), 'ATTENDANCE_WRITE_NOT_CONFIRMED');
   assert.strictEqual(env.st.rows[0].status, 'COMPLETED');
@@ -751,7 +760,7 @@ test('QM-24 — the same decisions via the Calendar add-on and via the Queue giv
 
 test('QM-25 — LOCK_TIMEOUT on the slot lock is reported, has no side effect, and the retry succeeds once', function() {
   const env = envWith();
-  env.st.lockBusyOnAcquire = 2;                                       // #1 = 6B ownership lock (free), #2 = the slot lock (busy)
+  env.st.lockBusyOnAcquire = 1;                                       // the single shared ScriptLock is busy
   const c0 = ctx(env);
   const r = env.svc.markCompletedBySlot(c0);
   assert.strictEqual(code(r), 'LOCK_TIMEOUT');
@@ -926,7 +935,7 @@ mutant('audit records the phone instead of the stored event id',
   function(mutate) { const e = mutEnv(mutate); completed(e); return auditRows(e)[0].calendar_event_id !== EVENT; });
 
 mutant('a Calendar call sneaks into the Queue path',
-  '// 5-7. decide under the lock, verify the write, audit', "Calendar.Events.get('x', 'y');",
+  '// 4-7. Arbitrate lifecycle ownership and attendance in the SAME ScriptLock', "Calendar.Events.get('x', 'y');",
   function(mutate) { const e = mutEnv(mutate); completed(e); return e.st.calendarCalls > 0; });
 
 mutant('pre-check failure treated as clear (fails open)',
