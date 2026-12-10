@@ -495,8 +495,9 @@ const AttendanceService = {
    *   7. append-only audit row, existing vocabulary
    *   8. audit failure after a good write  => success with auditRecorded=false
    *   9. ok({ status, applied, alreadyApplied, auditRecorded, entry })
-   * Binding rules: no Calendar call; no I/O while the lock is held (the locked
-   * callback only compares values); no direct status write (CAS-004); COMPLETED
+   * Binding rules: no Calendar call; inside the shared lock only the fresh
+   * slot read, B6 ownership Properties read, and single status write are allowed;
+   * no direct status write (CAS-004); COMPLETED
    * and NO_SHOW are final (no rollback path); bk excludes status so a repeated
    * request after success is ALREADY_APPLIED and not ATTENDANCE_BOOKING_CHANGED.
    */
