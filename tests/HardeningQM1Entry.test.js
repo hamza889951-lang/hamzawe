@@ -7,6 +7,7 @@
  * يغطي معايير القبول QM-33 إلى QM-37 (وQM-38 جزئيًا: اللمسة الوحيدة لـ doPost
  * هي ألا يعرّفه هذا الملف ولا يشير إليه؛ تجزئة الملفات المحمية تتولاها P8).
  *   QueueWebApp.js : doGet + QUEUE_login/getBoard/mark/revealPhone + QUEUE_owner*
+ *   Diagnostics: arbitrary service and Apps Script exception messages must never enter SYSTEM_LOG.
  *
  * العالم: الاختبار يحمّل في vm الملفات الحقيقية لـ P1 (QueueCrypto، QueueCache،
  * QueueOwnerContext، QueueBookingToken) وP2 (QueueOperatorRepository،
