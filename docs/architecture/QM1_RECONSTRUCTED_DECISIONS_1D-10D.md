@@ -2,7 +2,7 @@
 
 Status: **RECONSTRUCTED FROM THE CURRENT IMPLEMENTATION AND TESTS**. This document does not claim to recover the missing original decision contract or Consent Model §13.1 verbatim.
 
-Baseline reviewed: PR #113, branch `qm1/integration`, HEAD `b9b7d0c11c64a1a405bb247c00557804a9cf2b4c`, base `86de6b5067acd833b9c4abb8b8cc4e58521e811e`.
+Baseline reviewed: PR #113, branch `qm1/integration`, HEAD `f98de78b2c8d71342a86a066ee05f2b0be4f8edd`, base `86de6b5067acd833b9c4abb8b8cc4e58521e811e`.
 
 ## Evidence labels
 
