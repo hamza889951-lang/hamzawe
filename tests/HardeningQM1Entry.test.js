@@ -665,6 +665,18 @@ test('QM-34 — فشل الصفحة بعد نجاح البوابتين: نص م�
   assert.strictEqual(diagnostic.reason, 'QUEUE_INTERNAL_ERROR');
   assert.strictEqual(diagnostic.source, 'PAGE_UNAVAILABLE');
   assert.strictEqual(JSON.stringify(world.state.logRows).indexOf(key), -1, 'the entry key never reaches the log');
+  assert.strictEqual(diagnostic.detail, '', 'arbitrary HtmlService exception text is not logged');
+
+  // Even if an Apps Script exception embeds patient-identifying text, only the stable marker is logged.
+  world.state.logRows.length = 0;
+  world.sb.HtmlService.createHtmlOutputFromFile = function() {
+    throw new Error('Patient Secret 9647701234567');
+  };
+  assert.deepStrictEqual(plain(world.sb.doGet({ parameter: { k: key } })), NEUTRAL);
+  const hostilePageDiagnostic = JSON.parse(world.state.logRows[0].error);
+  assert.strictEqual(hostilePageDiagnostic.detail, '');
+  assert.strictEqual(JSON.stringify(hostilePageDiagnostic).indexOf('Patient Secret'), -1);
+  assert.strictEqual(JSON.stringify(hostilePageDiagnostic).indexOf('9647701234567'), -1);
 
   // استثناء داخل البوابة نفسها: رفض بلا سجل (الزائر لم يثبت امتلاك المفتاح بعد).
   world.state.htmlCreateFails = false;
@@ -941,6 +953,13 @@ test('التشخيص العام يسجل رمز الخطأ فقط ولا يكت�
   world.sb.QueueWebApp._respond('QUEUE_probe',
     world.sb.Result.fail('UNLISTED_CODE', 'unlisted', { patientName: 'Patient Secret' }), false, []);
   assert.strictEqual(world.state.logRows.length, 2);
+  // Force the envelope mapper itself to throw; its exception message is untrusted too.
+  const originalRowFor = world.sb.QueueWebApp._rowFor;
+  world.sb.QueueWebApp._rowFor = function() { throw new Error('Patient Secret 9647701234567'); };
+  world.sb.QueueWebApp._respond('QUEUE_probe',
+    world.sb.Result.fail('QUEUE_INTERNAL_ERROR', 'internal', { message: 'untrusted' }), false, []);
+  world.sb.QueueWebApp._rowFor = originalRowFor;
+  assert.strictEqual(world.state.logRows.length, 3);
   world.state.logRows.forEach(function(row) {
     const detail = JSON.parse(row.error);
     assert.strictEqual(detail.detail, '');
