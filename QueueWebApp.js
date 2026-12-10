@@ -342,13 +342,15 @@ const QueueWebApp = {
         if (code === S.CODES.INTERNAL) {
           // علامة داخلية صريحة (مثل ENTRY_CONVERSION_FAILED) تصير هي source؛ وإلا يبقى النص المقصوص detail.
           var marker = (typeof failure.details === 'string' && /^[A-Z0-9_]{3,64}$/.test(failure.details)) ? failure.details : '';
-          S._diagnose(command, marker !== '' ? marker : code, marker !== '' ? '' : failure.details, secrets);
+          // Never log arbitrary details from a service failure: they may contain patient data.
+          S._diagnose(command, marker !== '' ? marker : code, '', secrets);
         }
         return S._failure(code, row, code === S.CODES.LOGIN_LOCKED ? S._retryAfter(failure.details) : null);
       }
 
       // رمز غير مذكور في الجدول، أو رد بلا بنية Result.
-      S._diagnose(command, code || 'UNKNOWN_SHAPE', failure ? (failure.details || failure.message) : null, secrets);
+      // Unknown failures are deliberately code-only in diagnostics; details/messages are untrusted.
+      S._diagnose(command, code || 'UNKNOWN_SHAPE', '', secrets);
       return S._internalFailure();
     } catch (error) {
       S._diagnose(command, 'ENVELOPE_FAILED', error, secrets);
