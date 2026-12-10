@@ -41,6 +41,8 @@ const PARTS = (function() {
   return { scripts: scripts, styles: styles };
 })();
 const SCRIPT = PARTS.scripts[0] ? PARTS.scripts[0].body : '';
+// Test-only VM instrumentation captures start()'s return value without adding a production hook.
+const TEST_SCRIPT = SCRIPT.replace('api.app = start(', 'root.__qm1TestState = start(');
 const CSS = PARTS.styles.join('\n');
 
 function stripJsComments(src) {
@@ -319,17 +321,18 @@ function makeEnv(opts) {
   var winL = {};
   var sandbox = { document: dom.document, google: { script: { run: makeRun(S) } }, sessionStorage: storage, navigator: { onLine: true },
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, __nowMs: clock.now, console: { log: function() {} } };
+  sandbox.__qm1TestState = null; // predeclared test-only slot; absent from production HTML
   sandbox.window = sandbox;
   sandbox.addEventListener = function(t, fn) { (winL[t] = winL[t] || []).push(fn); };
   var ctx = vm.createContext(sandbox);
   vm.runInContext('(function(){ var R = Date; class FD extends R { constructor(...a) { if (a.length === 0) super(__nowMs()); else super(...a); } static now() { return __nowMs(); } } globalThis.Date = FD; })();', ctx);
   var before = Object.keys(sandbox);
-  vm.runInContext(SCRIPT, ctx, { filename: 'QueueUI.html#script' });
+  vm.runInContext(TEST_SCRIPT, ctx, { filename: 'QueueUI.html#script (test-only instrumentation)' });
   var env = {
     clock: clock, dom: dom, S: S, storage: storage, ctx: ctx, root: dom.app, globalsAdded: Object.keys(sandbox).filter(function(k) { return before.indexOf(k) < 0; }),
     tick: function(ms) { return clock.advance(ms); }, flush: flush,
     qui: function() { return sandbox.QueueUI; },
-    state: function() { return sandbox.QueueUI.app.getState(); },
+    state: function() { return sandbox.__qm1TestState.getState(); },
     byId: function(id) { return dom.document.getElementById(id); },
     cards: function() { var ul = findAll(dom.app, function(n) { return n.tagName === 'UL'; })[0]; return ul ? ul.children : []; },
     card: function(slot) { return findAll(dom.app, function(n) { return n.tagName === 'LI' && n._a['data-slot'] === slot; })[0] || null; },
