@@ -737,6 +737,7 @@ const MESSAGE_TABLE = [
   ['QUEUE_TOKEN_EXPIRED', 'انتهت الجلسة. سجّل الدخول من جديد.', false],
   ['QUEUE_BOARD_READ_FAILED', 'تعذّر تحميل القائمة. أعد المحاولة.', true],
   ['QUEUE_DAY_INVALID', 'تاريخ غير صالح.', false],
+  ['QUEUE_ENTRY_ROW_INVALID', 'تعذّر التحقق من بيانات أحد المواعيد. راجع المشرف.', false],
   ['ATTENDANCE_BOOKING_CHANGED', 'تغيّر هذا الحجز. تم تحديث القائمة.', false],
   ['INVALID_TRANSITION', 'سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', false],
   ['ATTENDANCE_BLOCKED_BY_LIFECYCLE', 'هناك طلب إلغاء أو تغيير قيد التنفيذ لهذا المراجع. انتظر ثم أعد المحاولة.', true],
