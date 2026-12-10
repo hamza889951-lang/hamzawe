@@ -587,6 +587,20 @@ test('QM-20c — failing to READ the lifecycle state fails closed (no write)', f
   [malformed, busy, unreadable].forEach(function(e) { assert.strictEqual(e.st.audit.length, 0); });
 });
 
+test('QM-20c2 — missing patient phone cannot bypass B6 ownership; fail closed before any attendance write', function() {
+  const env = envWith([slotRow({ phone: '' })]);
+  // B6 can persist a claim for a malformed/legacy CONFIRMED row with an empty phone.
+  // The attendance path must not skip ownership arbitration for that row.
+  env.st.props['b6_lifecycle_claim:'] = JSON.stringify({
+    ownershipState: 'HELD_ACTIVE', operationId: 'OP_EMPTY_PHONE', ownerToken: 'TOK_EMPTY_PHONE'
+  });
+  const result = completed(env);
+  assert.strictEqual(code(result), 'ATTENDANCE_LIFECYCLE_CHECK_FAILED');
+  assert.strictEqual(result.error.details.reason, 'OWNERSHIP_IDENTITY_MISSING');
+  assert.strictEqual(env.st.updates.length, 0, 'missing identity cannot permit an attendance write');
+  assert.strictEqual(env.st.audit.length, 0, 'no successful or rejection audit without a verifiable patient identity');
+});
+
 test('QM-20d — lifecycle claim observed at the locked decision point blocks attendance', function() {
   const env = envWith();
   // Inject a claim before the in-lock ownership read. In production, claim
