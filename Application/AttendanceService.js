@@ -70,7 +70,8 @@
  *   Queue operator (signed session token, never a client-supplied identity)
  *     → AttendanceService.markCompletedBySlot(context) / markNoShowBySlot(context)
  *       → trust policy (enabled queue:<id> operators) + slot context (slotId, bk)
- *         → 6B lifecycle ownership check (advisory, outside the lock)
+ *         → fresh-row booking identity + B6 ownership checks under the SAME
+ *           ScriptLock as the attendance decision
  *           → the SAME shared pipeline as above (_commitAndAudit):
  *             atomicUpdate → StateMachine → single write → audit
  *             (+ a post-write verification read before the success audit row)
@@ -488,8 +489,8 @@ const AttendanceService = {
    *   1. decision                     (before any read)
    *   2. operator + trust policy      (before any storage read)
    *   3. slot context (slotId + bk)
-   *   4. 6B lifecycle ownership       (advisory point read, OUTSIDE the lock)
-   *   5. atomic decision under ScriptLock: bk guard -> idempotency -> StateMachine
+   *   4. atomicUpdate acquires the shared ScriptLock and reads the fresh slot
+   *   5. bk guard -> B6 ownership read (no nested lock) -> idempotency -> StateMachine
    *   6. post-write verification read (a write that cannot be confirmed is not success)
    *   7. append-only audit row, existing vocabulary
    *   8. audit failure after a good write  => success with auditRecorded=false
