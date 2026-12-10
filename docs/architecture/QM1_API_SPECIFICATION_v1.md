@@ -128,7 +128,7 @@ Implementation: `tests/qm1/SharedMockServer.js`; consumed by `tests/HardeningQM1
 
 ## 6. Mock-server conformance
 
-The shared Node test mock is a deterministic `google.script.run` transport adapter, not an Apps Script emulator. It must:
+The shared Node test mock is implemented in `tests/qm1/SharedMockServer.js` and consumed by `tests/HardeningQM1Integration.test.js`. It is a deterministic `google.script.run` transport adapter, not an Apps Script emulator. It must:
 - expose only the four browser API methods listed in §2;
 - deep-clone arguments and responses to mimic the Apps Script serialization boundary;
 - support deterministic latency and callback failure injection;
