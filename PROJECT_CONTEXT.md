@@ -376,3 +376,13 @@ Ranked by severity (P0=worst). All confirmed by code inspection.
 8. Never claim changes are pushed/deployed — the owner handles git + Apps Script deployment. Provide a commit message when asked.
 9. Do not add features or triggers that weren't requested; put unsolicited improvements under "OPTIONAL FUTURE IMPROVEMENT".
 10. Report findings in the owner's format (STATUS / What I inspected / Findings / Risk / ...) with P0–P4 severity, and recommend the simplest correct option.
+
+## 17. QM-1 — Queue Management interface (integrated in code; NOT deployed)
+
+*Status (2026-11-23):* P1–P6 integrated on one tree with an integration test; **not pushed, not deployed, not staged** (owner-only steps). See `docs/operations/QUEUE_MANAGEMENT_RUNBOOK_v1.md`.
+
+- **Purpose:** mobile-first page for the secretary: today's patients in bus order + one-tap present/no-show (3 s undo), without opening Google Calendar. Booking/cancel/change/6B/WhatsApp behaviour is unchanged; the Calendar Add-on stays as a fallback.
+- **Chain:** `QueueWebApp.js` (`doGet` + 10 public `QUEUE_*` functions, thin delegation) → `QueueAccessService` / `QueueOperatorRepository` (PIN sessions, signed tokens, throttling, kill switch) → `QueueBoardService` (+ `BusNumberCalculator.fromSettingsSnapshot`) → `AttendanceService.markCompletedBySlot/markNoShowBySlot` (`SlotRepository.atomicUpdate` + `StateMachine`; no Calendar call). Infrastructure: `QueueCrypto`, `QueueCache`, `QueueOwnerContext`; `Application/QueueBookingToken` (booking token `bk`). UI: `QueueUI.html` (single file, no external resources, `textContent` only).
+- **Script Properties:** `QUEUE_UI_ENABLED`, `QUEUE_ENTRY_KEY`, `QUEUE_SESSION_SECRET`, `QUEUE_SESSION_EPOCH`, `QUEUE_OPERATORS`, optional `QUEUE_SESSION_TTL_HOURS`. No sheet or column changes.
+- **Tests:** `tests/HardeningQM1{Foundations,Access,Board,Attendance,Entry,UI,Integration}.test.js`. `tests/qm1/_baseline_manifest.json` pins every original file by SHA-256; only `Application/AttendanceService.js`, `BusNumberCalculator.js`, the CI workflow (added `node --check` lines) and this file may differ.
+- **Open:** staging experiments E1–E10, owner approval form (contract §13.1), Telegram-archive gate BR-1..7, decision on guards (7P), and the corrupted-row decision (one malformed booking row makes `getBoard` fail as a whole: accepted in v1).

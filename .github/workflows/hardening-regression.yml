@@ -66,6 +66,23 @@ jobs:
           node --check Repositories/ConfirmedAppointmentReconciliationRepository.js
           node --check tests/HardeningConfirmedAppointmentReconciliation.test.js
           node --check tests/HardeningWebhookInteractiveList.test.js
+          node --check Infrastructure/QueueCrypto.js
+          node --check Infrastructure/QueueCache.js
+          node --check Infrastructure/QueueOwnerContext.js
+          node --check Application/QueueBookingToken.js
+          node --check Repositories/QueueOperatorRepository.js
+          node --check Application/QueueAccessService.js
+          node --check BusNumberCalculator.js
+          node --check Application/QueueBoardService.js
+          node --check Application/AttendanceService.js
+          node --check QueueWebApp.js
+          node --check tests/HardeningQM1Foundations.test.js
+          node --check tests/HardeningQM1Access.test.js
+          node --check tests/HardeningQM1Board.test.js
+          node --check tests/HardeningQM1Attendance.test.js
+          node --check tests/HardeningQM1Entry.test.js
+          node --check tests/HardeningQM1UI.test.js
+          node --check tests/HardeningQM1Integration.test.js
           node --check Application/PatientRescheduleService.js
           node --check Application/PatientBookingRecoveryService.js
           node --check tests/HardeningPatientBookingRecovery.test.js
@@ -193,6 +210,18 @@ jobs:
           node --check Repositories/SlotRepository.js
           node --check tests/HardeningSlotExpiration.test.js
           node tests/HardeningSlotExpiration.test.js
+
+      - name: Targeted QM-1 regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningQM1Foundations.test.js
+          node tests/HardeningQM1Access.test.js
+          node tests/HardeningQM1Board.test.js
+          node tests/HardeningQM1Attendance.test.js
+          node tests/HardeningQM1Entry.test.js
+          node tests/HardeningQM1UI.test.js
+          node tests/HardeningQM1Integration.test.js
 
       - name: Full hardening regression
         shell: bash

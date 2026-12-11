@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>طابور العيادة</title>
+<style>
+/* QM-1 / P6 — واجهة الطابور. صفحة واحدة، بلا موارد خارجية، خط النظام فقط. */
+:root{--bg:#f2f5f8;--card:#fff;--ink:#12171d;--mute:#44505c;--line:#bcc6d0;--brand:#0b4f8a;--ok:#0b6b3a;--okbg:#e2f3e9;--no:#a4262c;--nobg:#fbe8e9;--warn:#6b4200;--warnbg:#fff0c2;--focus:#0b4f8a}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic","Noto Sans Arabic",sans-serif}
+[hidden]{display:none!important}
+#app{max-width:720px;margin:0 auto;padding:0 12px calc(24px + env(safe-area-inset-bottom))}
+h1,h2,p,ul{margin:0;padding:0}
+ul{list-style:none}
+button,input,a.btn{font:inherit;color:inherit}
+button,a.btn{min-height:48px;min-width:48px;padding:8px 14px;border:2px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+button:disabled{opacity:.5;cursor:not-allowed}
+input{min-height:48px;width:100%;padding:8px 12px;border:2px solid var(--line);border-radius:10px;background:#fff}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+.login{padding-top:24px;max-width:420px;margin:0 auto}
+.login h1{font-size:28px;margin-bottom:8px}
+.login .go{width:100%;margin-top:16px;background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.msg{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--nobg);color:var(--no);border:2px solid #d9858a;font-weight:600}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0 6px;border-bottom:2px solid var(--line)}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.bar h1{font-size:20px}
+.btns{display:flex;gap:8px}
+.sub{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;color:var(--mute)}
+.conn{font-weight:700}
+.conn.bad{color:var(--no)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.stat{background:#fff;border:2px solid var(--line);border-radius:10px;padding:4px 6px;text-align:center;min-height:48px}
+.stat b{display:block;font-size:20px;line-height:1.2}
+.stat span{display:block;color:var(--mute)}
+.banner{margin:8px 0;padding:10px 12px;border-radius:10px;font-weight:600;background:var(--warnbg);color:var(--warn);border:2px solid #dfb344}
+.banner.bad{background:var(--nobg);color:var(--no);border-color:#d9858a}
+.tools{margin-top:10px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.filters button{flex:1 1 auto}
+.filters button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.note{margin:24px 0;text-align:center;color:var(--mute)}
+.card{display:grid;grid-template-columns:72px 1fr;gap:10px;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:10px;margin:10px 0}
+.card.next{border-color:var(--brand);box-shadow:0 0 0 3px rgba(11,79,138,.28)}
+.bus{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:64px;border-radius:12px;background:var(--brand);color:#fff;font-size:28px;font-weight:800;line-height:1.1}
+.bus small{font-size:16px;font-weight:600}
+.bus.none{background:#5b6672}
+.name{font-size:20px;font-weight:700;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:4px}
+.ph{direction:ltr;unicode-bidi:isolate;color:var(--mute)}
+.st{font-weight:700;padding:2px 10px;border-radius:999px;border:2px solid var(--line);background:#fff}
+.st.awaiting{background:#e8f0fa;border-color:#8eb2da;color:#0a3f70}
+.st.present{background:var(--okbg);border-color:#7fc49b;color:var(--ok)}
+.st.noshow{background:var(--nobg);border-color:#d9858a;color:var(--no)}
+.st.pending{background:var(--warnbg);border-color:#dfb344;color:var(--warn)}
+.chip{padding:2px 10px;border-radius:999px;background:var(--warnbg);color:var(--warn);border:2px solid #dfb344;font-weight:600}
+.nextb{padding:2px 10px;border-radius:999px;background:var(--brand);color:#fff;font-weight:700}
+.act{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.act button{flex:1 1 120px}
+.b-ok{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:700}
+.b-no{background:var(--no);border-color:var(--no);color:#fff;font-weight:700}
+.arm{flex:1 1 100%;font-weight:700}
+.stat-line{margin-top:8px;font-weight:700}
+.stat-line.bad{color:var(--no)}
+.card.done{grid-template-columns:56px 1fr;padding:6px 10px;background:#eceff3}
+.card.done .bus{min-height:48px;font-size:20px;border-radius:10px}
+.card.done .name{font-size:18px;font-weight:600}
+.call{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (min-width:560px){.stats{grid-template-columns:repeat(6,1fr)}}
+@media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript><p class="note">يتطلب هذا التطبيق تفعيل JavaScript.</p></noscript>
+<script>
+(function (root) {
+'use strict';
+
+/* ───────── ثوابت ───────── */
+var CFG = { ARM_MS: 3000, POLL_MS: 10000, POLL_MAX_MS: 60000, TIMEOUT_MS: 20000, REVEAL_MS: 20000, ERROR_MS: 6000, NOTE_MS: 30000, TICK_MS: 1000, SESSION_KEY: 'qm1.session' };
+var FN = { login: 'QUEUE_login', getBoard: 'QUEUE_getBoard', mark: 'QUEUE_mark', revealPhone: 'QUEUE_revealPhone' };
+var DEC = { present: 'MARK_COMPLETED', absent: 'MARK_NO_SHOW' };
+var FILTERS = [['ALL', 'الكل'], ['AWAITING', 'بانتظار'], ['PRESENT', 'حضر'], ['NO_SHOW', 'لم يحضر'], ['INCOMPLETE', 'غير مكتمل']];
+
+/* ───────── النصوص (عربية) ───────── */
+var T = {
+  app: 'طابور العيادة', loginTitle: 'تسجيل الدخول', lblOp: 'المعرّف', lblPin: 'الرقم السري (PIN)',
+  login: 'دخول', loginBusy: 'جارٍ الدخول...', loginMissing: 'أدخل المعرّف والرقم السري.',
+  netLogin: 'تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.',
+  refresh: 'تحديث', logout: 'خروج', search: 'بحث', phSearch: 'بحث بالاسم أو رقم الباص أو آخر 4 أرقام',
+  sTotal: 'الإجمالي', sWait: 'بانتظار', sPresent: 'حضروا', sAbsent: 'لم يحضروا', sInc: 'غير مكتمل', sLast: 'آخر حضور',
+  loading: 'جارٍ تحميل القائمة...', empty: 'لا يوجد مراجعون اليوم.', noMatch: 'لا نتائج مطابقة.',
+  connOk: 'متصل', connOff: 'غير متصل', connErr: 'تعذّر التحديث', connDown: 'الخدمة متوقفة',
+  offline: 'لا يوجد اتصال بالخادم. الأزرار معطّلة حتى يعود الاتصال.',
+  down: 'الخدمة متوقفة حاليًا. راجع المشرف.',
+  degBus: 'تعذّر حساب أرقام الباص حاليًا.', degAudit: 'تعذّر قراءة سجل الحضور؛ «آخر حضور» غير متاح.',
+  updNever: 'لم تُحدَّث القائمة بعد', updNow: 'آخر تحديث الآن',
+  bus: 'باص', unknownBus: '؟', next: 'التالي', present: 'حضر', absent: 'لم يحضر', undo: 'تراجع',
+  saving: 'جارٍ الحفظ...', verify: 'تحقق من الحالة', reveal: 'إظهار الرقم', call: 'اتصال', noPhone: '—',
+  stWait: '⏳ بانتظار', stPresent: '✓ حضر', stAbsent: '✗ لم يحضر', stPending: '… حجز غير مكتمل',
+  fStale: '⚠ حجز غير مكتمل منتهٍ', fNoEvent: '⚠ حجز عالق بلا حدث', fDup: '⚠ رقم هاتف مكرر', fNoBus: '⚠ رقم الباص غير متاح',
+  unknown: 'غير مؤكد', verifying: 'غير مؤكد — جارٍ التحقق من الحالة...',
+  verifyFail: 'غير مؤكد — تعذّر التحقق من الحالة. تحقق من الاتصال ثم اضغط «تحقق من الحالة».',
+  notApplied: 'لم يُسجَّل الطلب. يمكنك المحاولة مجددًا.', notSent: 'لا يوجد اتصال. لم يُرسل الطلب.',
+  auditWarn: 'السجل يحتاج مراجعة', confirmedLate: 'تأكد التسجيل بعد انقطاع الاتصال.',
+  generic: 'حدث خطأ غير متوقع. أعد المحاولة.', expired: 'انتهت الجلسة. سجّل الدخول من جديد.'
+};
+// جدول الأخطاء الاحتياطي [نص, قابل للإعادة]؛ المصدر الأول نص الخادم في المغلّف (§6.4).
+var ERR = {
+  QUEUE_DISABLED: [T.down, false], QUEUE_LOGIN_FAILED: ['بيانات الدخول غير صحيحة.', false],
+  QUEUE_LOGIN_LOCKED: ['تم إيقاف الدخول مؤقتًا. حاول بعد قليل.', false],
+  QUEUE_TOKEN_INVALID: [T.expired, false], QUEUE_TOKEN_EXPIRED: [T.expired, false],
+  QUEUE_BOARD_READ_FAILED: ['تعذّر تحميل القائمة. أعد المحاولة.', true], QUEUE_DAY_INVALID: ['تاريخ غير صالح.', false],
+  ATTENDANCE_BOOKING_CHANGED: ['تغيّر هذا الحجز. تم تحديث القائمة.', false],
+  INVALID_TRANSITION: ['سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', false],
+  TRANSITION_INVALID: ['سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', false],
+  ATTENDANCE_BLOCKED_BY_LIFECYCLE: ['هناك طلب إلغاء أو تغيير قيد التنفيذ لهذا المراجع. انتظر ثم أعد المحاولة.', true],
+  ATTENDANCE_LIFECYCLE_CHECK_FAILED: ['تعذّر التحقق من حالة الطلب. أعد المحاولة.', true],
+  ATTENDANCE_WRITE_NOT_CONFIRMED: ['لم يتأكد الحفظ. تحقّق من الحالة قبل المحاولة مجددًا.', false],
+  LOCK_TIMEOUT: ['النظام مشغول لحظيًا. أعد المحاولة.', true],
+  ATTENDANCE_OPERATOR_UNAUTHORIZED: ['غير مصرّح لك بهذا الإجراء.', false],
+  ATTENDANCE_TRUST_POLICY_UNCONFIGURED: ['لم تُضبط صلاحيات التسجيل. راجع المشرف.', false],
+  ATTENDANCE_SLOT_CONTEXT_INVALID: ['طلب غير صالح.', false], ATTENDANCE_DECISION_INVALID: ['طلب غير صالح.', false],
+  ONLY_OWNER: ['هذه الوظيفة للمالك فقط.', false], QUEUE_INTERNAL_ERROR: [T.generic, true]
+};
+
+/* ───────── أدوات نقية ───────── */
+function copy(o) { var r = {}, k; for (k in o) { if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k]; } return r; }
+function isSessionErr(c) { return c === 'QUEUE_TOKEN_INVALID' || c === 'QUEUE_TOKEN_EXPIRED'; }
+function isUnconfirmed(c) { return typeof c === 'string' && /WRITE/.test(c) && /CONFIRM/.test(c); }
+function errInfo(code, message, retryable) {
+  var e = ERR[code];
+  return { text: (typeof message === 'string' && message) ? message : (e ? e[0] : T.generic), retryable: typeof retryable === 'boolean' ? retryable : (e ? e[1] : true) };
+}
+function norm(v) {
+  return String(v == null ? '' : v).replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); })
+    .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 1776); }).toLowerCase().replace(/\s+/g, ' ').trim();
+}
+function matches(e, term) {
+  if (!term) return true;
+  var name = norm(e.patientName), tail = norm(e.phoneMasked).replace(/[^0-9]/g, ''), bus = e.busNumber == null ? '' : String(e.busNumber);
+  var toks = term.split(' '), i, t, ok;
+  for (i = 0; i < toks.length; i++) {
+    t = toks[i]; if (!t) continue;
+    ok = name.indexOf(t) >= 0;
+    if (!ok && /^[0-9]+$/.test(t)) ok = bus === t || (t.length === 4 && tail.slice(-4) === t);
+    if (!ok) return false;
+  }
+  return true;
+}
+function passes(e, f) {
+  if (f === 'AWAITING') return e.attendanceState === 'AWAITING';
+  if (f === 'PRESENT') return e.attendanceState === 'PRESENT';
+  if (f === 'NO_SHOW') return e.attendanceState === 'NO_SHOW';
+  if (f === 'INCOMPLETE') return e.bookingState === 'PENDING';
+  return true;
+}
+function computeStats(entries) {
+  var s = { total: 0, awaiting: 0, present: 0, noShow: 0, incomplete: 0 }, i, a;
+  for (i = 0; i < entries.length; i++) {
+    a = entries[i].attendanceState;
+    if (entries[i].bookingState === 'PENDING') { s.incomplete++; continue; }
+    s.total++;
+    if (a === 'AWAITING') s.awaiting++; else if (a === 'PRESENT') s.present++; else if (a === 'NO_SHOW') s.noShow++;
+  }
+  return s;
+}
+var fmtD = null, fmtT = null;
+function two(n) { return n < 10 ? '0' + n : String(n); }
+function fmtDay(k) {
+  if (typeof k !== 'string' || !/^\d{8}$/.test(k)) return '—';
+  var d = new Date(Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)));
+  try { fmtD = fmtD || new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); return fmtD.format(d); }
+  catch (e) { return k.slice(0, 4) + '/' + k.slice(4, 6) + '/' + k.slice(6, 8); }
+}
+function fmtTime(ms) {
+  try { fmtT = fmtT || new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Baghdad' }); return fmtT.format(new Date(ms)); }
+  catch (e) { var d = new Date(ms + 10800000); return two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()); }
+}
+function ageText(s) {
+  if (!s.board.hasData) return T.updNever;
+  var a = Math.max(0, Math.floor((s.nowMs - s.board.loadedAtMs) / 1000));
+  if (a < 2) return T.updNow;
+  return 'آخر تحديث قبل ' + (a < 60 ? a + ' ث' : Math.floor(a / 60) + ' د');
+}
+
+/* ───────── الحالة والمخفِّض (reduce) ───────── */
+function freshLogin() { return { busy: false, error: '', lockedUntilMs: 0 }; }
+function freshBoard() { return { entries: [], version: '', dayKey: '', degraded: [], hasData: false, loadedAtMs: 0, appliedSeq: 0, pending: {}, overrides: {}, localLast: null, serverLast: null, error: '' }; }
+function initialState() {
+  return { screen: 'login', nowMs: 0, skewMs: 0, seq: 0, epoch: 1, session: null, login: freshLogin(), board: freshBoard(),
+    view: { search: '', filter: 'ALL' }, cards: {}, reqs: {}, net: { online: true, reach: true, visible: true, failures: 0, down: false },
+    reveal: null, announce: '', effects: [] };
+}
+function clone(st) {
+  var s = copy(st);
+  s.login = copy(st.login); s.board = copy(st.board); s.board.pending = copy(st.board.pending); s.board.overrides = copy(st.board.overrides);
+  s.view = copy(st.view); s.cards = copy(st.cards); s.reqs = copy(st.reqs); s.net = copy(st.net); s.effects = [];
+  return s;
+}
+function eff(s, e) { s.effects.push(e); }
+function timerSet(s, key, ms, event) { eff(s, { type: 'TIMER_SET', key: key, ms: ms, event: event }); }
+function timerClear(s, key) { eff(s, { type: 'TIMER_CLEAR', key: key }); }
+function needsTick(s) { return s.net.visible && (s.screen === 'board' || s.login.lockedUntilMs > s.nowMs); }
+function ensureTick(s) { if (needsTick(s)) timerSet(s, 'tick', CFG.TICK_MS, { type: 'TICK' }); }
+function canSend(s) { return s.net.online && s.net.reach && !s.net.down; }
+function findIdx(s, slotId) { var a = s.board.entries, i; for (i = 0; i < a.length; i++) { if (a[i].slotId === slotId) return i; } return -1; }
+function startReq(s, kind, data) {
+  s.seq += 1;
+  var r = copy(data || {}); r.kind = kind; r.epoch = s.epoch; s.reqs[s.seq] = r;
+  timerSet(s, 'to:' + s.seq, CFG.TIMEOUT_MS, { type: 'TIMEOUT', seq: s.seq });
+  return s.seq;
+}
+function hasUnknown(s) { var k; for (k in s.cards) { if (s.cards[k].phase === 'UNKNOWN') return true; } return false; }
+function requestBoard(s, reason, full) {
+  if (!s.session) return 0;
+  if (!full && Object.keys(s.board.pending).length > 0) return 0;
+  var wantFull = full || hasUnknown(s) || !s.board.version;
+  var seq = startReq(s, 'board', { reason: reason });
+  s.board.pending[seq] = true;
+  eff(s, { type: 'API_BOARD', seq: seq, token: s.session.token, sinceVersion: wantFull ? '' : s.board.version, reason: reason });
+  return seq;
+}
+function schedulePoll(s, ms) {
+  timerClear(s, 'poll');
+  if (s.screen === 'board' && s.net.visible && s.net.online) timerSet(s, 'poll', ms, { type: 'POLL' });
+}
+function openSession(s, sess) {
+  s.session = { token: sess.token, expiresAtMs: sess.expiresAtMs, operator: sess.operator || null };
+  s.screen = 'board'; s.epoch += 1; s.login = freshLogin();
+  eff(s, { type: 'STORE_SESSION', session: s.session });
+}
+function endSession(s, message, explicit) {
+  s.session = null; s.screen = 'login'; s.epoch += 1;
+  s.board = freshBoard(); s.cards = {}; s.reqs = {}; s.reveal = null; s.announce = '';
+  s.login = freshLogin(); s.login.error = message || '';
+  if (explicit) s.view = { search: '', filter: 'ALL' };
+  s.net.failures = 0; s.net.reach = true; s.net.down = false;
+  eff(s, { type: 'CLEAR_SESSION' });
+  eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'to:' }); eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'arm:' });
+  timerClear(s, 'poll'); timerClear(s, 'reveal');
+}
+function syncClock(s, r, ev) { if (typeof r.serverNowMs === 'number' && typeof ev.nowMs === 'number') s.skewMs = r.serverNowMs - ev.nowMs; }
+function serverNow(s) { return s.nowMs + s.skewMs; }
+function normalize(ev) {
+  var e = ev.env;
+  if (ev.transport) return { ok: false, transport: true };
+  if (e && e.ok === true) return { ok: true, data: e.data, serverNowMs: e.serverNowMs };
+  if (e && e.ok === false) return { ok: false, code: e.code, message: e.message, retryable: e.retryable, retryAfterSec: e.retryAfterSec };
+  return { ok: false, transport: true };
+}
+function replaceEntry(s, entry) {
+  var i = findIdx(s, entry.slotId), a;
+  if (i < 0) return;
+  a = s.board.entries.slice(); a[i] = entry; s.board.entries = a;
+}
+function failCard(s, slotId, c, info, code) {
+  s.cards[slotId] = { phase: 'FAILED', decision: c.decision, bk: c.bk, message: info.text, retryable: info.retryable, code: code || '', atMs: s.nowMs };
+}
+function applySnapshot(s, d, seq) {
+  var out = [], keep = {}, ov = s.board.overrides, i, e, o;
+  for (i = 0; i < d.entries.length; i++) {
+    e = d.entries[i]; o = ov[e.slotId];
+    if (o && seq <= o.seq) { out.push(o.entry); keep[e.slotId] = o; } else out.push(e);
+  }
+  s.board.overrides = keep; s.board.entries = out; s.board.version = d.boardVersion || '';
+  if (d.dayKey) s.board.dayKey = d.dayKey;
+  s.board.degraded = Array.isArray(d.degraded) ? d.degraded : [];
+  s.board.serverLast = (d.stats && d.stats.lastPresent) ? d.stats.lastPresent : null;
+  reconcileCards(s, seq);
+  if (s.reveal && s.reveal.phone) { i = findIdx(s, s.reveal.slotId); if (i < 0 || out[i].bk !== s.reveal.bk) { s.reveal = null; timerClear(s, 'reveal'); } }
+}
+function resolveUnknown(s, slotId, c, e) {
+  var target = c.decision === DEC.present ? 'PRESENT' : 'NO_SHOW';
+  if (!e || e.bk !== c.bk) failCard(s, slotId, c, errInfo('ATTENDANCE_BOOKING_CHANGED'), 'ATTENDANCE_BOOKING_CHANGED');
+  else if (e.attendanceState === target) s.cards[slotId] = { phase: 'DONE', decision: c.decision, bk: c.bk, doneAtMs: serverNow(s), confirmed: true };
+  else if (e.attendanceState === 'AWAITING') failCard(s, slotId, c, { text: T.notApplied, retryable: true });
+  else failCard(s, slotId, c, errInfo('INVALID_TRANSITION'), 'INVALID_TRANSITION');
+}
+function reconcileCards(s, seq) {
+  var id, c, i, e;
+  for (id in s.cards) {
+    c = s.cards[id]; i = findIdx(s, id); e = i < 0 ? null : s.board.entries[i];
+    if (c.phase === 'UNKNOWN') { if (seq > c.sinceSeq) resolveUnknown(s, id, c, e); }
+    else if (c.phase === 'ARMED') {
+      if (!e || e.bk !== c.bk) { timerClear(s, 'arm:' + id); if (e && e.attendanceState === 'AWAITING') failCard(s, id, c, errInfo('ATTENDANCE_BOOKING_CHANGED'), 'ATTENDANCE_BOOKING_CHANGED'); else delete s.cards[id]; }
+      else if (e.attendanceState !== 'AWAITING') { timerClear(s, 'arm:' + id); delete s.cards[id]; }
+    } else if (c.phase === 'FAILED' || c.phase === 'DONE') {
+      if (!e || (c.phase === 'DONE' && e.bk !== c.bk)) delete s.cards[id];
+    }
+  }
+}
+function makeUnknown(s, slotId, c) {
+  var since = s.seq, vseq = requestBoard(s, 'verify', true);
+  s.cards[slotId] = { phase: 'UNKNOWN', decision: c.decision, bk: c.bk, requestId: c.requestId, sinceSeq: since, verifying: vseq > 0, verifySeq: vseq };
+}
+
+function onLogin(s, rq, r, ev) {
+  s.login.busy = false;
+  if (r.ok && r.data && r.data.token) {
+    syncClock(s, r, ev); openSession(s, r.data); requestBoard(s, 'login', true); ensureTick(s); return;
+  }
+  var info = errInfo(r.code, r.message, r.retryable);
+  s.login.error = r.transport ? T.netLogin : info.text;
+  if (r.code === 'QUEUE_LOGIN_LOCKED') s.login.lockedUntilMs = s.nowMs + (r.retryAfterSec > 0 ? r.retryAfterSec : 900) * 1000;
+  ensureTick(s);
+}
+function onBoard(s, rq, r, ev) {
+  delete s.board.pending[ev.seq];
+  if (r.ok) {
+    syncClock(s, r, ev);
+    s.net.reach = true; s.net.failures = 0; s.net.down = false; s.board.error = '';
+    if (ev.seq > s.board.appliedSeq) {
+      var d = r.data || {};
+      s.board.appliedSeq = ev.seq;
+      if (d.unchanged !== true && Array.isArray(d.entries)) applySnapshot(s, d, ev.seq); else if (d.dayKey) s.board.dayKey = d.dayKey;
+      s.board.hasData = true; s.board.loadedAtMs = s.nowMs;
+    }
+    schedulePoll(s, CFG.POLL_MS);
+    return;
+  }
+  if (isSessionErr(r.code)) { endSession(s, errInfo(r.code, r.message).text, false); return; }
+  var info = errInfo(r.code, r.message, r.retryable), k, c;
+  s.board.error = r.transport ? T.offline : info.text;
+  if (r.transport) s.net.reach = false; else if (r.code === 'QUEUE_DISABLED') s.net.down = true;
+  s.net.failures += 1;
+  for (k in s.cards) { c = s.cards[k]; if (c.phase === 'UNKNOWN' && c.verifySeq === ev.seq) { c = copy(c); c.verifying = false; s.cards[k] = c; } }
+  schedulePoll(s, Math.min(CFG.POLL_MS * Math.pow(2, s.net.failures), CFG.POLL_MAX_MS));
+}
+function onMark(s, rq, r, ev) {
+  var id = rq.slotId, c = s.cards[id], info, entry;
+  if (!c || c.requestId !== rq.requestId) return;
+  if (r.ok && r.data && r.data.entry && r.data.entry.slotId === id) {
+    entry = r.data.entry; syncClock(s, r, ev);
+    s.board.overrides[id] = { entry: entry, seq: s.seq }; replaceEntry(s, entry);
+    s.cards[id] = { phase: 'DONE', decision: c.decision, bk: entry.bk, doneAtMs: serverNow(s), already: r.data.alreadyApplied === true, auditWarn: r.data.auditRecorded === false };
+    if (entry.attendanceState === 'PRESENT') s.board.localLast = { slotId: id, busNumber: entry.busNumber, atMs: serverNow(s) };
+    s.announce = (entry.attendanceState === 'PRESENT' ? 'تم تسجيل حضور ' : 'تم تسجيل عدم حضور ') + (entry.busNumber == null ? entry.patientName : 'باص ' + entry.busNumber);
+    return;
+  }
+  if (r.ok || r.transport || isUnconfirmed(r.code)) { makeUnknown(s, id, c); return; }
+  if (isSessionErr(r.code)) { endSession(s, errInfo(r.code, r.message).text, false); return; }
+  info = errInfo(r.code, r.message, r.retryable);
+  failCard(s, id, c, info, r.code);
+  if (r.code === 'QUEUE_DISABLED') s.net.down = true;
+  requestBoard(s, 'after-fail', true);
+}
+function onReveal(s, rq, r, ev) {
+  if (!s.reveal || s.reveal.reqSeq !== ev.seq) return;
+  var info;
+  if (r.ok && r.data && typeof r.data.phone === 'string') {
+    s.reveal = { slotId: rq.slotId, bk: rq.bk, phone: r.data.phone }; timerSet(s, 'reveal', CFG.REVEAL_MS, { type: 'HIDE_REVEAL' }); return;
+  }
+  if (isSessionErr(r.code)) { endSession(s, errInfo(r.code, r.message).text, false); return; }
+  info = errInfo(r.code, r.message, r.retryable);
+  s.reveal = { slotId: rq.slotId, bk: rq.bk, error: r.transport ? T.offline : info.text };
+  timerSet(s, 'reveal', CFG.ERROR_MS, { type: 'HIDE_REVEAL' });
+  if (r.code === 'ATTENDANCE_BOOKING_CHANGED') requestBoard(s, 'after-fail', true);
+}
+
+var H = {};
+H.BOOT = function (s, ev) {
+  s.net.online = ev.online !== false; s.net.visible = ev.visible !== false;
+  if (ev.session && ev.session.token) { openSession(s, ev.session); requestBoard(s, 'boot', true); }
+  ensureTick(s);
+};
+H.LOGIN_SUBMIT = function (s, ev) {
+  if (s.screen !== 'login' || s.login.busy || s.login.lockedUntilMs > s.nowMs) return;
+  var id = String(ev.operatorId == null ? '' : ev.operatorId).trim(), pin = String(ev.pin == null ? '' : ev.pin);
+  if (!id || !pin) { s.login.error = T.loginMissing; return; }
+  s.login.error = ''; s.login.busy = true;
+  eff(s, { type: 'API_LOGIN', seq: startReq(s, 'login'), operatorId: id, pin: pin });
+};
+H.LOGOUT = function (s) { endSession(s, '', true); };
+H.RESULT = function (s, ev) {
+  var rq = s.reqs[ev.seq], r;
+  if (!rq) return;
+  timerClear(s, 'to:' + ev.seq);
+  delete s.reqs[ev.seq];
+  if (rq.epoch !== s.epoch) return;
+  r = normalize(ev);
+  if (rq.kind === 'login') onLogin(s, rq, r, ev); else if (rq.kind === 'board') onBoard(s, rq, r, ev);
+  else if (rq.kind === 'mark') onMark(s, rq, r, ev); else if (rq.kind === 'reveal') onReveal(s, rq, r, ev);
+};
+H.TIMEOUT = function (s, ev) {
+  var rq = s.reqs[ev.seq];
+  if (!rq || rq.epoch !== s.epoch) return;
+  if (rq.kind === 'mark') { var m = copy(rq); m.timedOut = true; s.reqs[ev.seq] = m; onMark(s, m, { ok: false, transport: true }, ev); return; }
+  delete s.reqs[ev.seq];
+  if (rq.kind === 'login') onLogin(s, rq, { ok: false, transport: true }, ev);
+  else if (rq.kind === 'board') onBoard(s, rq, { ok: false, transport: true }, ev);
+  else if (rq.kind === 'reveal') onReveal(s, rq, { ok: false, transport: true }, ev);
+};
+H.TICK = function (s) {
+  var id, c, i;
+  for (id in s.cards) {   // ملاحظات الفشل على صفوف منتهية معلومة فقط: تُنظَّف بعد مدة
+    c = s.cards[id]; i = findIdx(s, id);
+    if (c.phase === 'FAILED' && i >= 0 && s.board.entries[i].attendanceState !== 'AWAITING' && s.nowMs - c.atMs > CFG.NOTE_MS) delete s.cards[id];
+  }
+  ensureTick(s);
+};
+H.POLL = function (s) { if (s.screen === 'board' && s.net.visible && s.net.online) requestBoard(s, 'poll'); };
+H.REFRESH = function (s) { if (s.screen === 'board') requestBoard(s, 'manual'); };
+H.VISIBILITY = function (s, ev) {
+  s.net.visible = !!ev.visible;
+  if (!s.net.visible) { timerClear(s, 'poll'); timerClear(s, 'tick'); if (s.reveal) { s.reveal = null; timerClear(s, 'reveal'); } return; }
+  ensureTick(s);
+  if (s.screen === 'board' && s.net.online) requestBoard(s, 'resume');
+};
+H.NET = function (s, ev) {
+  s.net.online = !!ev.online;
+  if (!s.net.online) { timerClear(s, 'poll'); return; }
+  if (s.screen === 'board' && s.net.visible) requestBoard(s, 'online');
+};
+H.SEARCH = function (s, ev) { s.view.search = String(ev.value == null ? '' : ev.value); };
+H.FILTER = function (s, ev) { s.view.filter = ev.value || 'ALL'; };
+H.TAP = function (s, ev) {
+  var i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], c = s.cards[ev.slotId];
+  if (s.screen !== 'board' || !e || e.attendanceState !== 'AWAITING' || !canSend(s)) return;
+  if (ev.decision !== DEC.present && ev.decision !== DEC.absent) return;
+  if (c && (c.phase === 'ARMED' || c.phase === 'SENDING' || c.phase === 'UNKNOWN' || c.phase === 'DONE')) return;
+  if (c && c.phase === 'FAILED' && c.bk === e.bk && !c.retryable) return;
+  s.cards[ev.slotId] = { phase: 'ARMED', decision: ev.decision, bk: e.bk, fireAtMs: s.nowMs + CFG.ARM_MS };
+  timerSet(s, 'arm:' + ev.slotId, CFG.ARM_MS, { type: 'FIRE', slotId: ev.slotId, bk: e.bk });
+};
+H.UNDO = function (s, ev) {
+  var c = s.cards[ev.slotId];
+  if (!c || c.phase !== 'ARMED') return;
+  timerClear(s, 'arm:' + ev.slotId); delete s.cards[ev.slotId];
+};
+H.FIRE = function (s, ev) {
+  var c = s.cards[ev.slotId], i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], seq, rid;
+  if (!c || c.phase !== 'ARMED' || c.bk !== ev.bk || !s.session) return;
+  if (!e || e.bk !== c.bk || e.attendanceState !== 'AWAITING') { delete s.cards[ev.slotId]; return; }
+  if (!canSend(s)) { failCard(s, ev.slotId, c, { text: T.notSent, retryable: true }); return; }
+  rid = 'c' + s.nowMs.toString(36) + '-' + (s.seq + 1);
+  seq = startReq(s, 'mark', { slotId: ev.slotId, requestId: rid });
+  s.cards[ev.slotId] = { phase: 'SENDING', decision: c.decision, bk: c.bk, requestId: rid };
+  eff(s, { type: 'API_MARK', seq: seq, token: s.session.token, req: { bk: c.bk, slotId: ev.slotId, decision: c.decision, clientRequestId: rid } });
+};
+H.VERIFY = function (s, ev) {
+  var c = s.cards[ev.slotId], since = s.seq, seq;
+  if (!c || c.phase !== 'UNKNOWN' || c.verifying) return;
+  seq = requestBoard(s, 'verify', true);
+  c = copy(c); c.sinceSeq = since; c.verifying = seq > 0; c.verifySeq = seq; s.cards[ev.slotId] = c;
+};
+H.REVEAL = function (s, ev) {
+  var i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], seq;
+  if (!e || !s.session || !canSend(s) || (s.reveal && s.reveal.busy)) return;
+  seq = startReq(s, 'reveal', { slotId: ev.slotId, bk: e.bk });
+  s.reveal = { slotId: ev.slotId, bk: e.bk, busy: true, reqSeq: seq };
+  eff(s, { type: 'API_REVEAL', seq: seq, token: s.session.token, slotId: ev.slotId, bk: e.bk });
+};
+H.HIDE_REVEAL = function (s) { s.reveal = null; };
+
+function reduce(state, ev) {
+  var s = clone(state), h = H[ev && ev.type];
+  if (ev && typeof ev.nowMs === 'number') s.nowMs = ev.nowMs;
+  if (h) h(s, ev);
+  return s;
+}
+
+/* ───────── نموذج العرض (نقي) ───────── */
+function selectView(s) {
+  var all = s.board.entries, term = norm(s.view.search), list = [], i, next = '', stats = computeStats(all), last = null;
+  for (i = 0; i < all.length; i++) {
+    if (!next && all[i].attendanceState === 'AWAITING') next = all[i].slotId;
+    if (passes(all[i], s.view.filter) && matches(all[i], term)) list.push(all[i]);
+  }
+  last = s.board.serverLast;
+  if (s.board.localLast && (!last || s.board.localLast.atMs > last.atMs)) { i = findIdx(s, s.board.localLast.slotId); if (i >= 0 && all[i].attendanceState === 'PRESENT') last = s.board.localLast; }
+  stats.lastPresent = last;
+  var offline = !s.net.online || !s.net.reach;
+  return { list: list, next: next, stats: stats, offline: offline, down: s.net.down, canAct: canSend(s),
+    conn: s.net.down ? T.connDown : offline ? T.connOff : s.board.error ? T.connErr : T.connOk, connBad: s.net.down || offline || !!s.board.error,
+    degraded: s.board.degraded, loading: !s.board.hasData && Object.keys(s.board.pending).length > 0, age: ageText(s), day: fmtDay(s.board.dayKey),
+    totalAll: all.length };
+}
+
+/* ───────── طبقة api الرفيعة فوق google.script.run ───────── */
+function createGoogleApi(google) {
+  function call(name, args) {
+    return new Promise(function (resolve, reject) {
+      var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(e || new Error('failure')); });
+      r[name].apply(r, args);
+    });
+  }
+  return {
+    login: function (id, pin) { return call(FN.login, [id, pin]); },
+    getBoard: function (token, dayKey, since) { return call(FN.getBoard, [token, dayKey || null, since || '']); },
+    mark: function (token, req) { return call(FN.mark, [token, req]); },
+    revealPhone: function (token, slotId, bk) { return call(FN.revealPhone, [token, slotId, bk]); }
+  };
+}
+
+/* ───────── العرض: بناء DOM مرة واحدة وتحديث بالمفاتيح؛ textContent فقط ───────── */
+function el(doc, tag, cls, text) { var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function put(e, key, v, fn) { var c = e._c || (e._c = {}); if (c[key] === v) return; c[key] = v; fn(v); }
+function setText(e, v) { put(e, 't', v, function (x) { e.textContent = x; }); }
+function setCls(e, v) { put(e, 'c', v, function (x) { e.className = x; }); }
+function setHid(e, v) { put(e, 'h', !!v, function (x) { e.hidden = x; }); }
+function setDis(e, v) { put(e, 'd', !!v, function (x) { e.disabled = x; }); }
+function setAttr(e, n, v) { put(e, 'a' + n, v, function (x) { if (x == null) e.removeAttribute(n); else e.setAttribute(n, x); }); }
+
+function createView(doc, send) {
+  var app = doc.getElementById('app'), V = {}, cards = {}, i, form, row;
+  // الدخول
+  V.login = el(doc, 'section', 'login'); V.login.hidden = true;
+  V.login.appendChild(el(doc, 'h1', '', T.app));
+  V.login.appendChild(el(doc, 'p', '', T.loginTitle));
+  form = el(doc, 'form'); V.form = form;
+  V.lblOp = el(doc, 'label', '', T.lblOp); V.lblOp.setAttribute('for', 'qm-op');
+  V.op = el(doc, 'input'); V.op.id = 'qm-op'; V.op.setAttribute('autocomplete', 'username'); V.op.setAttribute('autocapitalize', 'none'); V.op.setAttribute('autocorrect', 'off'); V.op.setAttribute('spellcheck', 'false');
+  V.lblPin = el(doc, 'label', '', T.lblPin); V.lblPin.setAttribute('for', 'qm-pin');
+  V.pin = el(doc, 'input'); V.pin.id = 'qm-pin'; V.pin.setAttribute('type', 'password'); V.pin.setAttribute('autocomplete', 'current-password');
+  V.go = el(doc, 'button', 'go', T.login); V.go.setAttribute('type', 'submit');
+  V.err = el(doc, 'p', 'msg'); V.err.setAttribute('role', 'alert'); V.err.hidden = true;
+  V.wait = el(doc, 'p', 'note'); V.wait.hidden = true;
+  [V.lblOp, V.op, V.lblPin, V.pin, V.go, V.err, V.wait].forEach(function (n) { form.appendChild(n); });
+  V.login.appendChild(form);
+  form.addEventListener('submit', function (ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    var id = V.op.value, pin = V.pin.value;
+    V.pin.value = '';
+    send({ type: 'LOGIN_SUBMIT', operatorId: id, pin: pin });
+  });
+  // اللوحة
+  V.board = el(doc, 'section', 'board'); V.board.hidden = true;
+  V.top = el(doc, 'div', 'top');
+  row = el(doc, 'div', 'bar'); V.day = el(doc, 'h1', '', '—'); row.appendChild(V.day);
+  V.btns = el(doc, 'div', 'btns');
+  V.refresh = el(doc, 'button', '', T.refresh); V.refresh.setAttribute('type', 'button');
+  V.logout = el(doc, 'button', '', T.logout); V.logout.setAttribute('type', 'button');
+  V.btns.appendChild(V.refresh); V.btns.appendChild(V.logout); row.appendChild(V.btns); V.top.appendChild(row);
+  row = el(doc, 'div', 'sub'); V.conn = el(doc, 'span', 'conn', T.connOk); V.age = el(doc, 'span', '', T.updNever); V.op2 = el(doc, 'span', '', '');
+  row.appendChild(V.conn); row.appendChild(V.age); row.appendChild(V.op2); V.top.appendChild(row);
+  V.stats = el(doc, 'div', 'stats'); V.statEls = {};
+  [['total', T.sTotal], ['awaiting', T.sWait], ['present', T.sPresent], ['noShow', T.sAbsent], ['incomplete', T.sInc], ['last', T.sLast]].forEach(function (p) {
+    var box = el(doc, 'div', 'stat'), b = el(doc, 'b', '', '0'), sp = el(doc, 'span', '', p[1]);
+    box.appendChild(b); box.appendChild(sp); V.stats.appendChild(box); V.statEls[p[0]] = b;
+  });
+  V.top.appendChild(V.stats); V.board.appendChild(V.top);
+  V.banners = el(doc, 'div', ''); V.board.appendChild(V.banners);
+  V.bOff = el(doc, 'p', 'banner bad', T.offline); V.bOff.setAttribute('role', 'alert'); V.bOff.hidden = true;
+  V.bDown = el(doc, 'p', 'banner bad', T.down); V.bDown.setAttribute('role', 'alert'); V.bDown.hidden = true;
+  V.bBus = el(doc, 'p', 'banner', T.degBus); V.bBus.hidden = true;
+  V.bAud = el(doc, 'p', 'banner', T.degAudit); V.bAud.hidden = true;
+  V.bErr = el(doc, 'p', 'banner bad'); V.bErr.setAttribute('role', 'alert'); V.bErr.hidden = true;
+  [V.bOff, V.bDown, V.bBus, V.bAud, V.bErr].forEach(function (n) { V.banners.appendChild(n); });
+  V.tools = el(doc, 'div', 'tools');
+  V.search = el(doc, 'input'); V.search.setAttribute('type', 'search'); V.search.setAttribute('placeholder', T.phSearch); V.search.setAttribute('aria-label', T.search);
+  V.search.setAttribute('autocomplete', 'off'); V.search.setAttribute('inputmode', 'search');
+  V.search.addEventListener('input', function () { send({ type: 'SEARCH', value: V.search.value }); });
+  V.tools.appendChild(V.search);
+  V.filters = el(doc, 'div', 'filters'); V.filterEls = {};
+  FILTERS.forEach(function (f) {
+    var b = el(doc, 'button', '', f[1]); b.setAttribute('type', 'button'); b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () { send({ type: 'FILTER', value: f[0] }); });
+    V.filters.appendChild(b); V.filterEls[f[0]] = b;
+  });
+  V.tools.appendChild(V.filters); V.board.appendChild(V.tools);
+  V.note = el(doc, 'p', 'note'); V.note.hidden = true; V.board.appendChild(V.note);
+  V.list = el(doc, 'ul'); V.board.appendChild(V.list);
+  V.live = el(doc, 'div', 'sr'); V.live.setAttribute('aria-live', 'polite');
+  V.refresh.addEventListener('click', function () { send({ type: 'REFRESH' }); });
+  V.logout.addEventListener('click', function () { send({ type: 'LOGOUT' }); });
+  app.appendChild(V.login); app.appendChild(V.board); app.appendChild(V.live);
+
+  function makeCard(id) {
+    var c = el(doc, 'li', 'card'), bus, main, name, meta, flags, act, n = {};
+    c.setAttribute('data-slot', id);
+    n.bus = bus = el(doc, 'div', 'bus'); n.busSmall = el(doc, 'small', '', T.bus); n.busNum = el(doc, 'span', '', ''); bus.appendChild(n.busSmall); bus.appendChild(n.busNum);
+    main = el(doc, 'div', 'main'); n.name = name = el(doc, 'div', 'name');
+    meta = el(doc, 'div', 'row'); n.st = el(doc, 'span', 'st'); n.ph = el(doc, 'span', 'ph'); n.next = el(doc, 'span', 'nextb', T.next);
+    meta.appendChild(n.st); meta.appendChild(n.next); meta.appendChild(n.ph);
+    flags = el(doc, 'div', 'row'); n.fStale = el(doc, 'span', 'chip', T.fStale); n.fNoEv = el(doc, 'span', 'chip', T.fNoEvent); n.fDup = el(doc, 'span', 'chip', T.fDup); n.fNoBus = el(doc, 'span', 'chip', T.fNoBus);
+    [n.fStale, n.fNoEv, n.fDup, n.fNoBus].forEach(function (x) { flags.appendChild(x); });
+    n.line = el(doc, 'p', 'stat-line');
+    act = el(doc, 'div', 'act'); n.act = act;
+    n.ok = el(doc, 'button', 'b-ok', '✓ ' + T.present); n.no = el(doc, 'button', 'b-no', '✗ ' + T.absent);
+    n.arm = el(doc, 'span', 'arm'); n.undo = el(doc, 'button', '', T.undo); n.verify = el(doc, 'button', '', T.verify);
+    [n.ok, n.no, n.undo, n.verify].forEach(function (b) { b.setAttribute('type', 'button'); });
+    n.ok.addEventListener('click', function () { send({ type: 'TAP', slotId: id, decision: DEC.present }); });
+    n.no.addEventListener('click', function () { send({ type: 'TAP', slotId: id, decision: DEC.absent }); });
+    n.undo.addEventListener('click', function () { send({ type: 'UNDO', slotId: id }); });
+    n.verify.addEventListener('click', function () { send({ type: 'VERIFY', slotId: id }); });
+    [n.ok, n.no, n.arm, n.undo, n.verify].forEach(function (x) { act.appendChild(x); });
+    n.revRow = el(doc, 'div', 'row'); n.rev = el(doc, 'button', '', T.reveal); n.rev.setAttribute('type', 'button');
+    n.full = el(doc, 'span', 'ph'); n.call = el(doc, 'a', 'btn call', T.call); n.revErr = el(doc, 'span', 'stat-line bad');
+    n.rev.addEventListener('click', function () { send({ type: 'REVEAL', slotId: id }); });
+    [n.rev, n.full, n.call, n.revErr].forEach(function (x) { n.revRow.appendChild(x); });
+    main.appendChild(name); main.appendChild(meta); main.appendChild(flags); main.appendChild(n.line); main.appendChild(act); main.appendChild(n.revRow);
+    c.appendChild(bus); c.appendChild(main);
+    n.el = c; return n;
+  }
+
+  function paintCard(n, e, s, vm) {
+    var card = s.cards[e.slotId], ph = card ? card.phase : '', fin = e.attendanceState === 'PRESENT' || e.attendanceState === 'NO_SHOW';
+    var pending = e.bookingState === 'PENDING', fresh = !card || (card.phase === 'FAILED' && (card.bk !== e.bk || card.retryable));
+    var busy = ph === 'ARMED' || ph === 'SENDING' || ph === 'UNKNOWN', line = '', bad = false, rv = s.reveal && s.reveal.slotId === e.slotId ? s.reveal : null;
+    setCls(n.el, 'card' + (fin ? ' done' : '') + (vm.next === e.slotId ? ' next' : ''));
+    setText(n.busNum, e.busNumber == null ? T.unknownBus : String(e.busNumber));
+    setCls(n.bus, 'bus' + (e.busNumber == null ? ' none' : ''));
+    setText(n.name, e.patientName || '—');
+    setCls(n.st, 'st ' + (pending ? 'pending' : e.attendanceState === 'PRESENT' ? 'present' : e.attendanceState === 'NO_SHOW' ? 'noshow' : 'awaiting'));
+    setText(n.st, pending ? T.stPending : e.attendanceState === 'PRESENT' ? T.stPresent : e.attendanceState === 'NO_SHOW' ? T.stAbsent : T.stWait);
+    setHid(n.next, vm.next !== e.slotId || fin);
+    setText(n.ph, fin ? '' : (e.phoneMasked || T.noPhone)); setHid(n.ph, fin || !!(rv && rv.phone));
+    setHid(n.fStale, !(pending && e.flags && e.flags.reservedStale));
+    setHid(n.fNoEv, !(!pending && e.flags && e.flags.hasCalendarEvent === false));
+    setHid(n.fDup, !(e.flags && e.flags.duplicatePhone));
+    setHid(n.fNoBus, !(e.busNumber == null || (e.flags && e.flags.busUnavailable)));
+    if (card && card.phase === 'DONE') { line = (e.attendanceState === 'PRESENT' ? T.stPresent : T.stAbsent) + ' · ' + fmtTime(card.doneAtMs) + (card.confirmed ? ' — ' + T.confirmedLate : '') + (card.auditWarn ? ' — ⚠ ' + T.auditWarn : ''); bad = !!card.auditWarn; }
+    else if (ph === 'SENDING') line = T.saving;
+    else if (ph === 'UNKNOWN') line = card.verifying ? T.verifying : T.verifyFail;
+    else if (ph === 'FAILED') { line = card.message; bad = true; }
+    setText(n.line, line); setCls(n.line, 'stat-line' + (bad ? ' bad' : '')); setHid(n.line, !line);
+    var open = !fin && !pending && fresh, showBtns = open || (!fin && ph === 'SENDING');
+    setHid(n.ok, !showBtns); setHid(n.no, !showBtns);
+    setDis(n.ok, ph === 'SENDING' || !vm.canAct); setDis(n.no, ph === 'SENDING' || !vm.canAct);
+    setHid(n.arm, ph !== 'ARMED'); setHid(n.undo, ph !== 'ARMED');
+    if (ph === 'ARMED') {
+      var left = Math.max(1, Math.ceil((card.fireAtMs - s.nowMs) / 1000)), who = e.busNumber == null ? e.patientName : T.bus + ' ' + e.busNumber;
+      setText(n.arm, 'سيُسجَّل ' + (card.decision === DEC.present ? 'حضور ' : 'عدم حضور ') + who + ' خلال ' + left + ' ث');
+    }
+    setHid(n.verify, !(ph === 'UNKNOWN' && !card.verifying)); setDis(n.verify, !s.net.online);
+    setHid(n.act, !(showBtns || ph === 'ARMED' || (ph === 'UNKNOWN' && !card.verifying)));
+    var canReveal = !fin && !!e.phoneMasked && !busy;
+    setHid(n.rev, !canReveal || !!(rv && (rv.phone || rv.busy))); setDis(n.rev, !vm.canAct);
+    setText(n.full, rv && rv.phone ? rv.phone : ''); setHid(n.full, !(rv && rv.phone));
+    setHid(n.call, !(rv && rv.phone)); setAttr(n.call, 'href', rv && rv.phone ? 'tel:' + String(rv.phone).replace(/[^0-9+]/g, '') : null);
+    setText(n.revErr, rv && rv.error ? rv.error : ''); setHid(n.revErr, !(rv && rv.error));
+    setHid(n.revRow, !!n.rev.hidden && !!n.full.hidden && !!n.revErr.hidden);
+    var prev = n.el._ph; n.el._ph = ph;
+    if (ph === 'ARMED' && prev !== 'ARMED' && n.undo.focus) n.undo.focus();
+  }
+
+  V.render = function (s) {
+    var vm = selectView(s), login = s.screen === 'login', ids = {}, ref = null, e, n, k, j;
+    setHid(V.login, !login); setHid(V.board, login);
+    if (login) {
+      var locked = s.login.lockedUntilMs > s.nowMs;
+      setText(V.err, s.login.error); setHid(V.err, !s.login.error);
+      setText(V.wait, locked ? 'يمكنك المحاولة بعد ' + Math.ceil((s.login.lockedUntilMs - s.nowMs) / 1000) + ' ث' : ''); setHid(V.wait, !locked);
+      setDis(V.go, s.login.busy || locked); setText(V.go, s.login.busy ? T.loginBusy : T.login);
+      setDis(V.op, s.login.busy); setDis(V.pin, s.login.busy);
+      for (k in cards) { if (cards[k].el.parentNode) V.list.removeChild(cards[k].el); delete cards[k]; }
+      setText(V.live, '');
+      return;
+    }
+    setText(V.day, vm.day); setText(V.conn, vm.conn); setCls(V.conn, 'conn' + (vm.connBad ? ' bad' : '')); setText(V.age, vm.age);
+    setText(V.op2, s.session && s.session.operator && s.session.operator.label ? s.session.operator.label : '');
+    for (k in V.statEls) { if (k !== 'last') setText(V.statEls[k], String(vm.stats[k])); }
+    setText(V.statEls.last, vm.stats.lastPresent ? T.bus + ' ' + (vm.stats.lastPresent.busNumber == null ? T.unknownBus : vm.stats.lastPresent.busNumber) + ' · ' + fmtTime(vm.stats.lastPresent.atMs) : '—');
+    setHid(V.bOff, !vm.offline || vm.down); setHid(V.bDown, !vm.down);
+    setHid(V.bBus, vm.degraded.indexOf('BUS_SETTINGS_UNAVAILABLE') < 0); setHid(V.bAud, vm.degraded.indexOf('AUDIT_READ_FAILED') < 0);
+    setText(V.bErr, s.board.error); setHid(V.bErr, !s.board.error || vm.offline || vm.down);
+    if (V.search.value !== s.view.search) V.search.value = s.view.search;
+    for (k in V.filterEls) { setAttr(V.filterEls[k], 'aria-pressed', s.view.filter === k ? 'true' : 'false'); }
+    setText(V.note, vm.loading ? T.loading : vm.totalAll === 0 ? T.empty : vm.list.length === 0 ? T.noMatch : '');
+    setHid(V.note, !(vm.loading || vm.list.length === 0));
+    for (j = 0; j < vm.list.length; j++) ids[vm.list[j].slotId] = true;
+    for (k in cards) { if (!ids[k]) { if (cards[k].el.parentNode) V.list.removeChild(cards[k].el); delete cards[k]; } }
+    for (j = vm.list.length - 1; j >= 0; j--) {
+      e = vm.list[j]; n = cards[e.slotId] || (cards[e.slotId] = makeCard(e.slotId));
+      paintCard(n, e, s, vm);
+      if (n.el.nextSibling !== ref || !n.el.parentNode) V.list.insertBefore(n.el, ref);
+      ref = n.el;
+    }
+    setText(V.live, s.announce || '');
+  };
+  return V;
+}
+
+/* ───────── التشغيل ───────── */
+function readSession(st) {
+  try { var raw = st && st.getItem(CFG.SESSION_KEY), o = raw ? JSON.parse(raw) : null; return (o && typeof o.token === 'string' && o.token) ? o : null; } catch (e) { return null; }
+}
+function start(deps) {
+  var doc = deps.document, state = initialState(), timers = {}, view = createView(doc, dispatch), api = deps.api, st = deps.storage;
+  function now() { return deps.now(); }
+  function call(p, seq) {
+    p.then(function (env) { dispatch({ type: 'RESULT', seq: seq, env: env }); }, function () { dispatch({ type: 'RESULT', seq: seq, transport: true }); });
+  }
+  function safe(fn, seq) { try { call(fn(), seq); } catch (e) { Promise.resolve().then(function () { dispatch({ type: 'RESULT', seq: seq, transport: true }); }); } }
+  function clearKey(k) { if (k in timers) { deps.clearTimeout(timers[k]); delete timers[k]; } }
+  function run(list) {
+    list.forEach(function (e) {
+      if (e.type === 'TIMER_SET') { clearKey(e.key); timers[e.key] = deps.setTimeout(function () { delete timers[e.key]; dispatch(e.event); }, e.ms); }
+      else if (e.type === 'TIMER_CLEAR') clearKey(e.key);
+      else if (e.type === 'TIMER_CLEAR_PREFIX') Object.keys(timers).forEach(function (k) { if (k.indexOf(e.prefix) === 0) clearKey(k); });
+      else if (e.type === 'STORE_SESSION') { try { st.setItem(CFG.SESSION_KEY, JSON.stringify(e.session)); } catch (x) { /* بلا تخزين: تبقى الجلسة في الذاكرة */ } }
+      else if (e.type === 'CLEAR_SESSION') { try { st.removeItem(CFG.SESSION_KEY); } catch (x) { /* لا شيء */ } }
+      else if (e.type === 'API_LOGIN') safe(function () { return api.login(e.operatorId, e.pin); }, e.seq);
+      else if (e.type === 'API_BOARD') safe(function () { return api.getBoard(e.token, null, e.sinceVersion); }, e.seq);
+      else if (e.type === 'API_MARK') safe(function () { return api.mark(e.token, e.req); }, e.seq);
+      else if (e.type === 'API_REVEAL') safe(function () { return api.revealPhone(e.token, e.slotId, e.bk); }, e.seq);
+    });
+  }
+  function dispatch(ev) {
+    ev.nowMs = now();
+    var next = reduce(state, ev), list = next.effects;
+    next.effects = []; state = next;
+    view.render(state); run(list);
+  }
+  doc.addEventListener('visibilitychange', function () { dispatch({ type: 'VISIBILITY', visible: !doc.hidden }); });
+  if (deps.window && deps.window.addEventListener) {
+    deps.window.addEventListener('online', function () { dispatch({ type: 'NET', online: true }); });
+    deps.window.addEventListener('offline', function () { dispatch({ type: 'NET', online: false }); });
+  }
+  dispatch({ type: 'BOOT', session: readSession(st), online: deps.online !== false, visible: !doc.hidden });
+  return { dispatch: dispatch, getState: function () { return state; } };
+}
+
+var api = { CFG: CFG, FN: FN, T: T, ERR: ERR, reduce: reduce, initialState: initialState, selectView: selectView, norm: norm, matches: matches,
+  computeStats: computeStats, fmtDay: fmtDay, fmtTime: fmtTime, createGoogleApi: createGoogleApi, start: start };
+root.QueueUI = api;
+
+if (typeof document !== 'undefined' && document.getElementById && document.getElementById('app') && root.google && root.google.script && root.google.script.run) {
+  var memory = {}, store;
+  try { store = root.sessionStorage; store.getItem('x'); } catch (e) { store = { getItem: function (k) { return memory[k] || null; }, setItem: function (k, v) { memory[k] = v; }, removeItem: function (k) { delete memory[k]; } }; }
+  start({ document: document, window: root, api: createGoogleApi(root.google), storage: store, online: root.navigator ? root.navigator.onLine : true,
+    now: function () { return Date.now(); }, setTimeout: function (f, m) { return root.setTimeout(f, m); }, clearTimeout: function (i) { root.clearTimeout(i); } });
+}
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+</body>
+</html>
