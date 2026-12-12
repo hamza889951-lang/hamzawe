@@ -136,6 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningPatientRescheduleService.test.js
+          node tests/HardeningArabicNumericInput.test.js
 
       - name: Targeted Stale BOOKED Reconciliation test
         shell: bash
