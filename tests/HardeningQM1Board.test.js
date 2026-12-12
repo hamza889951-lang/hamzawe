@@ -550,7 +550,10 @@ test('QM-01 — dayKey غير صالح يعيد QUEUE_DAY_INVALID قبل أي ق
     assert.strictEqual(result.error.code, 'QUEUE_DAY_INVALID');
     assert.strictEqual(world.state.reads.Availability, 0, 'no storage read for an invalid day');
   });
-  assert.strictEqual(world.get({ dayKey: '20240229' }).ok, true, 'leap day is a real date');
+  const leap = world.get({ dayKey: '20240229' });
+  assert.strictEqual(leap.ok, false, 'a valid leap day outside the access window is rejected by policy, not date parsing');
+  assert.strictEqual(leap.error.code, 'QUEUE_DAY_OUT_OF_RANGE');
+  assert.strictEqual(world.state.reads.Availability, 0);
   assertNoSideEffects(world, 'dayKey validation');
 });
 
