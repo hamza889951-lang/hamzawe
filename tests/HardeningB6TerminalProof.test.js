@@ -45,7 +45,7 @@ sandbox.DateUtils = {
   formatClinicDate: function() { return '2026-02-02'; },
   normalizeDate: function(value) {
     if (typeof value !== 'string') return null;
-    var m = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(value);
+    var m = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(value);
     return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : null;
   }
 };
