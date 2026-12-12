@@ -15,7 +15,7 @@ sandbox.DateUtils = {
  formatClinicDate:()=> '2026-11-23',
  normalizeDate:v=>{
   if(typeof v!=='string')return null;
-  const m=/^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(v);
+  const m=/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(v);
   return m?m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2):null;
  }
 };
