@@ -661,7 +661,7 @@ function createView(doc, send) {
     else if (ph === 'UNKNOWN') line = card.verifying ? T.verifying : T.verifyFail;
     else if (ph === 'FAILED') { line = card.message; bad = true; }
     setText(n.line, line); setCls(n.line, 'stat-line' + (bad ? ' bad' : '')); setHid(n.line, !line);
-    var open = !fin && !pending && fresh, showBtns = open || (!fin && ph === 'SENDING');
+    var open = !fin && !pending && fresh, showBtns = !s.board.readOnly && (open || (!fin && ph === 'SENDING'));
     setHid(n.ok, !showBtns); setHid(n.no, !showBtns);
     setDis(n.ok, ph === 'SENDING' || !vm.canAct); setDis(n.no, ph === 'SENDING' || !vm.canAct);
     setHid(n.arm, ph !== 'ARMED'); setHid(n.undo, ph !== 'ARMED');
@@ -671,7 +671,7 @@ function createView(doc, send) {
     }
     setHid(n.verify, !(ph === 'UNKNOWN' && !card.verifying)); setDis(n.verify, !s.net.online);
     setHid(n.act, !(showBtns || ph === 'ARMED' || (ph === 'UNKNOWN' && !card.verifying)));
-    var canReveal = !fin && !!e.phoneMasked && !busy;
+    var canReveal = !s.board.readOnly && !fin && !!e.phoneMasked && !busy;
     setHid(n.rev, !canReveal || !!(rv && (rv.phone || rv.busy))); setDis(n.rev, !vm.canAct);
     setText(n.full, rv && rv.phone ? rv.phone : ''); setHid(n.full, !(rv && rv.phone));
     setHid(n.call, !(rv && rv.phone)); setAttr(n.call, 'href', rv && rv.phone ? 'tel:' + String(rv.phone).replace(/[^0-9+]/g, '') : null);
@@ -694,7 +694,7 @@ function createView(doc, send) {
       setText(V.live, '');
       return;
     }
-    setText(V.day, vm.day); setText(V.dayNavLabel, vm.day);
+    setText(V.day, T.app); setText(V.dayNavLabel, vm.day);
     setDis(V.prevDay, !s.view.todayDayKey || dayOffset(s.view.todayDayKey, s.view.dayKey) <= -30);
     setDis(V.nextDay, !s.view.todayDayKey || dayOffset(s.view.todayDayKey, s.view.dayKey) >= 30);
     setText(V.conn, vm.conn); setCls(V.conn, 'conn' + (vm.connBad ? ' bad' : '')); setText(V.age, vm.age);
