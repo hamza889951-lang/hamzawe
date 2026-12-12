@@ -21,7 +21,7 @@ const AppointmentRepository = {
    * stored in Availability but do not participate in patient lifecycle counts.
    * Missing/unparseable dates remain active evidence (fail-safe).
    */
-  getActiveConfirmedAppointments(phone) {
+  getActiveAppointmentsByPhone(phone) {
     if (!phone || typeof phone !== 'string') {
       return Result.fail('ACTIVE_APPOINTMENT_PHONE_INVALID',
         'A normalized patient phone is required');
@@ -38,16 +38,28 @@ const AppointmentRepository = {
 
     const query = SlotRepository.queryResult(function(slot) {
       return slot.phone === phone &&
-        slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
+        (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
+         slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
     });
     if (!query || !query.ok) return query || Result.fail(
-      'ACTIVE_APPOINTMENT_READ_FAILED', 'Unable to read confirmed appointments');
+      'ACTIVE_APPOINTMENT_READ_FAILED', 'Unable to read patient appointments');
 
+    // RESERVED rows retain their existing semantics. Only CONFIRMED rows are
+    // date-scoped; missing/unparseable dates remain active evidence (fail-safe).
     const active = (query.data || []).filter(function(slot) {
+      if (slot.status === Config.VOCABULARY.STATUS.RESERVED) return true;
       const date = DateUtils.normalizeDate(slot && slot.date);
       return !date || date >= today;
     });
     return Result.ok(active);
+  },
+
+  getActiveConfirmedAppointments(phone) {
+    const active = this.getActiveAppointmentsByPhone(phone);
+    if (!active.ok) return active;
+    return Result.ok((active.data || []).filter(function(slot) {
+      return slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
+    }));
   },
 
   attachCalendarEvent(slotId, calendarEventId) {
