@@ -836,7 +836,7 @@ test('QM-46a: ضياع الاستجابة بعد التطبيق → «غير م�
   assert.ok(!isVisible(i.ok) && !isVisible(i.no), 'no retry offered before verification');
   var boards = env.S.byCall('QUEUE_getBoard');
   assert.strictEqual(boards.length, boardsBefore + 1, 'a verification board fetch is issued');
-  assert.deepStrictEqual(boards[boards.length - 1].args, ['tok-abc', null, ''], 'verification asks for the full payload');
+  assert.deepStrictEqual(boards[boards.length - 1].args, ['tok-abc', '20261116', ''], 'verification asks for the full payload for the selected day');
   await env.tick(500);
   i = env.info('S01');
   assert.ok(/done/.test(i.li.className));
