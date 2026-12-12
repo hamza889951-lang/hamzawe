@@ -136,6 +136,9 @@ function testCancelUsesExistingDeletionProof() {
     oldCalendarDeleteResult: validDeleteProof()
   };
 
+  assert.strictEqual(sandbox.DateUtils.normalizeDate('2025/12/01'), '2025-12-01');
+  assert.strictEqual(sandbox.DateUtils.formatClinicDate(sandbox.Clock.now()), '2026-02-02');
+  assert.strictEqual('2025-12-01' >= '2026-02-02', false);
   const result = sandbox.B6LifecycleService.verifyTerminalCancel(ctx);
   assert.strictEqual(result.ok, true, JSON.stringify(result.error || result.data));
   assert.strictEqual(inspectCalls, 0);
