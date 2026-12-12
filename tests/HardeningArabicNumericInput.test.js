@@ -145,4 +145,4 @@ const cancel = router.dispatch({
 assert.strictEqual(cancel.ok, true);
 assert.strictEqual(calls.cancel.length, 1);
 
-console.log('Arabic numeric input normalization: 7/7 assertions PASS');
+console.log('PASS: Arabic numeric input normalization across both channels and patient/doctor routes');
