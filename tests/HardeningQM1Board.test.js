@@ -619,7 +619,7 @@ test('QM-02 — اشتقاق bookingState/attendanceState من الحالة وح
 test('QM-02 — شكل QueueEntry حرفي (المفاتيح والعلامات بالترتيب) ولا يتسرب حقل داخلي من الصف', function() {
   const world = edgeWorld();
   const result = world.get({ dayKey: DAY });
-  assert.deepStrictEqual(Object.keys(result.data), ['dayKey', 'generatedAtMs', 'boardVersion', 'entries', 'stats', 'degraded']);
+  assert.deepStrictEqual(Object.keys(result.data), ['dayKey', 'todayDayKey', 'readOnly', 'generatedAtMs', 'boardVersion', 'entries', 'stats', 'degraded']);
   assert.deepStrictEqual(Object.keys(result.data.stats), STATS_KEYS);
   result.data.entries.forEach(assertEntryShape);
   assertPlainJsonData(world.raw({ dayKey: DAY }).data, 'data');
@@ -1213,7 +1213,7 @@ test('QM-08 — sinceVersion المطابق يعيد unchanged:true بلا entri
   world.resetCounters();
   const same = world.get({ dayKey: DAY, sinceVersion: full.boardVersion });
   assert.strictEqual(same.ok, true);
-  assert.deepStrictEqual(Object.keys(same.data), ['dayKey', 'generatedAtMs', 'boardVersion', 'unchanged']);
+  assert.deepStrictEqual(Object.keys(same.data), ['dayKey', 'todayDayKey', 'readOnly', 'generatedAtMs', 'boardVersion', 'unchanged']);
   assert.strictEqual(same.data.unchanged, true);
   assert.strictEqual(same.data.boardVersion, full.boardVersion);
   assert.strictEqual(same.data.dayKey, DAY);
@@ -1548,7 +1548,7 @@ test('QM-11 — اللوحة قراءة فقط: لا كتابة ولا قفل و
   assert.ok(world.state.forbidden.length === 1);
 });
 
-test('CAS-009 — Clock.now() يُقرأ مرة واحدة لكل getBoard وtoEntry (وصفر لـ revealPhone)، وgeneratedAtMs ومنتهى المهلة منه', function() {
+test('CAS-009 — Clock.now() يُقرأ مرة واحدة لكل getBoard وtoEntry، ومرة لـ revealPhone للتحقق من يوم العيادة', function() {
   const world = edgeWorld();
   world.resetCounters();
   const board = world.get({ dayKey: DAY }).data;
@@ -1565,7 +1565,7 @@ test('CAS-009 — Clock.now() يُقرأ مرة واحدة لكل getBoard وtoE
 
   world.resetCounters();
   world.board.revealPhone('SLT_B1', board.entries[1].bk);
-  assert.strictEqual(world.state.clockCalls, 0);
+  assert.strictEqual(world.state.clockCalls, 1, 'revealPhone must verify the current clinic day');
 
   // تقدّم الساعة وحده يقلب reservedStale دون أي مصدر وقت آخر.
   world.state.nowMs = NOW_MS + 61000;
