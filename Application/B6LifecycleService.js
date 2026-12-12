@@ -531,9 +531,7 @@ const B6LifecycleService = {
       return Result.fail('B6_TARGET_SLOT_RECONCILIATION_FAILED', 'Target Slot is not fully reconciled to FREE');
     }
 
-    var activeResult = SlotRepository.queryResult(function(slot) {
-      return slot.phone === ctx.phone && slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-    });
+    var activeResult = AppointmentRepository.getActiveConfirmedAppointments(ctx.phone);
     if (!activeResult.ok) return activeResult;
     if (activeResult.data.length !== 0) {
       return Result.fail(
