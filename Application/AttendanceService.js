@@ -574,7 +574,7 @@ const AttendanceService = {
         var clockMs = clockNow && typeof clockNow.getTime === 'function' ? clockNow.getTime() : NaN;
         var dayStamp = isFinite(clockMs) ? DateUtils.formatSortKey(DateUtils.fromTimestamp(clockMs)) : '';
         var currentClinicDay = typeof dayStamp === 'string' ? dayStamp.substring(0, 8) : '';
-        if (!/^\\d{8}$/.test(currentClinicDay) || String(freshSlot.sort_key || '').substring(0, 8) !== currentClinicDay) {
+        if (!/^\d{8}$/.test(currentClinicDay) || String(freshSlot.sort_key || '').substring(0, 8) !== currentClinicDay) {
           return Result.fail(
             'ATTENDANCE_BOOKING_CHANGED',
             'Queue attendance is restricted to the current clinic day',
