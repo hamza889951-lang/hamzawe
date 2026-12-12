@@ -336,6 +336,7 @@ test('B6-ACTIVE-DATE-1 — historical CONFIRMED row does not block CHANGE or ter
   reset();
   const historical = slot('HISTORICAL', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, PHONE);
   historical.date = '2025/12/01';
+  historical.calendar_event_id = 'HISTORICAL_EVENT';
   slots.push(historical);
   const result = publicChange();
   assert.strictEqual(result.ok, true);
