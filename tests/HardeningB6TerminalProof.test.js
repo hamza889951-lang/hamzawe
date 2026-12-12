@@ -41,7 +41,24 @@ sandbox.SlotRepository = {
 };
 
 sandbox.B6LifecycleRepository = {};
-sandbox.AppointmentRepository = {};
+sandbox.DateUtils = {
+  formatClinicDate: function() { return '2026-02-02'; },
+  normalizeDate: function(value) {
+    if (typeof value !== 'string') return null;
+    var m = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(value);
+    return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : null;
+  }
+};
+sandbox.AppointmentRepository = {
+  getActiveConfirmedAppointments: function(phone) {
+    var today = sandbox.DateUtils.formatClinicDate(sandbox.Clock.now());
+    return sandbox.SlotRepository.queryResult(function(slot) {
+      if (slot.phone !== phone || slot.status !== sandbox.Config.VOCABULARY.STATUS.CONFIRMED) return false;
+      var date = sandbox.DateUtils.normalizeDate(slot.date);
+      return !date || date >= today;
+    });
+  }
+};
 sandbox.Clock = { now: function() { return new Date(1770000000000); } };
 sandbox.LogRepository = { write: function() {} };
 sandbox.ULID = { generate: function() { return 'ULID'; } };
@@ -60,7 +77,7 @@ function reset() {
     reserved_until_unix: ''
   };
   activeSlots = [
-    { slot_id: 'NEW', status: sandbox.Config.VOCABULARY.STATUS.CONFIRMED, phone: '9647001111111', calendar_event_id: 'NEW_EVENT' }
+    { slot_id: 'NEW', status: sandbox.Config.VOCABULARY.STATUS.CONFIRMED, phone: '9647001111111', date: '2026/08/20', calendar_event_id: 'NEW_EVENT' }
   ];
   sandbox.B6LifecycleService._getSlotById = function(slotId) {
     if (slotId === 'OLD') return sandbox.Result.ok(oldSlot);
@@ -103,7 +120,13 @@ function testChangeUsesExistingDeletionProof() {
 
 function testCancelUsesExistingDeletionProof() {
   reset();
-  activeSlots = [];
+  activeSlots = [{
+    slot_id: 'HISTORICAL',
+    status: sandbox.Config.VOCABULARY.STATUS.CONFIRMED,
+    phone: '9647001111111',
+    date: '2025/12/01',
+    calendar_event_id: 'HISTORICAL_EVENT'
+  }];
   const ctx = {
     phone: '9647001111111',
     oldSlotId: 'OLD',
