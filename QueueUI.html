@@ -29,6 +29,9 @@ label{display:block;font-weight:700;margin:12px 0 4px}
 .bar h1{font-size:20px}
 .btns{display:flex;gap:8px}
 .sub{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;color:var(--mute)}
+.daynav{display:flex;direction:ltr;gap:8px;align-items:center;justify-content:center;margin-top:6px}
+.daynav button{min-width:52px;font-size:22px;font-weight:800}
+.daynav span{direction:rtl;font-weight:700;text-align:center;padding:0 8px}
 .conn{font-weight:700}
 .conn.bad{color:var(--no)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
@@ -91,9 +94,11 @@ var T = {
   app: 'طابور العيادة', loginTitle: 'تسجيل الدخول', lblOp: 'المعرّف', lblPin: 'الرقم السري (PIN)',
   login: 'دخول', loginBusy: 'جارٍ الدخول...', loginMissing: 'أدخل المعرّف والرقم السري.',
   netLogin: 'تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.',
-  refresh: 'تحديث', logout: 'خروج', search: 'بحث', phSearch: 'بحث بالاسم أو رقم الباص أو آخر 4 أرقام',
+  refresh: 'تحديث', logout: 'خروج', search: 'بحث', prevDay: 'اليوم السابق', nextDay: 'اليوم اللاحق',
+  readOnlyDay: 'عرض للقراءة فقط؛ تسجيل الحضور وإظهار أرقام الهواتف متاحان في يوم العمل الحالي فقط.',
+  busOtherDay: 'أرقام الباص غير معروضة لهذا اليوم؛ لم تُستخدم إعدادات يوم العمل الحالي.', phSearch: 'بحث بالاسم أو رقم الباص أو آخر 4 أرقام',
   sTotal: 'الإجمالي', sWait: 'بانتظار', sPresent: 'حضروا', sAbsent: 'لم يحضروا', sInc: 'غير مكتمل', sLast: 'آخر حضور',
-  loading: 'جارٍ تحميل القائمة...', empty: 'لا يوجد مراجعون اليوم.', noMatch: 'لا نتائج مطابقة.',
+  loading: 'جارٍ تحميل القائمة...', empty: 'لا يوجد مراجعون في هذا اليوم.', noMatch: 'لا نتائج مطابقة.',
   connOk: 'متصل', connOff: 'غير متصل', connErr: 'تعذّر التحديث', connDown: 'الخدمة متوقفة',
   offline: 'لا يوجد اتصال بالخادم. الأزرار معطّلة حتى يعود الاتصال.',
   down: 'الخدمة متوقفة حاليًا. راجع المشرف.',
@@ -114,7 +119,7 @@ var ERR = {
   QUEUE_DISABLED: [T.down, false], QUEUE_LOGIN_FAILED: ['بيانات الدخول غير صحيحة.', false],
   QUEUE_LOGIN_LOCKED: ['تم إيقاف الدخول مؤقتًا. حاول بعد قليل.', false],
   QUEUE_TOKEN_INVALID: [T.expired, false], QUEUE_TOKEN_EXPIRED: [T.expired, false],
-  QUEUE_BOARD_READ_FAILED: ['تعذّر تحميل القائمة. أعد المحاولة.', true], QUEUE_DAY_INVALID: ['تاريخ غير صالح.', false],
+  QUEUE_BOARD_READ_FAILED: ['تعذّر تحميل القائمة. أعد المحاولة.', true], QUEUE_DAY_INVALID: ['تاريخ غير صالح.', false], QUEUE_DAY_OUT_OF_RANGE: ['اليوم المطلوب خارج نطاق العرض المسموح.', false],
   ATTENDANCE_BOOKING_CHANGED: ['تغيّر هذا الحجز. تم تحديث القائمة.', false],
   INVALID_TRANSITION: ['سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', false],
   TRANSITION_INVALID: ['سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', false],
@@ -191,10 +196,10 @@ function ageText(s) {
 
 /* ───────── الحالة والمخفِّض (reduce) ───────── */
 function freshLogin() { return { busy: false, error: '', lockedUntilMs: 0 }; }
-function freshBoard() { return { entries: [], version: '', dayKey: '', degraded: [], hasData: false, loadedAtMs: 0, appliedSeq: 0, pending: {}, overrides: {}, localLast: null, serverLast: null, error: '' }; }
+function freshBoard() { return { entries: [], version: '', dayKey: '', todayDayKey: '', readOnly: false, degraded: [], hasData: false, loadedAtMs: 0, appliedSeq: 0, pending: {}, overrides: {}, localLast: null, serverLast: null, error: '' }; }
 function initialState() {
   return { screen: 'login', nowMs: 0, skewMs: 0, seq: 0, epoch: 1, session: null, login: freshLogin(), board: freshBoard(),
-    view: { search: '', filter: 'ALL' }, cards: {}, reqs: {}, net: { online: true, reach: true, visible: true, failures: 0, down: false },
+    view: { search: '', filter: 'ALL', dayKey: '', todayDayKey: '' }, cards: {}, reqs: {}, net: { online: true, reach: true, visible: true, failures: 0, down: false },
     reveal: null, announce: '', effects: [] };
 }
 function clone(st) {
@@ -221,9 +226,10 @@ function requestBoard(s, reason, full) {
   if (!s.session) return 0;
   if (!full && Object.keys(s.board.pending).length > 0) return 0;
   var wantFull = full || hasUnknown(s) || !s.board.version;
-  var seq = startReq(s, 'board', { reason: reason });
+  var dayKey = s.view.dayKey || s.board.dayKey || null;
+  var seq = startReq(s, 'board', { reason: reason, dayKey: dayKey });
   s.board.pending[seq] = true;
-  eff(s, { type: 'API_BOARD', seq: seq, token: s.session.token, sinceVersion: wantFull ? '' : s.board.version, reason: reason });
+  eff(s, { type: 'API_BOARD', seq: seq, token: s.session.token, dayKey: dayKey, sinceVersion: wantFull ? '' : s.board.version, reason: reason });
   return seq;
 }
 function schedulePoll(s, ms) {
@@ -237,9 +243,9 @@ function openSession(s, sess) {
 }
 function endSession(s, message, explicit) {
   s.session = null; s.screen = 'login'; s.epoch += 1;
-  s.board = freshBoard(); s.cards = {}; s.reqs = {}; s.reveal = null; s.announce = '';
+  s.board = freshBoard(); s.view.dayKey = ''; s.view.todayDayKey = ''; s.cards = {}; s.reqs = {}; s.reveal = null; s.announce = '';
   s.login = freshLogin(); s.login.error = message || '';
-  if (explicit) s.view = { search: '', filter: 'ALL' };
+  if (explicit) s.view = { search: '', filter: 'ALL', dayKey: '', todayDayKey: '' };
   s.net.failures = 0; s.net.reach = true; s.net.down = false;
   eff(s, { type: 'CLEAR_SESSION' });
   eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'to:' }); eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'arm:' });
@@ -269,7 +275,9 @@ function applySnapshot(s, d, seq) {
     if (o && seq <= o.seq) { out.push(o.entry); keep[e.slotId] = o; } else out.push(e);
   }
   s.board.overrides = keep; s.board.entries = out; s.board.version = d.boardVersion || '';
-  if (d.dayKey) s.board.dayKey = d.dayKey;
+  if (d.dayKey) { s.board.dayKey = d.dayKey; s.view.dayKey = d.dayKey; }
+  if (d.todayDayKey) { s.board.todayDayKey = d.todayDayKey; s.view.todayDayKey = d.todayDayKey; }
+  s.board.readOnly = d.readOnly === true;
   s.board.degraded = Array.isArray(d.degraded) ? d.degraded : [];
   s.board.serverLast = (d.stats && d.stats.lastPresent) ? d.stats.lastPresent : null;
   reconcileCards(s, seq);
@@ -312,19 +320,29 @@ function onLogin(s, rq, r, ev) {
 }
 function onBoard(s, rq, r, ev) {
   delete s.board.pending[ev.seq];
+  if (rq.dayKey && rq.dayKey !== s.view.dayKey) return;
   if (r.ok) {
     syncClock(s, r, ev);
     s.net.reach = true; s.net.failures = 0; s.net.down = false; s.board.error = '';
     if (ev.seq > s.board.appliedSeq) {
       var d = r.data || {};
       s.board.appliedSeq = ev.seq;
-      if (d.unchanged !== true && Array.isArray(d.entries)) applySnapshot(s, d, ev.seq); else if (d.dayKey) s.board.dayKey = d.dayKey;
+      if (d.unchanged !== true && Array.isArray(d.entries)) applySnapshot(s, d, ev.seq);
+      else {
+        if (d.dayKey) { s.board.dayKey = d.dayKey; s.view.dayKey = d.dayKey; }
+        if (d.todayDayKey) { s.board.todayDayKey = d.todayDayKey; s.view.todayDayKey = d.todayDayKey; }
+        s.board.readOnly = d.readOnly === true;
+      }
       s.board.hasData = true; s.board.loadedAtMs = s.nowMs;
     }
     schedulePoll(s, CFG.POLL_MS);
     return;
   }
   if (isSessionErr(r.code)) { endSession(s, errInfo(r.code, r.message).text, false); return; }
+  if (r.code === 'QUEUE_DAY_OUT_OF_RANGE') {
+    s.view.dayKey = ''; s.board = freshBoard(); s.cards = {}; s.reveal = null;
+    requestBoard(s, 'day-range-reset', true); return;
+  }
   var info = errInfo(r.code, r.message, r.retryable), k, c;
   s.board.error = r.transport ? T.offline : info.text;
   if (r.transport) s.net.reach = false; else if (r.code === 'QUEUE_DISABLED') s.net.down = true;
@@ -406,6 +424,24 @@ H.TICK = function (s) {
 };
 H.POLL = function (s) { if (s.screen === 'board' && s.net.visible && s.net.online) requestBoard(s, 'poll'); };
 H.REFRESH = function (s) { if (s.screen === 'board') requestBoard(s, 'manual'); };
+function shiftDayKey(dayKey, delta) {
+  if (!/^\d{8}$/.test(dayKey)) return '';
+  var d = new Date(Date.UTC(+dayKey.slice(0,4), +dayKey.slice(4,6)-1, +dayKey.slice(6,8) + delta));
+  return String(d.getUTCFullYear()) + two(d.getUTCMonth()+1) + two(d.getUTCDate());
+}
+function dayOffset(fromKey, toKey) {
+  if (!/^\d{8}$/.test(fromKey) || !/^\d{8}$/.test(toKey)) return 9999;
+  return Math.round((Date.UTC(+toKey.slice(0,4), +toKey.slice(4,6)-1, +toKey.slice(6,8)) - Date.UTC(+fromKey.slice(0,4), +fromKey.slice(4,6)-1, +fromKey.slice(6,8))) / 86400000);
+}
+H.NAV_DAY = function (s, ev) {
+  if (s.screen !== 'board' || (ev.delta !== -1 && ev.delta !== 1)) return;
+  var base = s.view.dayKey || s.board.dayKey, today = s.view.todayDayKey || s.board.todayDayKey;
+  var target = shiftDayKey(base, ev.delta), offset = dayOffset(today, target);
+  if (!target || !today || Math.abs(offset) > 30) return;
+  s.view.dayKey = target; s.board = freshBoard(); s.cards = {}; s.reveal = null;
+  timerClear(s, 'reveal'); eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'arm:' });
+  requestBoard(s, 'day-navigation', true);
+};
 H.VISIBILITY = function (s, ev) {
   s.net.visible = !!ev.visible;
   if (!s.net.visible) { timerClear(s, 'poll'); timerClear(s, 'tick'); if (s.reveal) { s.reveal = null; timerClear(s, 'reveal'); } return; }
@@ -421,7 +457,7 @@ H.SEARCH = function (s, ev) { s.view.search = String(ev.value == null ? '' : ev.
 H.FILTER = function (s, ev) { s.view.filter = ev.value || 'ALL'; };
 H.TAP = function (s, ev) {
   var i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], c = s.cards[ev.slotId];
-  if (s.screen !== 'board' || !e || e.attendanceState !== 'AWAITING' || !canSend(s)) return;
+  if (s.screen !== 'board' || s.board.readOnly || !e || e.attendanceState !== 'AWAITING' || !canSend(s)) return;
   if (ev.decision !== DEC.present && ev.decision !== DEC.absent) return;
   if (c && (c.phase === 'ARMED' || c.phase === 'SENDING' || c.phase === 'UNKNOWN' || c.phase === 'DONE')) return;
   if (c && c.phase === 'FAILED' && c.bk === e.bk && !c.retryable) return;
@@ -436,6 +472,7 @@ H.UNDO = function (s, ev) {
 H.FIRE = function (s, ev) {
   var c = s.cards[ev.slotId], i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], seq, rid;
   if (!c || c.phase !== 'ARMED' || c.bk !== ev.bk || !s.session) return;
+  if (s.board.readOnly) { delete s.cards[ev.slotId]; return; }
   if (!e || e.bk !== c.bk || e.attendanceState !== 'AWAITING') { delete s.cards[ev.slotId]; return; }
   if (!canSend(s)) { failCard(s, ev.slotId, c, { text: T.notSent, retryable: true }); return; }
   rid = 'c' + s.nowMs.toString(36) + '-' + (s.seq + 1);
@@ -451,7 +488,7 @@ H.VERIFY = function (s, ev) {
 };
 H.REVEAL = function (s, ev) {
   var i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], seq;
-  if (!e || !s.session || !canSend(s) || (s.reveal && s.reveal.busy)) return;
+  if (s.board.readOnly || !e || !s.session || !canSend(s) || (s.reveal && s.reveal.busy)) return;
   seq = startReq(s, 'reveal', { slotId: ev.slotId, bk: e.bk });
   s.reveal = { slotId: ev.slotId, bk: e.bk, busy: true, reqSeq: seq };
   eff(s, { type: 'API_REVEAL', seq: seq, token: s.session.token, slotId: ev.slotId, bk: e.bk });
@@ -476,7 +513,7 @@ function selectView(s) {
   if (s.board.localLast && (!last || s.board.localLast.atMs > last.atMs)) { i = findIdx(s, s.board.localLast.slotId); if (i >= 0 && all[i].attendanceState === 'PRESENT') last = s.board.localLast; }
   stats.lastPresent = last;
   var offline = !s.net.online || !s.net.reach;
-  return { list: list, next: next, stats: stats, offline: offline, down: s.net.down, canAct: canSend(s),
+  return { list: list, next: next, stats: stats, offline: offline, down: s.net.down, canAct: canSend(s) && !s.board.readOnly,
     conn: s.net.down ? T.connDown : offline ? T.connOff : s.board.error ? T.connErr : T.connOk, connBad: s.net.down || offline || !!s.board.error,
     degraded: s.board.degraded, loading: !s.board.hasData && Object.keys(s.board.pending).length > 0, age: ageText(s), day: fmtDay(s.board.dayKey),
     totalAll: all.length };
@@ -537,6 +574,14 @@ function createView(doc, send) {
   V.refresh = el(doc, 'button', '', T.refresh); V.refresh.setAttribute('type', 'button');
   V.logout = el(doc, 'button', '', T.logout); V.logout.setAttribute('type', 'button');
   V.btns.appendChild(V.refresh); V.btns.appendChild(V.logout); row.appendChild(V.btns); V.top.appendChild(row);
+  V.dayNav = el(doc, 'div', 'daynav');
+  V.prevDay = el(doc, 'button', '', '‹'); V.prevDay.setAttribute('type', 'button'); V.prevDay.setAttribute('aria-label', T.prevDay); V.prevDay.setAttribute('title', T.prevDay);
+  V.dayNavLabel = el(doc, 'span', '', '');
+  V.dayNavLabel.setAttribute('aria-live', 'polite');
+  V.nextDay = el(doc, 'button', '', '›'); V.nextDay.setAttribute('type', 'button'); V.nextDay.setAttribute('aria-label', T.nextDay); V.nextDay.setAttribute('title', T.nextDay);
+  V.prevDay.addEventListener('click', function () { send({ type: 'NAV_DAY', delta: -1 }); });
+  V.nextDay.addEventListener('click', function () { send({ type: 'NAV_DAY', delta: 1 }); });
+  V.dayNav.appendChild(V.prevDay); V.dayNav.appendChild(V.dayNavLabel); V.dayNav.appendChild(V.nextDay); V.top.appendChild(V.dayNav);
   row = el(doc, 'div', 'sub'); V.conn = el(doc, 'span', 'conn', T.connOk); V.age = el(doc, 'span', '', T.updNever); V.op2 = el(doc, 'span', '', '');
   row.appendChild(V.conn); row.appendChild(V.age); row.appendChild(V.op2); V.top.appendChild(row);
   V.stats = el(doc, 'div', 'stats'); V.statEls = {};
@@ -549,9 +594,11 @@ function createView(doc, send) {
   V.bOff = el(doc, 'p', 'banner bad', T.offline); V.bOff.setAttribute('role', 'alert'); V.bOff.hidden = true;
   V.bDown = el(doc, 'p', 'banner bad', T.down); V.bDown.setAttribute('role', 'alert'); V.bDown.hidden = true;
   V.bBus = el(doc, 'p', 'banner', T.degBus); V.bBus.hidden = true;
+  V.bReadOnly = el(doc, 'p', 'banner', T.readOnlyDay); V.bReadOnly.hidden = true;
+  V.bBusOther = el(doc, 'p', 'banner', T.busOtherDay); V.bBusOther.hidden = true;
   V.bAud = el(doc, 'p', 'banner', T.degAudit); V.bAud.hidden = true;
   V.bErr = el(doc, 'p', 'banner bad'); V.bErr.setAttribute('role', 'alert'); V.bErr.hidden = true;
-  [V.bOff, V.bDown, V.bBus, V.bAud, V.bErr].forEach(function (n) { V.banners.appendChild(n); });
+  [V.bOff, V.bDown, V.bBus, V.bBusOther, V.bReadOnly, V.bAud, V.bErr].forEach(function (n) { V.banners.appendChild(n); });
   V.tools = el(doc, 'div', 'tools');
   V.search = el(doc, 'input'); V.search.setAttribute('type', 'search'); V.search.setAttribute('placeholder', T.phSearch); V.search.setAttribute('aria-label', T.search);
   V.search.setAttribute('autocomplete', 'off'); V.search.setAttribute('inputmode', 'search');
@@ -620,17 +667,17 @@ function createView(doc, send) {
     else if (ph === 'UNKNOWN') line = card.verifying ? T.verifying : T.verifyFail;
     else if (ph === 'FAILED') { line = card.message; bad = true; }
     setText(n.line, line); setCls(n.line, 'stat-line' + (bad ? ' bad' : '')); setHid(n.line, !line);
-    var open = !fin && !pending && fresh, showBtns = open || (!fin && ph === 'SENDING');
+    var open = !fin && !pending && fresh, showBtns = !s.board.readOnly && (open || (!fin && ph === 'SENDING'));
     setHid(n.ok, !showBtns); setHid(n.no, !showBtns);
     setDis(n.ok, ph === 'SENDING' || !vm.canAct); setDis(n.no, ph === 'SENDING' || !vm.canAct);
-    setHid(n.arm, ph !== 'ARMED'); setHid(n.undo, ph !== 'ARMED');
+    setHid(n.arm, s.board.readOnly || ph !== 'ARMED'); setHid(n.undo, s.board.readOnly || ph !== 'ARMED');
     if (ph === 'ARMED') {
       var left = Math.max(1, Math.ceil((card.fireAtMs - s.nowMs) / 1000)), who = e.busNumber == null ? e.patientName : T.bus + ' ' + e.busNumber;
       setText(n.arm, 'سيُسجَّل ' + (card.decision === DEC.present ? 'حضور ' : 'عدم حضور ') + who + ' خلال ' + left + ' ث');
     }
-    setHid(n.verify, !(ph === 'UNKNOWN' && !card.verifying)); setDis(n.verify, !s.net.online);
-    setHid(n.act, !(showBtns || ph === 'ARMED' || (ph === 'UNKNOWN' && !card.verifying)));
-    var canReveal = !fin && !!e.phoneMasked && !busy;
+    setHid(n.verify, s.board.readOnly || !(ph === 'UNKNOWN' && !card.verifying)); setDis(n.verify, !s.net.online);
+    setHid(n.act, !(showBtns || (!s.board.readOnly && (ph === 'ARMED' || (ph === 'UNKNOWN' && !card.verifying)))));
+    var canReveal = !s.board.readOnly && !fin && !!e.phoneMasked && !busy;
     setHid(n.rev, !canReveal || !!(rv && (rv.phone || rv.busy))); setDis(n.rev, !vm.canAct);
     setText(n.full, rv && rv.phone ? rv.phone : ''); setHid(n.full, !(rv && rv.phone));
     setHid(n.call, !(rv && rv.phone)); setAttr(n.call, 'href', rv && rv.phone ? 'tel:' + String(rv.phone).replace(/[^0-9+]/g, '') : null);
@@ -653,12 +700,15 @@ function createView(doc, send) {
       setText(V.live, '');
       return;
     }
-    setText(V.day, vm.day); setText(V.conn, vm.conn); setCls(V.conn, 'conn' + (vm.connBad ? ' bad' : '')); setText(V.age, vm.age);
+    setText(V.day, T.app); setText(V.dayNavLabel, vm.day);
+    setDis(V.prevDay, !s.view.todayDayKey || dayOffset(s.view.todayDayKey, s.view.dayKey) <= -30);
+    setDis(V.nextDay, !s.view.todayDayKey || dayOffset(s.view.todayDayKey, s.view.dayKey) >= 30);
+    setText(V.conn, vm.conn); setCls(V.conn, 'conn' + (vm.connBad ? ' bad' : '')); setText(V.age, vm.age);
     setText(V.op2, s.session && s.session.operator && s.session.operator.label ? s.session.operator.label : '');
     for (k in V.statEls) { if (k !== 'last') setText(V.statEls[k], String(vm.stats[k])); }
     setText(V.statEls.last, vm.stats.lastPresent ? T.bus + ' ' + (vm.stats.lastPresent.busNumber == null ? T.unknownBus : vm.stats.lastPresent.busNumber) + ' · ' + fmtTime(vm.stats.lastPresent.atMs) : '—');
     setHid(V.bOff, !vm.offline || vm.down); setHid(V.bDown, !vm.down);
-    setHid(V.bBus, vm.degraded.indexOf('BUS_SETTINGS_UNAVAILABLE') < 0); setHid(V.bAud, vm.degraded.indexOf('AUDIT_READ_FAILED') < 0);
+    setHid(V.bBus, vm.degraded.indexOf('BUS_SETTINGS_UNAVAILABLE') < 0); setHid(V.bBusOther, vm.degraded.indexOf('BUS_SETTINGS_NOT_APPLICABLE') < 0); setHid(V.bReadOnly, !s.board.readOnly); setHid(V.bAud, vm.degraded.indexOf('AUDIT_READ_FAILED') < 0);
     setText(V.bErr, s.board.error); setHid(V.bErr, !s.board.error || vm.offline || vm.down);
     if (V.search.value !== s.view.search) V.search.value = s.view.search;
     for (k in V.filterEls) { setAttr(V.filterEls[k], 'aria-pressed', s.view.filter === k ? 'true' : 'false'); }
@@ -697,7 +747,7 @@ function start(deps) {
       else if (e.type === 'STORE_SESSION') { try { st.setItem(CFG.SESSION_KEY, JSON.stringify(e.session)); } catch (x) { /* بلا تخزين: تبقى الجلسة في الذاكرة */ } }
       else if (e.type === 'CLEAR_SESSION') { try { st.removeItem(CFG.SESSION_KEY); } catch (x) { /* لا شيء */ } }
       else if (e.type === 'API_LOGIN') safe(function () { return api.login(e.operatorId, e.pin); }, e.seq);
-      else if (e.type === 'API_BOARD') safe(function () { return api.getBoard(e.token, null, e.sinceVersion); }, e.seq);
+      else if (e.type === 'API_BOARD') safe(function () { return api.getBoard(e.token, e.dayKey, e.sinceVersion); }, e.seq);
       else if (e.type === 'API_MARK') safe(function () { return api.mark(e.token, e.req); }, e.seq);
       else if (e.type === 'API_REVEAL') safe(function () { return api.revealPhone(e.token, e.slotId, e.bk); }, e.seq);
     });

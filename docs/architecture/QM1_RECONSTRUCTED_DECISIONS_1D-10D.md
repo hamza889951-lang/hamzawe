@@ -54,3 +54,12 @@ Usability constraint: keep the interface simple for non-technical clinic staff; 
 ## Change control
 
 This reconstruction documents observable behavior. It does not authorize changes to booking semantics, patient consent, access policy, deployment, production data, or the original Calendar Add-on path. Any future change to one of those boundaries requires a separate explicit decision and tests.
+
+## Subsequent additive decision — QM-11D (day navigation)
+
+This is a new additive policy, not a recovered 1D–10D clause. See [QM1_DAY_NAVIGATION_READ_ONLY_CONTRACT.md](QM1_DAY_NAVIGATION_READ_ONLY_CONTRACT.md).
+
+- **VERIFIED implementation intent**: current clinic day remains the default; previous/next arrows select a day; selected-day identity is retained by polling and refresh; cross-day `sinceVersion` reuse is prevented.
+- **OWNER-REVIEWABLE ASSUMPTION**: permitted window is 30 calendar days before and after the current clinic day.
+- **VERIFIED safety boundary in source**: non-current days are read-only; attendance and full-phone disclosure are guarded server-side; current-day Settings are not reused to calculate bus numbers for another day.
+- **UNTESTED RISK**: deployed Apps Script and real-device validation remain required; no deployment is performed by this change.

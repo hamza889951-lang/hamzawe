@@ -160,9 +160,10 @@ function createEnv(opts) {
   load('Domain/Validators.js', 'Validators'); load('Infrastructure/Lock.js', 'Lock');
   load('Infrastructure/GoogleCalendar.js', 'GoogleCalendar'); load('Repositories/CalendarRepository.js', 'CalendarRepository');
   load('Repositories/SlotRepository.js', 'SlotRepository'); load('Repositories/AttendanceAuditRepository.js', 'AttendanceAuditRepository');
+  load('Utils/DateUtils.js', 'DateUtils');
   load('LogRepository.js', 'LogRepository'); load('AppointmentRepository.js', 'AppointmentRepository');
   if (opts.metrics) {
-    load('Utils/DateUtils.js', 'DateUtils'); load('Utils/LegacySlotTimeParser.js', 'LegacySlotTimeParser');
+    load('Utils/LegacySlotTimeParser.js', 'LegacySlotTimeParser');
     load('Repositories/AttendanceAuditReadRepository.js', 'AttendanceAuditReadRepository');
     load('Repositories/B6LifecycleRepository.js', 'B6LifecycleRepository');
     load('Application/B6LifecycleService.js', 'B6LifecycleService');
@@ -267,6 +268,17 @@ test('P4-a — success: CONFIRMED -> COMPLETED / NO_SHOW with the exact response
 });
 
 // ══════════════════════════════════════════════════════════
+test('QM-11D — يمنع تسجيل الحضور لموعد خارج يوم العيادة الحالي داخل atomicUpdate', function() {
+  const env = createEnv();
+  env.st.rows.push(slotRow());
+  const seen = ctx(env);
+  env.st.rows[0].sort_key = '202608231600';
+  const result = completed(env, seen);
+  assert.strictEqual(code(result), 'ATTENDANCE_BOOKING_CHANGED');
+  assert.strictEqual(env.st.atomicCalls, 1, 'the date restriction is checked inside the existing atomic path');
+  assert.strictEqual(env.st.updates.length, 0, 'non-current-day attendance must not write');
+});
+
 // QM-14 — success only through atomicUpdate + StateMachine
 // ══════════════════════════════════════════════════════════
 

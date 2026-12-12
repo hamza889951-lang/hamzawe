@@ -58,13 +58,15 @@ const QueueBoardService = {
     REQUEST_INVALID: 'ATTENDANCE_SLOT_CONTEXT_INVALID',
     ENTRY_ROW_INVALID: 'QUEUE_ENTRY_ROW_INVALID',
     SETTINGS_UNAVAILABLE: 'QUEUE_SETTINGS_UNAVAILABLE',
-    UNEXPECTED: 'QUEUE_BOARD_UNEXPECTED_ERROR'
+    UNEXPECTED: 'QUEUE_BOARD_UNEXPECTED_ERROR',
+    DAY_OUT_OF_RANGE: 'QUEUE_DAY_OUT_OF_RANGE'
   },
 
   // علامات التدهور في degraded[]: تُعاد اللوحة كاملة مع تنبيه ولا تسقط.
   DEGRADED: {
     BUS_SETTINGS_UNAVAILABLE: 'BUS_SETTINGS_UNAVAILABLE',
-    AUDIT_READ_FAILED: 'AUDIT_READ_FAILED'
+    AUDIT_READ_FAILED: 'AUDIT_READ_FAILED',
+    BUS_SETTINGS_NOT_APPLICABLE: 'BUS_SETTINGS_NOT_APPLICABLE'
   },
 
   BOOKING_STATE: { PENDING: 'PENDING', BOOKED: 'BOOKED' },
@@ -81,6 +83,9 @@ const QueueBoardService = {
 
   // عدد خانات boardVersion (أول خانات SHA-256 السداسي).
   VERSION_LENGTH: 16,
+
+  // نافذة تشغيل محدودة: 30 يومًا قبل اليوم الحالي و30 يومًا بعده.
+  MAX_DAY_OFFSET_DAYS: 30,
 
   // عدد أرقام الهاتف الظاهرة في phoneMasked (يغذي البحث بآخر 4 أرقام).
   PHONE_VISIBLE_DIGITS: 4,
@@ -109,6 +114,7 @@ const QueueBoardService = {
       return QueueBoardService._unexpected(e);
     }
   },
+
 
   /**
    * هاتف صف واحد بعد التحقق من رمز الحجز bk. الصف يُقرأ بقراءة نقطية
@@ -140,6 +146,9 @@ const QueueBoardService = {
       }
 
       var row = readResult.data;
+      if (QueueBoardService._dayOfSortKey(row && row.sort_key) !== QueueBoardService._currentDayKey(QueueBoardService._nowMs())) {
+        return Result.fail(errors.BOOKING_CHANGED, 'Phone disclosure is restricted to the current clinic day', { slotId: slotId });
+      }
       // Full phone disclosure is operationally useful only before attendance
       // is finalized. Enforce the same boundary as QueueUI on the server;
       // client visibility is not an authorization control.
@@ -213,6 +222,8 @@ const QueueBoardService = {
     var dayResult = QueueBoardService._resolveDayKey(req.dayKey, nowMs);
     if (!dayResult.ok) return dayResult;
     var dayKey = dayResult.data;
+    var todayDayKey = QueueBoardService._currentDayKey(nowMs);
+    var readOnly = dayKey !== todayDayKey;
 
     // قراءة واحدة لـ Availability؛ الفلتر يقتصر على حالات اللوحة ويوم العيادة
     // (أول 8 خانات من sort_key)، فتبقى الصفوف المعادة بحجم يوم واحد.
@@ -239,13 +250,15 @@ const QueueBoardService = {
     var validatedRows = QueueBoardService._validateBoardRows(sourceResult.data, dayKey);
     if (!validatedRows.ok) return validatedRows;
     var ordered = QueueBoardService._orderRows(validatedRows.data);
-    var boardVersion = QueueBoardService._computeVersion(ordered);
+    var boardVersion = QueueBoardService._computeVersion(ordered, dayKey);
 
     // sinceVersion مطابق ⇒ لا حمولة، ولا قراءة لـ Settings أو التدقيق.
     var sinceVersion = (typeof req.sinceVersion === 'string') ? req.sinceVersion : '';
     if (sinceVersion !== '' && sinceVersion === boardVersion) {
       return Result.ok({
         dayKey: dayKey,
+        todayDayKey: todayDayKey,
+        readOnly: readOnly,
         generatedAtMs: nowMs,
         boardVersion: boardVersion,
         unchanged: true
@@ -255,13 +268,17 @@ const QueueBoardService = {
     var degraded = [];
 
     // Settings تُقرأ مرة واحدة، ويُحسب الباص بدالة نقية على اللقطة (F-13).
-    var snapshotResult = QueueBoardService._readBusSnapshot();
-    if (!snapshotResult.ok) {
+    var snapshotResult = readOnly
+      ? Result.fail(errors.SETTINGS_UNAVAILABLE, 'Current-day Settings are not reused for another day')
+      : QueueBoardService._readBusSnapshot();
+    if (readOnly) degraded.push(QueueBoardService.DEGRADED.BUS_SETTINGS_NOT_APPLICABLE);
+    else if (!snapshotResult.ok) {
       degraded.push(QueueBoardService.DEGRADED.BUS_SETTINGS_UNAVAILABLE);
     }
 
     var context = {
       nowMs: nowMs,
+      readOnly: readOnly,
       snapshot: snapshotResult.ok ? snapshotResult.data : null,
       duplicates: QueueBoardService._duplicatePhoneMap(ordered)
     };
@@ -285,6 +302,8 @@ const QueueBoardService = {
 
     return Result.ok({
       dayKey: dayKey,
+      todayDayKey: todayDayKey,
+      readOnly: readOnly,
       generatedAtMs: nowMs,
       boardVersion: boardVersion,
       entries: entries,
@@ -314,6 +333,11 @@ const QueueBoardService = {
     );
     if (!canonical) {
       return Result.fail(errors.DAY_INVALID, 'dayKey is not a valid date');
+    }
+    var today = QueueBoardService._currentDayKey(nowMs);
+    var distance = QueueBoardService._dayDistance(today, rawDayKey);
+    if (distance === null || Math.abs(distance) > QueueBoardService.MAX_DAY_OFFSET_DAYS) {
+      return Result.fail(errors.DAY_OUT_OF_RANGE, 'Requested day is outside the permitted queue history window');
     }
     return Result.ok(rawDayKey);
   },
@@ -356,8 +380,8 @@ const QueueBoardService = {
    * reserved_until_unix, calendar_event_id) مرتبة بترتيب اللوحة. كل صف يُرمَّز
    * مصفوفة JSON فلا يلتبس حدّ حقل بحقل. لا يدخل فيها اسم المريض ولا غيره.
    */
-  _computeVersion: function(orderedRows) {
-    var lines = [];
+  _computeVersion: function(orderedRows, dayKey) {
+    var lines = ['DAY:' + String(dayKey || '')];
     for (var i = 0; i < orderedRows.length; i++) {
       var row = orderedRows[i];
       lines.push(JSON.stringify([
@@ -443,7 +467,7 @@ const QueueBoardService = {
       flags: {
         hasCalendarEvent: QueueBoardService._text(row.calendar_event_id).trim() !== '',
         reservedStale: QueueBoardService._isReservedStale(row, context.nowMs),
-        busUnavailable: busNumber === null,
+        busUnavailable: busNumber === null && context.readOnly !== true,
         // يُحسب للصفوف CONFIRMED وحدها: أكثر من صف CONFIRMED لهاتف واحد في اليوم.
         duplicatePhone: status === statuses.CONFIRMED && phoneKey !== '' &&
           context.duplicates[phoneKey] === true
@@ -688,6 +712,18 @@ const QueueBoardService = {
   },
 
   /** أول 8 خانات من sort_key (YYYYMMDD)، سواء قُرئ نصًا أو رقمًا. */
+  _currentDayKey: function(nowMs) {
+    var stamp = DateUtils.formatSortKey(DateUtils.fromTimestamp(nowMs));
+    return (typeof stamp === 'string' && /^\d{8}/.test(stamp)) ? stamp.substring(0, 8) : '';
+  },
+
+  _dayDistance: function(fromDayKey, toDayKey) {
+    if (!/^\d{8}$/.test(fromDayKey) || !/^\d{8}$/.test(toDayKey)) return null;
+    var from = Date.UTC(+fromDayKey.slice(0,4), +fromDayKey.slice(4,6)-1, +fromDayKey.slice(6,8));
+    var to = Date.UTC(+toDayKey.slice(0,4), +toDayKey.slice(4,6)-1, +toDayKey.slice(6,8));
+    return Math.round((to - from) / 86400000);
+  },
+
   _dayOfSortKey: function(sortKey) {
     if (sortKey === null || sortKey === undefined) return '';
     return String(sortKey).substring(0, 8);

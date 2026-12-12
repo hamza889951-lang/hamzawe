@@ -467,6 +467,25 @@ function shuffled(rows, seed) {
   return copy;
 }
 
+
+test('QM-11D — نافذة الأيام محدودة ±30 يومًا وتُرفض خارجها قبل قراءة Availability', function() {
+  const world = edgeWorld();
+  ['20260804', '20261005'].forEach(function(dayKey) {
+    world.resetCounters();
+    const result = world.get({ dayKey: dayKey });
+    assert.strictEqual(result.ok, false, dayKey + ' must be outside the allowed window');
+    assert.strictEqual(result.error.code, 'QUEUE_DAY_OUT_OF_RANGE');
+    assert.strictEqual(world.state.reads.Availability, 0);
+  });
+  const prev = world.get({ dayKey: PREV_DAY });
+  assert.strictEqual(prev.data.readOnly, true);
+  assert.strictEqual(prev.data.todayDayKey, DAY);
+  assert.ok(prev.data.entries.every(function(entry) { return entry.busNumber === null; }), 'non-current days must not reuse current Settings for bus numbers');
+  assert.ok(prev.data.degraded.indexOf('BUS_SETTINGS_NOT_APPLICABLE') >= 0);
+  assert.strictEqual(world.state.reads.Settings, 0, 'non-current board must not read current-day Settings');
+  assert.notStrictEqual(world.get({ dayKey: DAY }).data.boardVersion, prev.data.boardVersion, 'board version must be scoped to dayKey');
+});
+
 // ── QM-01: اختيار يوم العيادة وترتيب الباص ────────────────────────────
 
 test('QM-01 — يعيد صفوف يوم العيادة وحدها بالحالات الأربع مرتبة بـ sort_key أيًا كان ترتيب الورقة', function() {
@@ -474,6 +493,8 @@ test('QM-01 — يعيد صفوف يوم العيادة وحدها بالحال�
   const base = world.get({ dayKey: DAY });
   assert.strictEqual(base.ok, true);
   assert.strictEqual(base.data.dayKey, DAY);
+  assert.strictEqual(base.data.todayDayKey, DAY);
+  assert.strictEqual(base.data.readOnly, false);
   assert.deepStrictEqual(base.data.entries.map(function(e) { return e.slotId; }), EDGE_ORDER);
 
   [edgeDayRows().reverse(), shuffled(edgeDayRows(), 11), shuffled(edgeDayRows(), 97)].forEach(function(rows) {
@@ -494,7 +515,10 @@ test('QM-01 — الأيام الأخرى والحالات غير اللوحة (
   });
   assert.deepStrictEqual(world.get({ dayKey: NEXT_DAY }).data.entries.map(function(e) { return e.slotId; }), ['SLT_N1']);
   assert.deepStrictEqual(world.get({ dayKey: PREV_DAY }).data.entries.map(function(e) { return e.slotId; }), ['SLT_P1']);
-  assert.deepStrictEqual(world.get({ dayKey: '20260101' }).data.entries, []);
+  const emptyPast = world.get({ dayKey: '20260902' });
+  assert.strictEqual(emptyPast.ok, true);
+  assert.deepStrictEqual(emptyPast.data.entries, []);
+  assert.strictEqual(emptyPast.data.readOnly, true);
 });
 
 test('QM-01 — الافتراضي يوم العيادة الحالي من Clock (إزاحة UTC+3 عند منتصف الليل)', function() {
@@ -526,7 +550,10 @@ test('QM-01 — dayKey غير صالح يعيد QUEUE_DAY_INVALID قبل أي ق
     assert.strictEqual(result.error.code, 'QUEUE_DAY_INVALID');
     assert.strictEqual(world.state.reads.Availability, 0, 'no storage read for an invalid day');
   });
-  assert.strictEqual(world.get({ dayKey: '20240229' }).ok, true, 'leap day is a real date');
+  const leap = world.get({ dayKey: '20240229' });
+  assert.strictEqual(leap.ok, false, 'a valid leap day outside the access window is rejected by policy, not date parsing');
+  assert.strictEqual(leap.error.code, 'QUEUE_DAY_OUT_OF_RANGE');
+  assert.strictEqual(world.state.reads.Availability, 0);
   assertNoSideEffects(world, 'dayKey validation');
 });
 
@@ -592,7 +619,7 @@ test('QM-02 — اشتقاق bookingState/attendanceState من الحالة وح
 test('QM-02 — شكل QueueEntry حرفي (المفاتيح والعلامات بالترتيب) ولا يتسرب حقل داخلي من الصف', function() {
   const world = edgeWorld();
   const result = world.get({ dayKey: DAY });
-  assert.deepStrictEqual(Object.keys(result.data), ['dayKey', 'generatedAtMs', 'boardVersion', 'entries', 'stats', 'degraded']);
+  assert.deepStrictEqual(Object.keys(result.data), ['dayKey', 'todayDayKey', 'readOnly', 'generatedAtMs', 'boardVersion', 'entries', 'stats', 'degraded']);
   assert.deepStrictEqual(Object.keys(result.data.stats), STATS_KEYS);
   result.data.entries.forEach(assertEntryShape);
   assertPlainJsonData(world.raw({ dayKey: DAY }).data, 'data');
@@ -1186,7 +1213,7 @@ test('QM-08 — sinceVersion المطابق يعيد unchanged:true بلا entri
   world.resetCounters();
   const same = world.get({ dayKey: DAY, sinceVersion: full.boardVersion });
   assert.strictEqual(same.ok, true);
-  assert.deepStrictEqual(Object.keys(same.data), ['dayKey', 'generatedAtMs', 'boardVersion', 'unchanged']);
+  assert.deepStrictEqual(Object.keys(same.data), ['dayKey', 'todayDayKey', 'readOnly', 'generatedAtMs', 'boardVersion', 'unchanged']);
   assert.strictEqual(same.data.unchanged, true);
   assert.strictEqual(same.data.boardVersion, full.boardVersion);
   assert.strictEqual(same.data.dayKey, DAY);
@@ -1284,6 +1311,17 @@ test('QM-09 — revealPhone: الهاتف الكامل عند تطابق bk فق
   assert.strictEqual(world.state.reads.Availability, 0, 'never reads the whole sheet');
   assert.strictEqual(world.state.reads.Settings + world.state.reads.ATTENDANCE_AUDIT, 0);
   assert.strictEqual(world.state.cryptoCounters.constantTimeEqual, 1, 'token comparison is constant-time');
+
+  // Even with the same valid booking token, full-phone disclosure is blocked
+  // when the fresh row belongs to a historical clinic day.
+  const historicalRows = edgeDayRows();
+  historicalRows.filter(function(row) { return row.slot_id === 'SLT_B1'; })[0].sort_key = PREV_DAY + '1600';
+  world.setAvailability(historicalRows);
+  const historicalReveal = plain(world.board.revealPhone('SLT_B1', entry.bk));
+  assert.strictEqual(historicalReveal.ok, false, 'historical day must not reveal full phone');
+  assert.strictEqual(historicalReveal.error.code, 'ATTENDANCE_BOOKING_CHANGED');
+  assert.strictEqual(JSON.stringify(historicalReveal).indexOf(fullPhone), -1, 'historical rejection must not leak phone');
+  world.setAvailability(edgeDayRows());
 
   // RESERVED remains eligible while the booking is active.
   const reserved = entryOf(world.get({ dayKey: DAY }).data, 'SLT_B5');
@@ -1521,7 +1559,7 @@ test('QM-11 — اللوحة قراءة فقط: لا كتابة ولا قفل و
   assert.ok(world.state.forbidden.length === 1);
 });
 
-test('CAS-009 — Clock.now() يُقرأ مرة واحدة لكل getBoard وtoEntry (وصفر لـ revealPhone)، وgeneratedAtMs ومنتهى المهلة منه', function() {
+test('CAS-009 — Clock.now() يُقرأ مرة واحدة لكل getBoard وtoEntry، ومرة لـ revealPhone للتحقق من يوم العيادة', function() {
   const world = edgeWorld();
   world.resetCounters();
   const board = world.get({ dayKey: DAY }).data;
@@ -1538,7 +1576,7 @@ test('CAS-009 — Clock.now() يُقرأ مرة واحدة لكل getBoard وtoE
 
   world.resetCounters();
   world.board.revealPhone('SLT_B1', board.entries[1].bk);
-  assert.strictEqual(world.state.clockCalls, 0);
+  assert.strictEqual(world.state.clockCalls, 1, 'revealPhone must verify the current clinic day');
 
   // تقدّم الساعة وحده يقلب reservedStale دون أي مصدر وقت آخر.
   world.state.nowMs = NOW_MS + 61000;

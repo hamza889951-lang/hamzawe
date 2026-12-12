@@ -567,6 +567,20 @@ const AttendanceService = {
             { slotId: slotId, freshStatus: freshSlot.status }
           );
         }
+        // The current-day restriction is rechecked against the FRESH row
+        // inside the existing atomic ScriptLock callback (not only at the web
+        // entry point), so a stale client cannot mark a historical/future slot.
+        var clockNow = Clock.now();
+        var clockMs = clockNow && typeof clockNow.getTime === 'function' ? clockNow.getTime() : NaN;
+        var dayStamp = isFinite(clockMs) ? DateUtils.formatSortKey(DateUtils.fromTimestamp(clockMs)) : '';
+        var currentClinicDay = typeof dayStamp === 'string' ? dayStamp.substring(0, 8) : '';
+        if (!/^\d{8}$/.test(currentClinicDay) || String(freshSlot.sort_key || '').substring(0, 8) !== currentClinicDay) {
+          return Result.fail(
+            'ATTENDANCE_BOOKING_CHANGED',
+            'Queue attendance is restricted to the current clinic day',
+            { slotId: slotId, reason: 'NON_CURRENT_CLINIC_DAY' }
+          );
+        }
         // Runs inside SlotRepository.atomicUpdate's decision callback.
         var lifecycle = AttendanceService._checkLifecycleOwnershipWithinScriptLock(freshSlot);
         if (!lifecycle.ok) return lifecycle;

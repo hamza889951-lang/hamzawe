@@ -836,7 +836,7 @@ test('QM-46a: ضياع الاستجابة بعد التطبيق → «غير م�
   assert.ok(!isVisible(i.ok) && !isVisible(i.no), 'no retry offered before verification');
   var boards = env.S.byCall('QUEUE_getBoard');
   assert.strictEqual(boards.length, boardsBefore + 1, 'a verification board fetch is issued');
-  assert.deepStrictEqual(boards[boards.length - 1].args, ['tok-abc', null, ''], 'verification asks for the full payload');
+  assert.deepStrictEqual(boards[boards.length - 1].args, ['tok-abc', '20261116', ''], 'verification asks for the full payload for the selected day');
   await env.tick(500);
   i = env.info('S01');
   assert.ok(/done/.test(i.li.className));
@@ -1402,6 +1402,32 @@ test('UI-reduce-b: آلة حالات البطاقة IDLE → ARMED(3ث) → SEND
   assert.strictEqual(tm.cards.S01.phase, 'UNKNOWN'); assert.strictEqual(tm.cards.S01.verifying, true);
   var failed = Q.reduce(Object.assign({}, f, { effects: [] }), { type: 'RESULT', seq: api[0].seq, nowMs: 3300, env: { ok: false, code: 'LOCK_TIMEOUT', retryable: true } });
   assert.strictEqual(failed.cards.S01.phase, 'FAILED'); assert.strictEqual(failed.cards.S01.retryable, true);
+});
+
+test('QM-11D — سهم اليوم السابق/اللاحق يحمّل اليوم المختار بلا sinceVersion ويمنع إجراءات الأيام غير الحالية', function() {
+  var ctx = vm.createContext({}); vm.runInContext(SCRIPT, ctx);
+  var Q = ctx.QueueUI, base = Q.initialState();
+  base.screen = 'board'; base.session = { token: 't', expiresAtMs: 9e12 };
+  base.view.dayKey = '20261116'; base.view.todayDayKey = '20261116';
+  base.board.dayKey = '20261116'; base.board.todayDayKey = '20261116'; base.board.version = 'v1'; base.board.entries = fixtureRows(); base.board.hasData = true;
+  var prev = Q.reduce(base, { type: 'NAV_DAY', delta: -1, nowMs: 100 });
+  assert.strictEqual(prev.view.dayKey, '20261115');
+  var request = prev.effects.filter(function(e) { return e.type === 'API_BOARD'; })[0];
+  assert.ok(request); assert.strictEqual(request.dayKey, '20261115'); assert.strictEqual(request.sinceVersion, '');
+  assert.strictEqual(prev.board.entries.length, 0, 'old-day entries must not remain visible while loading');
+  prev = Q.reduce(Object.assign({}, prev, { effects: [] }), { type: 'RESULT', seq: request.seq, nowMs: 200,
+    env: { ok: true, data: { dayKey: '20261115', todayDayKey: '20261116', readOnly: true, boardVersion: 'old-v', entries: fixtureRows(), stats: {}, degraded: ['BUS_SETTINGS_NOT_APPLICABLE'] } } });
+  assert.strictEqual(prev.board.readOnly, true);
+  var blocked = Q.reduce(Object.assign({}, prev, { effects: [] }), { type: 'TAP', slotId: 'S01', decision: 'MARK_COMPLETED', nowMs: 300 });
+  assert.strictEqual(blocked.cards.S01, undefined);
+  blocked = Q.reduce(Object.assign({}, blocked, { effects: [] }), { type: 'REVEAL', slotId: 'S01', nowMs: 400 });
+  assert.ok(!blocked.effects.some(function(e) { return e.type === 'API_REVEAL'; }));
+  var boundary = Q.initialState(); boundary.screen = 'board'; boundary.session = { token: 't' };
+  boundary.view.dayKey = '20261017'; boundary.view.todayDayKey = '20261116';
+  boundary.board.dayKey = '20261017'; boundary.board.todayDayKey = '20261116';
+  var denied = Q.reduce(boundary, { type: 'NAV_DAY', delta: -1, nowMs: 500 });
+  assert.strictEqual(denied.view.dayKey, '20261017', 'navigation must stop at 30 days');
+  assert.ok(!denied.effects.some(function(e) { return e.type === 'API_BOARD'; }));
 });
 
 // ─────────────────────────────────────────────────────────────

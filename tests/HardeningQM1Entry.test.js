@@ -750,6 +750,7 @@ const MESSAGE_TABLE = [
   ['QUEUE_TOKEN_EXPIRED', 'انتهت الجلسة. سجّل الدخول من جديد.', false],
   ['QUEUE_BOARD_READ_FAILED', 'تعذّر تحميل القائمة. أعد المحاولة.', true],
   ['QUEUE_DAY_INVALID', 'تاريخ غير صالح.', false],
+  ['QUEUE_DAY_OUT_OF_RANGE', 'اليوم المطلوب خارج نطاق العرض المسموح.', false],
   ['QUEUE_ENTRY_ROW_INVALID', 'تعذّر التحقق من بيانات أحد المواعيد. راجع المشرف.', false],
   ['ATTENDANCE_BOOKING_CHANGED', 'تغيّر هذا الحجز. تم تحديث القائمة.', false],
   ['INVALID_TRANSITION', 'سُجّل قرار نهائي مختلف لهذا المراجع مسبقًا.', false],
@@ -1658,12 +1659,12 @@ test('getBoard — لوحة كاملة ثم unchanged عند تطابق النس
   const f = markFixture();
   const full = f.world.call('QUEUE_getBoard', f.token, DAY);
   assertOk(full, 'board');
-  assert.deepStrictEqual(Object.keys(full.data), ['dayKey', 'generatedAtMs', 'boardVersion', 'entries', 'stats', 'degraded']);
+  assert.deepStrictEqual(Object.keys(full.data), ['dayKey', 'todayDayKey', 'readOnly', 'generatedAtMs', 'boardVersion', 'entries', 'stats', 'degraded']);
   assert.strictEqual(full.data.entries.length, 4);
 
   const same = f.world.call('QUEUE_getBoard', f.token, DAY, full.data.boardVersion);
   assertOk(same, 'unchanged');
-  assert.deepStrictEqual(Object.keys(same.data), ['dayKey', 'generatedAtMs', 'boardVersion', 'unchanged']);
+  assert.deepStrictEqual(Object.keys(same.data), ['dayKey', 'todayDayKey', 'readOnly', 'generatedAtMs', 'boardVersion', 'unchanged']);
   assert.strictEqual(same.data.unchanged, true);
 
   assertFail(f.world.call('QUEUE_getBoard', f.token, 'bad'), 'QUEUE_DAY_INVALID', false, 'تاريخ غير صالح.');
