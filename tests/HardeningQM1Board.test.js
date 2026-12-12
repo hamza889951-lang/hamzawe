@@ -1312,6 +1312,17 @@ test('QM-09 — revealPhone: الهاتف الكامل عند تطابق bk فق
   assert.strictEqual(world.state.reads.Settings + world.state.reads.ATTENDANCE_AUDIT, 0);
   assert.strictEqual(world.state.cryptoCounters.constantTimeEqual, 1, 'token comparison is constant-time');
 
+  // Even with the same valid booking token, full-phone disclosure is blocked
+  // when the fresh row belongs to a historical clinic day.
+  const historicalRows = edgeDayRows();
+  historicalRows.filter(function(row) { return row.slot_id === 'SLT_B1'; })[0].sort_key = PREV_DAY + '1600';
+  world.setAvailability(historicalRows);
+  const historicalReveal = plain(world.board.revealPhone('SLT_B1', entry.bk));
+  assert.strictEqual(historicalReveal.ok, false, 'historical day must not reveal full phone');
+  assert.strictEqual(historicalReveal.error.code, 'ATTENDANCE_BOOKING_CHANGED');
+  assert.strictEqual(JSON.stringify(historicalReveal).indexOf(fullPhone), -1, 'historical rejection must not leak phone');
+  world.setAvailability(edgeDayRows());
+
   // RESERVED remains eligible while the booking is active.
   const reserved = entryOf(world.get({ dayKey: DAY }).data, 'SLT_B5');
   const reservedResult = plain(world.board.revealPhone('SLT_B5', reserved.bk));
