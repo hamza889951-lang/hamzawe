@@ -520,6 +520,8 @@ test('IT-12: كل ملفات المستودع الأصلية غير المأذو
     assert.ok(fs.existsSync(p), 'baseline file missing: ' + rel);
     if (crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') !== manifest[rel]) changed.push(rel);
   });
+  console.log('IT12_CHANGED_FILES=' + JSON.stringify(changed.sort()));
+  console.log('IT12_ALLOWED_FILES=' + JSON.stringify(ALLOWED_MODIFIED));
   assert.deepStrictEqual(changed.sort(), ALLOWED_MODIFIED, 'only the explicitly authorised baseline files differ from the original');
 });
 
