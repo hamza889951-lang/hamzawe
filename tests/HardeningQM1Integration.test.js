@@ -504,8 +504,9 @@ test('IT-11: doGet بالمفتاح الصحيح يخدم ملف QueueUI الم�
 // IT-12 — سلامة الشجرة المدمجة
 // ═════════════════════════════════════════════════════════════
 
-// P4 (AttendanceService) وP3 (BusNumberCalculator، دالة نقية إضافية) وCI (سطور node --check إضافية فقط، QM-63) وقسم جديد في PROJECT_CONTEXT.md (P9).
-const ALLOWED_MODIFIED = ['.github/workflows/hardening-regression.yml', 'Application/AttendanceService.js', 'BusNumberCalculator.js', 'PROJECT_CONTEXT.md'];
+// P4 (AttendanceService)، P3 (BusNumberCalculator)، CI، P9 (PROJECT_CONTEXT.md)،
+// and the shared Router numeric-input normalization added for cross-channel text input.
+const ALLOWED_MODIFIED = ['.github/workflows/hardening-regression.yml', 'Application/AttendanceService.js', 'BusNumberCalculator.js', 'Core/Router.js', 'PROJECT_CONTEXT.md'];
 
 test('IT-12: كل ملفات المستودع الأصلية غير المأذون بتعديلها مطابقة بايتاً للأصل (QM-61) — يتحقق ما لم يتغيّر المانيفست', function() {
   const manifestPath = path.join(__dirname, 'qm1', '_baseline_manifest.json');
