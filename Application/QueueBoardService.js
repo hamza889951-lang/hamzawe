@@ -115,21 +115,6 @@ const QueueBoardService = {
     }
   },
 
-  /** يثبت أن slotId يعود إلى يوم العيادة الحالي قبل أي إجراء يغيّر الحضور. */
-  assertCurrentDay: function(slotId) {
-    if (typeof slotId !== 'string' || slotId.trim() === '') {
-      return Result.fail(QueueBoardService.ERRORS.REQUEST_INVALID, 'slotId is required');
-    }
-    var found = SlotRepository.findByIdResult(slotId);
-    if (!found || found.ok !== true || !found.data) {
-      return Result.fail(QueueBoardService.ERRORS.BOARD_READ_FAILED, 'Could not verify the appointment clinic day');
-    }
-    var today = QueueBoardService._currentDayKey(QueueBoardService._nowMs());
-    if (QueueBoardService._dayOfSortKey(found.data.sort_key) !== today) {
-      return Result.fail(QueueBoardService.ERRORS.BOOKING_CHANGED, 'Queue actions are restricted to the current clinic day');
-    }
-    return Result.ok({ currentDay: true });
-  },
 
   /**
    * هاتف صف واحد بعد التحقق من رمز الحجز bk. الصف يُقرأ بقراءة نقطية
