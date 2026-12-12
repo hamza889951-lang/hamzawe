@@ -6,8 +6,10 @@
  * يضمن:
  * - dispatch(context): نقطة الدخول الوحيدة لتوجيه أي رسالة واردة
  *   إلى الخدمة المناسبة. يستلم context كائنًا يحتوي phone + message
- *   (وقابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
- *   دون تغيير توقيع الدالة.
+ *   (وقابل للتوسع مستقبلًا: messageId, timestamp, senderName...).
+ * - Canonicalizes Arabic-Indic (٠-٩) and Eastern Arabic/Persian (۰-۹)
+ *   decimal digits to ASCII in inbound message text before ANY routing,
+ *   so patient, rescheduling and doctor flows share the same input behavior.
  * - تطبيع رقم الهاتف قبل تسليمه إلى BookingService: WhatsAppAdapter لا
  *   يطبّع الرقم حسب عقده، لذلك Router يستدعي PhoneUtils.normalize().
  *   BookingService يملك قراءة Conversation الوحيدة للمسار العادي، ويعيد
@@ -69,6 +71,21 @@ const Router = {
    *   تعيد { reply, conversationState }، وDoctorControlEntry يعيد
    *   { entryStatus, controlContext }.
    */
+  /**
+   * Convert Arabic-Indic and Eastern Arabic/Persian decimal digits to ASCII.
+   * This is lexical normalization only: it does not parse, trim, or otherwise
+   * alter the user's message.
+   * @param {*} value
+   * @returns {*}
+   */
+  _normalizeInboundDigits(value) {
+    if (typeof value !== 'string') return value;
+    return value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, function(digit) {
+      var code = digit.charCodeAt(0);
+      return String(code - (code >= 0x06F0 ? 0x06F0 : 0x0660));
+    });
+  },
+
   dispatch(context) {
 
     // ─────────────────────────────
@@ -83,6 +100,12 @@ const Router = {
     if (typeof rawPhone !== 'string' || !rawPhone) {
       return Result.fail('INVALID_CONTEXT', 'Router context requires a phone');
     }
+
+    // Locale-independent numeric input normalization is deliberately applied
+    // once at the shared dispatch boundary, before doctor or patient routing.
+    // Only decimal digit glyphs change; Arabic text, punctuation and spacing
+    // remain byte-for-byte equivalent. Non-string payloads are left untouched.
+    message = this._normalizeInboundDigits(message);
 
     // ─────────────────────────────
     // 1. تطبيع رقم الهاتف (قرار مشرف)
