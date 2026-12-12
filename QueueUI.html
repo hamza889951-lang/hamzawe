@@ -29,9 +29,9 @@ label{display:block;font-weight:700;margin:12px 0 4px}
 .bar h1{font-size:20px}
 .btns{display:flex;gap:8px}
 .sub{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;color:var(--mute)}
-.daynav{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:6px}
+.daynav{display:flex;direction:ltr;gap:8px;align-items:center;justify-content:center;margin-top:6px}
 .daynav button{min-width:52px;font-size:22px;font-weight:800}
-.daynav span{font-weight:700;text-align:center;min-width:110px}
+.daynav span{direction:rtl;font-weight:700;text-align:center;min-width:110px}
 .conn{font-weight:700}
 .conn.bad{color:var(--no)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
@@ -577,6 +577,7 @@ function createView(doc, send) {
   V.dayNav = el(doc, 'div', 'daynav');
   V.prevDay = el(doc, 'button', '', '‹'); V.prevDay.setAttribute('type', 'button'); V.prevDay.setAttribute('aria-label', T.prevDay); V.prevDay.setAttribute('title', T.prevDay);
   V.dayNavLabel = el(doc, 'span', '', '');
+  V.dayNavLabel.setAttribute('aria-live', 'polite');
   V.nextDay = el(doc, 'button', '', '›'); V.nextDay.setAttribute('type', 'button'); V.nextDay.setAttribute('aria-label', T.nextDay); V.nextDay.setAttribute('title', T.nextDay);
   V.prevDay.addEventListener('click', function () { send({ type: 'NAV_DAY', delta: -1 }); });
   V.nextDay.addEventListener('click', function () { send({ type: 'NAV_DAY', delta: 1 }); });
