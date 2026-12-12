@@ -270,6 +270,7 @@ test('P4-a — success: CONFIRMED -> COMPLETED / NO_SHOW with the exact response
 // ══════════════════════════════════════════════════════════
 test('QM-11D — يمنع تسجيل الحضور لموعد خارج يوم العيادة الحالي داخل atomicUpdate', function() {
   const env = createEnv();
+  env.st.rows.push(slotRow());
   const seen = ctx(env);
   env.st.rows[0].sort_key = '202608231600';
   const result = completed(env, seen);
