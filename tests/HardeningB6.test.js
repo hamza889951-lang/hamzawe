@@ -340,7 +340,7 @@ test('B6-ACTIVE-DATE-1 — historical CONFIRMED row does not block CHANGE or ter
   slots.push(historical);
   const result = publicChange();
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED');
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED', JSON.stringify(latest(PHONE)));
   assert.strictEqual(free('HISTORICAL').status, 'CONFIRMED',
     'historical Availability evidence must remain untouched');
   assert.strictEqual(confirmed(PHONE).length, 2,
