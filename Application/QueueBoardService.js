@@ -293,6 +293,7 @@ const QueueBoardService = {
 
     var context = {
       nowMs: nowMs,
+      readOnly: readOnly,
       snapshot: snapshotResult.ok ? snapshotResult.data : null,
       duplicates: QueueBoardService._duplicatePhoneMap(ordered)
     };
@@ -481,7 +482,7 @@ const QueueBoardService = {
       flags: {
         hasCalendarEvent: QueueBoardService._text(row.calendar_event_id).trim() !== '',
         reservedStale: QueueBoardService._isReservedStale(row, context.nowMs),
-        busUnavailable: busNumber === null,
+        busUnavailable: busNumber === null && context.readOnly !== true,
         // يُحسب للصفوف CONFIRMED وحدها: أكثر من صف CONFIRMED لهاتف واحد في اليوم.
         duplicatePhone: status === statuses.CONFIRMED && phoneKey !== '' &&
           context.duplicates[phoneKey] === true
