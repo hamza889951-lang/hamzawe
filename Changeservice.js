@@ -96,11 +96,7 @@ const ChangeService = {
     if (!phoneCheck.ok) return phoneCheck;
     const phone = phoneCheck.data;
 
-    const activeResult = SlotRepository.queryResult(function(slot) {
-      return slot.phone === phone &&
-        (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
-         slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
-    });
+    const activeResult = AppointmentRepository.getActiveAppointmentsByPhone(phone);
     if (!activeResult.ok) {
       return Result.ok({
         reply: 'تعذّر التحقق من حالة حجزك حالياً. لم يتم إجراء أي تغيير. يرجى المحاولة لاحقاً.',
