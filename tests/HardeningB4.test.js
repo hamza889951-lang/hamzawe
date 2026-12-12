@@ -33,6 +33,14 @@ load('Domain/Validators.js', 'Validators');
 let nowMs = 1700000000000;
 let token = 0;
 sandbox.Clock = { now: function() { return new Date(nowMs); } };
+sandbox.DateUtils = {
+  formatClinicDate: function() { return '2023-11-14'; },
+  normalizeDate: function(value) {
+    if (typeof value !== 'string') return null;
+    var m = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(value);
+    return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : null;
+  }
+};
 sandbox.ULID = { generate: function() { token += 1; return 'TOKEN_' + token; } };
 
 let properties = {};
