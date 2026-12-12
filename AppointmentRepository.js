@@ -247,10 +247,7 @@ const AppointmentRepository = {
         );
       }
 
-      const activeResult = SlotRepository.queryResult(function(slot) {
-        return slot.phone === phone &&
-          slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-      });
+      const activeResult = AppointmentRepository.getActiveConfirmedAppointments(phone);
       if (!activeResult.ok) {
         return Result.fail(
           'B6_OWNERSHIP_ACQUIRE_FAILED',
