@@ -87,6 +87,7 @@ jobs:
           node --check Application/PatientBookingRecoveryService.js
           node --check tests/HardeningPatientBookingRecovery.test.js
           node --check Core/Router.js
+          node --check tests/HardeningArabicNumericInput.test.js
           node --check Infrastructure/WhatsAppAdapter.js
           node --check Application/MessagingPolicyService.js
           node --check Infrastructure/TelegramAdapter.js
