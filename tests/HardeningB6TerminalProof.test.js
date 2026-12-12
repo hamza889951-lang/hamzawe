@@ -137,7 +137,7 @@ function testCancelUsesExistingDeletionProof() {
   };
 
   const result = sandbox.B6LifecycleService.verifyTerminalCancel(ctx);
-  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.error || result.data));
   assert.strictEqual(inspectCalls, 0);
 }
 
