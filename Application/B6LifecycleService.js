@@ -729,11 +729,7 @@ const B6LifecycleService = {
       }
       legacyClaim = AppointmentRepository.getChangeClaimWithinScriptLock(lifecycle.phone);
       if (!legacyClaim.ok) return legacyClaim;
-      var active = SlotRepository.queryResult(function(slot) {
-        return slot.phone === lifecycle.phone &&
-          (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
-           slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
-      });
+      var active = AppointmentRepository.getActiveAppointmentsByPhone(lifecycle.phone);
       if (!active.ok) return active;
       var oldSlot = lifecycle.old_slot_id
         ? B6LifecycleService._getSlotById(lifecycle.old_slot_id) : Result.ok(null);
