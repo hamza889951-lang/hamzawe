@@ -20,6 +20,7 @@ function load(relativePath, globalName) {
 load('Result.js', 'Result');
 load('Config.js', 'Config');
 load('Utils/DateUtils.js', 'DateUtils');
+load('AppointmentRepository.js', 'AppointmentRepository');
 
 let slots = [];
 let conversationState = sandbox.Config.VOCABULARY.CONVERSATION_STATE.BOOKED;

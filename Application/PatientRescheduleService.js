@@ -86,9 +86,11 @@ const PatientRescheduleService = {
         .indexOf(sourceStatus) === -1) {
       return Result.fail('RESCHEDULE_SOURCE_STATUS_INVALID', 'Only RESERVED or CONFIRMED appointments can be rescheduled');
     }
-    const sourceRows = SlotRepository.queryResult(function(row) {
-      return row.phone === phone && row.status === sourceStatus;
-    });
+    const sourceRows = sourceStatus === Config.VOCABULARY.STATUS.CONFIRMED
+      ? AppointmentRepository.getActiveConfirmedAppointments(phone)
+      : SlotRepository.queryResult(function(row) {
+          return row.phone === phone && row.status === sourceStatus;
+        });
     if (!sourceRows.ok) return sourceRows;
     if (sourceRows.data.length !== 1) {
       if (sourceRows.data.length === 0 &&

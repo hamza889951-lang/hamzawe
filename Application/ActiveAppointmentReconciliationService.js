@@ -23,49 +23,15 @@ const ActiveAppointmentReconciliationService = {
       );
     }
 
-    let confirmedResult;
-    try {
-      confirmedResult = SlotRepository.queryResult(function(slot) {
-        return slot.phone === phone &&
-          slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-      });
-    } catch (e) {
+    const activeResult = AppointmentRepository.getActiveConfirmedAppointments(phone);
+    if (!activeResult || !activeResult.ok) {
       return Result.fail(
         'BOOKED_RECONCILIATION_READ_FAILED',
         'Unable to read authoritative active appointment state',
-        e.message || e.stack
+        activeResult && activeResult.error ? activeResult.error : null
       );
     }
-
-    if (!confirmedResult || !confirmedResult.ok) {
-      return Result.fail(
-        'BOOKED_RECONCILIATION_READ_FAILED',
-        'Unable to read authoritative active appointment state',
-        confirmedResult && confirmedResult.error ? confirmedResult.error : null
-      );
-    }
-
-    // A CONFIRMED row is active only while its clinic-local appointment date
-    // is today or later. Historical rows remain untouched in Availability.
-    // An invalid/missing date is retained as active evidence (fail-safe): it
-    // must never cause a potentially valid booking to be cleared.
-    let today;
-    try {
-      today = DateUtils.formatClinicDate(Clock.now());
-      if (!today) throw new Error('Unable to resolve current clinic-local date');
-    } catch (e) {
-      return Result.fail(
-        'BOOKED_RECONCILIATION_CLOCK_FAILED',
-        'Unable to resolve current clinic-local date',
-        e.message || e.stack
-      );
-    }
-
-    const confirmedAppointments = confirmedResult.data || [];
-    const activeAppointments = confirmedAppointments.filter(function(slot) {
-      const appointmentDate = DateUtils.normalizeDate(slot.date);
-      return !appointmentDate || appointmentDate >= today;
-    });
+    const activeAppointments = activeResult.data || [];
 
     if (activeAppointments.length === 1) {
       return Result.ok({

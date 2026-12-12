@@ -497,9 +497,7 @@ const B6LifecycleService = {
       return Result.fail('B6_OLD_SLOT_RECONCILIATION_FAILED', 'Old Slot is not fully reconciled to FREE');
     }
 
-    var activeResult = SlotRepository.queryResult(function(slot) {
-      return slot.phone === ctx.phone && slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-    });
+    var activeResult = AppointmentRepository.getActiveConfirmedAppointments(ctx.phone);
     if (!activeResult.ok) return activeResult;
     if (activeResult.data.length !== 1 || activeResult.data[0].slot_id !== ctx.newSlotId) {
       return Result.fail(
@@ -533,9 +531,7 @@ const B6LifecycleService = {
       return Result.fail('B6_TARGET_SLOT_RECONCILIATION_FAILED', 'Target Slot is not fully reconciled to FREE');
     }
 
-    var activeResult = SlotRepository.queryResult(function(slot) {
-      return slot.phone === ctx.phone && slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-    });
+    var activeResult = AppointmentRepository.getActiveConfirmedAppointments(ctx.phone);
     if (!activeResult.ok) return activeResult;
     if (activeResult.data.length !== 0) {
       return Result.fail(
@@ -733,11 +729,7 @@ const B6LifecycleService = {
       }
       legacyClaim = AppointmentRepository.getChangeClaimWithinScriptLock(lifecycle.phone);
       if (!legacyClaim.ok) return legacyClaim;
-      var active = SlotRepository.queryResult(function(slot) {
-        return slot.phone === lifecycle.phone &&
-          (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
-           slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
-      });
+      var active = AppointmentRepository.getActiveAppointmentsByPhone(lifecycle.phone);
       if (!active.ok) return active;
       var oldSlot = lifecycle.old_slot_id
         ? B6LifecycleService._getSlotById(lifecycle.old_slot_id) : Result.ok(null);

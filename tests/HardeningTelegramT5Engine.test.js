@@ -224,7 +224,25 @@ function createEngine() {
   };
   sandbox.AppointmentRepository = {
     getB6LifecycleOwnershipWithinScriptLock: function() { return sandbox.Result.ok(null); },
-    getChangeClaimWithinScriptLock: function() { return sandbox.Result.ok(null); }
+    getChangeClaimWithinScriptLock: function() { return sandbox.Result.ok(null); },
+    getActiveAppointmentsByPhone: function(phone) {
+      var today = sandbox.DateUtils.formatClinicDate(sandbox.Clock.now());
+      return sandbox.SlotRepository.queryResult(function(slot) {
+        if (slot.phone !== phone ||
+            (slot.status !== sandbox.Config.VOCABULARY.STATUS.RESERVED &&
+             slot.status !== sandbox.Config.VOCABULARY.STATUS.CONFIRMED)) return false;
+        if (slot.status === sandbox.Config.VOCABULARY.STATUS.RESERVED) return true;
+        var date = sandbox.DateUtils.normalizeDate(slot.date);
+        return !date || date >= today;
+      });
+    },
+    getActiveConfirmedAppointments: function(phone) {
+      var active = this.getActiveAppointmentsByPhone(phone);
+      if (!active.ok) return active;
+      return sandbox.Result.ok(active.data.filter(function(slot) {
+        return slot.status === sandbox.Config.VOCABULARY.STATUS.CONFIRMED;
+      }));
+    }
   };
   sandbox.B6LifecycleRepository = {
     queryResult: function() { return sandbox.Result.ok([]); }

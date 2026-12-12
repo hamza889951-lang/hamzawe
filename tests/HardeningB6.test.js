@@ -180,6 +180,16 @@ sandbox.SlotSelection = {
 
 sandbox.PhoneUtils = { normalize: function(value) { return String(value).replace(/\D/g, ''); } };
 sandbox.DateUtils = {
+  normalizeDate: function(value) {
+    if (typeof value !== 'string') return null;
+    var match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(value);
+    if (!match) return null;
+    return match[1] + '-' + ('0' + match[2]).slice(-2) + '-' + ('0' + match[3]).slice(-2);
+  },
+  formatClinicDate: function(value) {
+    var d = value || new Date(nowMs);
+    return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+  },
   addMinutes: function(date, minutes) { return new Date(date.getTime() + minutes * 60000); },
   fromTimestamp: function(value) { return new Date(value); },
   formatDateDisplay: function(value) { return String(value); },
@@ -321,6 +331,25 @@ function free(slotId) { return slots.find(function(item) { return item.slot_id =
 
 const tests = [];
 function test(name, fn) { tests.push({ name: name, fn: fn }); }
+
+test('B6-ACTIVE-DATE-1 — historical CONFIRMED row does not block CHANGE or terminal proof', function() {
+  reset();
+  const historical = slot('HISTORICAL', sandbox.Config.VOCABULARY.STATUS.CONFIRMED, PHONE);
+  historical.date = '2025/12/01';
+  historical.calendar_event_id = 'HISTORICAL_EVENT';
+  slots.push(historical);
+  const result = publicChange();
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(latest(PHONE).lifecycle_state, 'RELEASED', JSON.stringify(latest(PHONE)));
+  assert.strictEqual(free('HISTORICAL').status, 'CONFIRMED',
+    'historical Availability evidence must remain untouched');
+  assert.strictEqual(confirmed(PHONE).length, 2,
+    'historical row and replacement remain stored, while B6 proves exactly one active appointment');
+  assert.strictEqual(confirmed(PHONE).filter(function(item) {
+    const date = sandbox.DateUtils.normalizeDate(item.date);
+    return !date || date >= sandbox.DateUtils.formatClinicDate(sandbox.Clock.now());
+  }).length, 1);
+});
 
 test('B6-R3-1 — recovery audit store outage does not block normal CHANGE admission or completion', function() {
   reset();

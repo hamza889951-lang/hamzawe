@@ -57,6 +57,15 @@ const productionQueryResult = sandbox.SlotRepository.queryResult;
 const productionQuery = sandbox.SlotRepository.query;
 const productionAtomicUpdate = sandbox.SlotRepository.atomicUpdate;
 const productionFindById = sandbox.SlotRepository.findById;
+sandbox.AppointmentRepository = {
+  getActiveAppointmentsByPhone: function(phone) {
+    return sandbox.SlotRepository.queryResult(function(slot) {
+      return slot.phone === phone &&
+        (slot.status === sandbox.Config.VOCABULARY.STATUS.RESERVED ||
+         slot.status === sandbox.Config.VOCABULARY.STATUS.CONFIRMED);
+    });
+  }
+};
 
 load('Slotselection.js', 'SlotSelection');
 load('Application/BookingService.js', 'BookingService');

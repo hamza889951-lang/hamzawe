@@ -9,7 +9,8 @@ let nowMs = Date.parse('2026-11-23T09:00:00.000Z');
 const phone = '9647000000000';
 let session = null;
 let conversationStateOverride = null;
-let sourceSlot = { slot_id: 'SOURCE', phone: phone, status: 'RESERVED', patient_name: 'Patient' };
+let sourceSlot = { slot_id: 'SOURCE', phone: phone, status: 'RESERVED', patient_name: 'Patient', date: '2026-11-23' };
+let historicalSlots = [];
 let targetSlot = {
   slot_id: 'TARGET_1', phone: '', status: 'FREE', is_available: true,
   date: '2026-11-25', sort_key: '20261125T120000'
@@ -74,7 +75,7 @@ sandbox.ConversationRepository = {
   }
 };
 sandbox.SlotRepository = {
-  queryResult: predicate => sandbox.Result.ok([sourceSlot].filter(predicate)),
+  queryResult: predicate => sandbox.Result.ok([sourceSlot].concat(historicalSlots).filter(predicate)),
   findByIdResult: id => sandbox.Result.ok((id === sourceSlot.slot_id) ? sourceSlot : (id === targetSlot.slot_id ? targetSlot : null)),
   isOperationallyAvailable: value => value === true,
   atomicUpdate: (id, fn) => {
@@ -93,6 +94,15 @@ sandbox.SlotRepository = {
     if (result.ok) targetSlot = Object.assign({}, targetSlot, result.data);
     return result;
   }
+};
+sandbox.AppointmentRepository = {
+  getActiveConfirmedAppointments: p => sandbox.Result.ok(
+    [sourceSlot].concat(historicalSlots).filter(slot => {
+      if (slot.phone !== p || slot.status !== 'CONFIRMED') return false;
+      const date = sandbox.DateUtils.normalizeDate(slot.date);
+      return !date || date >= sandbox.DateUtils.formatClinicDate(sandbox.Clock.now());
+    })
+  )
 };
 sandbox.LegacySlotTimeParser = { toComparableTime: () => null };
 sandbox.SlotSelection = {
@@ -293,10 +303,13 @@ assert.strictEqual(sourceSlot.status, 'FREE');
 
 // CONFIRMED source: reserve the selected candidate first, then delegate the
 // confirmed-appointment transition to the existing ChangeService/B6 boundary.
-sourceSlot = { slot_id: 'SOURCE_2', phone: phone, status: 'CONFIRMED', patient_name: 'Patient', calendar_event_id: 'OLD_EVENT' };
-targetSlot = { slot_id: 'TARGET_2', phone: '', status: 'FREE', is_available: true, date: '2026-11-26', sort_key: '20261126T120000' };
+sourceSlot = { slot_id: 'SOURCE_2', phone: phone, status: 'CONFIRMED', patient_name: 'Patient', calendar_event_id: 'OLD_EVENT', date: '2026-11-26' };
+historicalSlots = [{ slot_id: 'SOURCE_PAST', phone: phone, status: 'CONFIRMED', patient_name: 'Patient', date: '2026-11-21' }];
+targetSlot = { slot_id: 'TARGET_2', phone: '', status: 'FREE', is_available: true, date: '2026-11-28', sort_key: '20261128T120000' };
 const confirmedStart = service.begin(phone, 'CONFIRMED', 'TELEGRAM');
 assert.strictEqual(confirmedStart.ok, true);
+assert.strictEqual(session.reschedule_source_slot_id, 'SOURCE_2',
+  'historical CONFIRMED row must not make active source selection ambiguous');
 assert.strictEqual(session.reschedule_source_status, 'CONFIRMED');
 const confirmedSearch = service.handleIncomingMessage(phone, 'RESCHEDULE_NEAREST', { channel: 'TELEGRAM' });
 assert.strictEqual(confirmedSearch.ok, true);

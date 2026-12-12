@@ -15,6 +15,53 @@ const AppointmentRepository = {
     return SlotRepository.findByPhoneAndStatus(phone, Config.VOCABULARY.STATUS.CONFIRMED);
   },
 
+  /**
+   * Authoritative definition of an active confirmed appointment.
+   * Clinic-local today and future dates are active. Historical rows remain
+   * stored in Availability but do not participate in patient lifecycle counts.
+   * Missing/unparseable dates remain active evidence (fail-safe).
+   */
+  getActiveAppointmentsByPhone(phone) {
+    if (!phone || typeof phone !== 'string') {
+      return Result.fail('ACTIVE_APPOINTMENT_PHONE_INVALID',
+        'A normalized patient phone is required');
+    }
+
+    let today;
+    try {
+      today = DateUtils.formatClinicDate(Clock.now());
+      if (!today) throw new Error('Clinic-local date is unavailable');
+    } catch (e) {
+      return Result.fail('ACTIVE_APPOINTMENT_CLOCK_FAILED',
+        'Unable to resolve clinic-local date', e.message || e.stack);
+    }
+
+    const query = SlotRepository.queryResult(function(slot) {
+      return slot.phone === phone &&
+        (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
+         slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
+    });
+    if (!query || !query.ok) return query || Result.fail(
+      'ACTIVE_APPOINTMENT_READ_FAILED', 'Unable to read patient appointments');
+
+    // RESERVED rows retain their existing semantics. Only CONFIRMED rows are
+    // date-scoped; missing/unparseable dates remain active evidence (fail-safe).
+    const active = (query.data || []).filter(function(slot) {
+      if (slot.status === Config.VOCABULARY.STATUS.RESERVED) return true;
+      const date = DateUtils.normalizeDate(slot && slot.date);
+      return !date || date >= today;
+    });
+    return Result.ok(active);
+  },
+
+  getActiveConfirmedAppointments(phone) {
+    const active = this.getActiveAppointmentsByPhone(phone);
+    if (!active.ok) return active;
+    return Result.ok((active.data || []).filter(function(slot) {
+      return slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
+    }));
+  },
+
   attachCalendarEvent(slotId, calendarEventId) {
     return SlotRepository.atomicUpdate(slotId, function() {
       return Result.ok({ calendar_event_id: calendarEventId });
@@ -51,10 +98,7 @@ const AppointmentRepository = {
         );
       }
 
-      const activeResult = SlotRepository.queryResult(function(slot) {
-        return slot.phone === phone &&
-          slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-      });
+      const activeResult = AppointmentRepository.getActiveConfirmedAppointments(phone);
       if (!activeResult.ok) {
         return Result.fail(
           'CLAIM_ACQUIRE_FAILED',
@@ -203,10 +247,7 @@ const AppointmentRepository = {
         );
       }
 
-      const activeResult = SlotRepository.queryResult(function(slot) {
-        return slot.phone === phone &&
-          slot.status === Config.VOCABULARY.STATUS.CONFIRMED;
-      });
+      const activeResult = AppointmentRepository.getActiveConfirmedAppointments(phone);
       if (!activeResult.ok) {
         return Result.fail(
           'B6_OWNERSHIP_ACQUIRE_FAILED',
