@@ -245,7 +245,7 @@ function endSession(s, message, explicit) {
   s.session = null; s.screen = 'login'; s.epoch += 1;
   s.board = freshBoard(); s.view.dayKey = ''; s.view.todayDayKey = ''; s.cards = {}; s.reqs = {}; s.reveal = null; s.announce = '';
   s.login = freshLogin(); s.login.error = message || '';
-  if (explicit) s.view = { search: '', filter: 'ALL' };
+  if (explicit) s.view = { search: '', filter: 'ALL', dayKey: '', todayDayKey: '' };
   s.net.failures = 0; s.net.reach = true; s.net.down = false;
   eff(s, { type: 'CLEAR_SESSION' });
   eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'to:' }); eff(s, { type: 'TIMER_CLEAR_PREFIX', prefix: 'arm:' });
@@ -669,13 +669,13 @@ function createView(doc, send) {
     var open = !fin && !pending && fresh, showBtns = !s.board.readOnly && (open || (!fin && ph === 'SENDING'));
     setHid(n.ok, !showBtns); setHid(n.no, !showBtns);
     setDis(n.ok, ph === 'SENDING' || !vm.canAct); setDis(n.no, ph === 'SENDING' || !vm.canAct);
-    setHid(n.arm, ph !== 'ARMED'); setHid(n.undo, ph !== 'ARMED');
+    setHid(n.arm, s.board.readOnly || ph !== 'ARMED'); setHid(n.undo, s.board.readOnly || ph !== 'ARMED');
     if (ph === 'ARMED') {
       var left = Math.max(1, Math.ceil((card.fireAtMs - s.nowMs) / 1000)), who = e.busNumber == null ? e.patientName : T.bus + ' ' + e.busNumber;
       setText(n.arm, 'سيُسجَّل ' + (card.decision === DEC.present ? 'حضور ' : 'عدم حضور ') + who + ' خلال ' + left + ' ث');
     }
-    setHid(n.verify, !(ph === 'UNKNOWN' && !card.verifying)); setDis(n.verify, !s.net.online);
-    setHid(n.act, !(showBtns || ph === 'ARMED' || (ph === 'UNKNOWN' && !card.verifying)));
+    setHid(n.verify, s.board.readOnly || !(ph === 'UNKNOWN' && !card.verifying)); setDis(n.verify, !s.net.online);
+    setHid(n.act, !(showBtns || (!s.board.readOnly && (ph === 'ARMED' || (ph === 'UNKNOWN' && !card.verifying)))));
     var canReveal = !s.board.readOnly && !fin && !!e.phoneMasked && !busy;
     setHid(n.rev, !canReveal || !!(rv && (rv.phone || rv.busy))); setDis(n.rev, !vm.canAct);
     setText(n.full, rv && rv.phone ? rv.phone : ''); setHid(n.full, !(rv && rv.phone));
