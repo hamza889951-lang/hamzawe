@@ -182,7 +182,7 @@ sandbox.PhoneUtils = { normalize: function(value) { return String(value).replace
 sandbox.DateUtils = {
   normalizeDate: function(value) {
     if (typeof value !== 'string') return null;
-    var match = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(value);
+    var match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(value);
     if (!match) return null;
     return match[1] + '-' + ('0' + match[2]).slice(-2) + '-' + ('0' + match[3]).slice(-2);
   },
