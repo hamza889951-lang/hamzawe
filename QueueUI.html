@@ -243,7 +243,7 @@ function openSession(s, sess) {
 }
 function endSession(s, message, explicit) {
   s.session = null; s.screen = 'login'; s.epoch += 1;
-  s.board = freshBoard(); s.cards = {}; s.reqs = {}; s.reveal = null; s.announce = '';
+  s.board = freshBoard(); s.view.dayKey = ''; s.view.todayDayKey = ''; s.cards = {}; s.reqs = {}; s.reveal = null; s.announce = '';
   s.login = freshLogin(); s.login.error = message || '';
   if (explicit) s.view = { search: '', filter: 'ALL' };
   s.net.failures = 0; s.net.reach = true; s.net.down = false;
@@ -339,6 +339,10 @@ function onBoard(s, rq, r, ev) {
     return;
   }
   if (isSessionErr(r.code)) { endSession(s, errInfo(r.code, r.message).text, false); return; }
+  if (r.code === 'QUEUE_DAY_OUT_OF_RANGE') {
+    s.view.dayKey = ''; s.board = freshBoard(); s.cards = {}; s.reveal = null;
+    requestBoard(s, 'day-range-reset', true); return;
+  }
   var info = errInfo(r.code, r.message, r.retryable), k, c;
   s.board.error = r.transport ? T.offline : info.text;
   if (r.transport) s.net.reach = false; else if (r.code === 'QUEUE_DISABLED') s.net.down = true;
