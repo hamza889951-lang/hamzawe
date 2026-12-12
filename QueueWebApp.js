@@ -210,9 +210,6 @@ const QueueWebApp = {
         return Result.fail(S.CODES.SLOT_CONTEXT_INVALID, 'slotId and bk are required');
       }
 
-      var dayGuard = QueueBoardService.assertCurrentDay(request.slotId);
-      if (!dayGuard || dayGuard.ok !== true) return dayGuard;
-
       var operators = QueueOperatorRepository.listOperators();
       if (!operators || operators.ok !== true || Object.prototype.toString.call(operators.data) !== '[object Array]') {
         return operators && operators.ok === false
