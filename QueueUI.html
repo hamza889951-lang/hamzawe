@@ -98,7 +98,7 @@ var T = {
   readOnlyDay: 'عرض للقراءة فقط؛ تسجيل الحضور وإظهار أرقام الهواتف متاحان في يوم العمل الحالي فقط.',
   busOtherDay: 'أرقام الباص غير معروضة لهذا اليوم؛ لم تُستخدم إعدادات يوم العمل الحالي.', phSearch: 'بحث بالاسم أو رقم الباص أو آخر 4 أرقام',
   sTotal: 'الإجمالي', sWait: 'بانتظار', sPresent: 'حضروا', sAbsent: 'لم يحضروا', sInc: 'غير مكتمل', sLast: 'آخر حضور',
-  loading: 'جارٍ تحميل القائمة...', empty: 'لا يوجد مراجعون اليوم.', noMatch: 'لا نتائج مطابقة.',
+  loading: 'جارٍ تحميل القائمة...', empty: 'لا يوجد مراجعون في هذا اليوم.', noMatch: 'لا نتائج مطابقة.',
   connOk: 'متصل', connOff: 'غير متصل', connErr: 'تعذّر التحديث', connDown: 'الخدمة متوقفة',
   offline: 'لا يوجد اتصال بالخادم. الأزرار معطّلة حتى يعود الاتصال.',
   down: 'الخدمة متوقفة حاليًا. راجع المشرف.',
@@ -468,6 +468,7 @@ H.UNDO = function (s, ev) {
 H.FIRE = function (s, ev) {
   var c = s.cards[ev.slotId], i = findIdx(s, ev.slotId), e = i < 0 ? null : s.board.entries[i], seq, rid;
   if (!c || c.phase !== 'ARMED' || c.bk !== ev.bk || !s.session) return;
+  if (s.board.readOnly) { delete s.cards[ev.slotId]; return; }
   if (!e || e.bk !== c.bk || e.attendanceState !== 'AWAITING') { delete s.cards[ev.slotId]; return; }
   if (!canSend(s)) { failCard(s, ev.slotId, c, { text: T.notSent, retryable: true }); return; }
   rid = 'c' + s.nowMs.toString(36) + '-' + (s.seq + 1);
