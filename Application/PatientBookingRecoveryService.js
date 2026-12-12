@@ -48,11 +48,7 @@ const PatientBookingRecoveryService = {
 
     let active = [];
     try {
-      const read = SlotRepository.queryResult(function(slot) {
-        return slot.phone === phone &&
-          (slot.status === Config.VOCABULARY.STATUS.RESERVED ||
-           slot.status === Config.VOCABULARY.STATUS.CONFIRMED);
-      });
+      const read = AppointmentRepository.getActiveAppointmentsByPhone(phone);
       if (!read || !read.ok) {
         return Result.fail('BOOKING_RESTART_AVAILABILITY_UNAVAILABLE',
           'Availability could not be read; preserve the current appointment state and retry.');
