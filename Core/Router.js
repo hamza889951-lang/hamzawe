@@ -62,16 +62,6 @@
 const Router = {
 
   /**
-   * نقطة الدخول الوحيدة لتوجيه أي رسالة واردة.
-   *
-   * @param {Object} context - { phone: string, message: string,
-   *        channel?: string }  (channel اختيارية: غيابها = القناة التقليدية؛
-   *        قابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
-   * @returns {Result} data: من الخدمة الفرعية المستهدفة —patient paths
-   *   تعيد { reply, conversationState }، وDoctorControlEntry يعيد
-   *   { entryStatus, controlContext }.
-   */
-  /**
    * Convert Arabic-Indic and Eastern Arabic/Persian decimal digits to ASCII.
    * This is lexical normalization only: it does not parse, trim, or otherwise
    * alter the user's message.
@@ -86,6 +76,16 @@ const Router = {
     });
   },
 
+  /**
+   * نقطة الدخول الوحيدة لتوجيه أي رسالة واردة.
+   *
+   * @param {Object} context - { phone: string, message: string,
+   *        channel?: string }  (channel اختيارية: غيابها = القناة التقليدية؛
+   *        قابل للتوسع مستقبلًا: messageId, timestamp, senderName...)
+   * @returns {Result} data: من الخدمة الفرعية المستهدفة —patient paths
+   *   تعيد { reply, conversationState }، وDoctorControlEntry يعيد
+   *   { entryStatus, controlContext }.
+   */
   dispatch(context) {
 
     // ─────────────────────────────
