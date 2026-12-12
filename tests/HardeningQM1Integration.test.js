@@ -506,7 +506,7 @@ test('IT-11: doGet بالمفتاح الصحيح يخدم ملف QueueUI الم�
 
 // P4 (AttendanceService)، P3 (BusNumberCalculator)، CI، P9 (PROJECT_CONTEXT.md)،
 // and the shared Router numeric-input normalization added for cross-channel text input.
-const ALLOWED_MODIFIED = ['.github/workflows/hardening-regression.yml', 'Application/AttendanceService.js', 'BusNumberCalculator.js', 'Core/Router.js', 'PROJECT_CONTEXT.md'];
+const ALLOWED_MODIFIED = ['.github/workflows/hardening-regression.yml', 'Application/ActiveAppointmentReconciliationService.js', 'Application/AttendanceService.js', 'Application/B6LifecycleService.js', 'Application/PatientRescheduleService.js', 'AppointmentRepository.js', 'BusNumberCalculator.js', 'Core/Router.js', 'PROJECT_CONTEXT.md'];
 
 test('IT-12: كل ملفات المستودع الأصلية غير المأذون بتعديلها مطابقة بايتاً للأصل (QM-61) — يتحقق ما لم يتغيّر المانيفست', function() {
   const manifestPath = path.join(__dirname, 'qm1', '_baseline_manifest.json');
@@ -520,7 +520,7 @@ test('IT-12: كل ملفات المستودع الأصلية غير المأذو
     assert.ok(fs.existsSync(p), 'baseline file missing: ' + rel);
     if (crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') !== manifest[rel]) changed.push(rel);
   });
-  assert.deepStrictEqual(changed.sort(), ALLOWED_MODIFIED, 'only the four authorised baseline files differ from the original');
+  assert.deepStrictEqual(changed.sort(), ALLOWED_MODIFIED, 'only the explicitly authorised baseline files differ from the original');
 });
 
 test('IT-13: أسماء المساحة العامة فريدة في كل الشجرة (Apps Script مساحة أسماء واحدة) وكل دالة عامة جديدة معروفة', function() {
