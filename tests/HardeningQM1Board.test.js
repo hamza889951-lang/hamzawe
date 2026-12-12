@@ -467,6 +467,25 @@ function shuffled(rows, seed) {
   return copy;
 }
 
+
+test('QM-11D — نافذة الأيام محدودة ±30 يومًا وتُرفض خارجها قبل قراءة Availability', function() {
+  const world = edgeWorld();
+  ['20260804', '20261005'].forEach(function(dayKey) {
+    world.resetCounters();
+    const result = world.get({ dayKey: dayKey });
+    assert.strictEqual(result.ok, false, dayKey + ' must be outside the allowed window');
+    assert.strictEqual(result.error.code, 'QUEUE_DAY_OUT_OF_RANGE');
+    assert.strictEqual(world.state.reads.Availability, 0);
+  });
+  const prev = world.get({ dayKey: PREV_DAY });
+  assert.strictEqual(prev.data.readOnly, true);
+  assert.strictEqual(prev.data.todayDayKey, DAY);
+  assert.ok(prev.data.entries.every(function(entry) { return entry.busNumber === null; }), 'non-current days must not reuse current Settings for bus numbers');
+  assert.ok(prev.data.degraded.indexOf('BUS_SETTINGS_NOT_APPLICABLE') >= 0);
+  assert.strictEqual(world.state.reads.Settings, 0, 'non-current board must not read current-day Settings');
+  assert.notStrictEqual(world.get({ dayKey: DAY }).data.boardVersion, prev.data.boardVersion, 'board version must be scoped to dayKey');
+});
+
 // ── QM-01: اختيار يوم العيادة وترتيب الباص ────────────────────────────
 
 test('QM-01 — يعيد صفوف يوم العيادة وحدها بالحالات الأربع مرتبة بـ sort_key أيًا كان ترتيب الورقة', function() {
@@ -474,6 +493,8 @@ test('QM-01 — يعيد صفوف يوم العيادة وحدها بالحال�
   const base = world.get({ dayKey: DAY });
   assert.strictEqual(base.ok, true);
   assert.strictEqual(base.data.dayKey, DAY);
+  assert.strictEqual(base.data.todayDayKey, DAY);
+  assert.strictEqual(base.data.readOnly, false);
   assert.deepStrictEqual(base.data.entries.map(function(e) { return e.slotId; }), EDGE_ORDER);
 
   [edgeDayRows().reverse(), shuffled(edgeDayRows(), 11), shuffled(edgeDayRows(), 97)].forEach(function(rows) {
@@ -494,7 +515,10 @@ test('QM-01 — الأيام الأخرى والحالات غير اللوحة (
   });
   assert.deepStrictEqual(world.get({ dayKey: NEXT_DAY }).data.entries.map(function(e) { return e.slotId; }), ['SLT_N1']);
   assert.deepStrictEqual(world.get({ dayKey: PREV_DAY }).data.entries.map(function(e) { return e.slotId; }), ['SLT_P1']);
-  assert.deepStrictEqual(world.get({ dayKey: '20260101' }).data.entries, []);
+  const emptyPast = world.get({ dayKey: '20260902' });
+  assert.strictEqual(emptyPast.ok, true);
+  assert.deepStrictEqual(emptyPast.data.entries, []);
+  assert.strictEqual(emptyPast.data.readOnly, true);
 });
 
 test('QM-01 — الافتراضي يوم العيادة الحالي من Clock (إزاحة UTC+3 عند منتصف الليل)', function() {
