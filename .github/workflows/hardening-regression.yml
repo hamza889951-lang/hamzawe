@@ -54,6 +54,8 @@ jobs:
           node --check tests/ReminderDeliveryRepository.test.js
           node --check tests/ReminderServiceReliability.test.js
           node --check Webhook.js
+          node --check TelegramDirectIngress.js
+          node --check tests/HardeningTelegramDirectIngressPoc.test.js
           node --check SettingsRepository.js
           node --check Repositories/ScheduleChangeRepository.js
           node --check Repositories/SchedulePromotionLedgerRepository.js
@@ -104,6 +106,12 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningBookingConfirmationEfficiency.test.js
+
+      - name: Targeted Telegram direct-ingress POC test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningTelegramDirectIngressPoc.test.js
 
       - name: Targeted Calendar verification test
         shell: bash

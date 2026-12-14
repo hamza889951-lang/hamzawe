@@ -2,6 +2,12 @@
  * Webhook.gs — Meta Cloud / B2 trusted ingress.
  */
 function doPost(e) {
+  // Isolated transport-only proof of concept. It must remain separate from the
+  // live Telegram gateway path until the direct transport passes staging tests.
+  if (e && e.parameter && e.parameter.channel === 'telegram-direct-poc') {
+    return TelegramDirectIngress.handle(e);
+  }
+
   // Telegram ingress (Telegram gateway contract, batch T4 / A13).
   // The Telegram Worker posts to this same Web App with ?channel=telegram.
   // Those envelopes never reach the WhatsApp parser: they are signed with a
