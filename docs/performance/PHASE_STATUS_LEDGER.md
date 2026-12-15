@@ -19,16 +19,16 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 | Main HEAD | VERIFIED: `91bf7c1938501980a81cc76af12ae5e4c2aa9f09`, matches r3 historical baseline. |
 | Latest main commit | VERIFIED: merge PR #116, dated 2026-12-12. |
 | Repository permission | VERIFIED: linked GitHub identity has admin/maintain/push permissions. |
-| Open PR inventory | VERIFIED: 10 open PRs at inspection; #96, #88, #80, #77, #68, #63, #62, #60, #53, #52. Refresh before phase implementation. |
-| CI baseline | VERIFIED: Hardening Regression run #1840 passed on the baseline SHA using Node 20.20.2 and `TZ=Asia/Baghdad`. This does not replace the required full Node 20/22 baseline rerun. |
+| Open PR inventory | VERIFIED on 2026-12-15: 11 open PRs including this PR #117; #117, #96, #88, #80, #77, #68, #63, #62, #60, #53, #52. |
+| CI baseline | VERIFIED: Hardening Regression run #1840 passed on the baseline SHA using Node 20.20.2 and `TZ=Asia/Baghdad`. Fresh full Hardening Regression run #1845 passed on the execution branch SHA `63b535a5f7efac5c1d641821c2e15c1b35c2d4c4` on Node 20.20.2 and Node 22.23.5, both with `TZ=Asia/Baghdad`; targeted suites, full `Hardening*.test.js` loop, and Cloudflare WhatsApp Worker unit test completed successfully. |
 | M4F/M4G baseline | VERIFIED from run #1840: HardeningM4F 103/103 and HardeningM4G 62/62 passed. Earlier failures must not be attributed to current code without reproduction. |
-| Node 20 full local rerun | UNKNOWN / NOT RUN in this execution environment. |
-| Node 22 full rerun | UNKNOWN / NOT RUN. |
-| SYSTEM_LOG claim-failure review | PENDING: inspect available staging export and record the observed time coverage and exact matching failure counts. No inference of absence outside retained coverage. |
+| Node 20 full suite | VERIFIED by GitHub Actions run #1845 on Node 20.20.2; this is a CI run, not a local run. |
+| Node 22 full suite | VERIFIED by GitHub Actions run #1845 on Node 22.23.5; this is a CI run, not a local run. |
+| SYSTEM_LOG claim-failure review | VERIFIED within the supplied Clinic B (6).pdf staging export: no text matches for `WEBHOOK_CLAIM_FAILED`, `TELEGRAM_CLAIM_FAILED`, or `LOCK_TIMEOUT` in the exported SYSTEM_LOG. The visible log window spans 2026-11-08 through 2026-12-14. This is zero observed in that export only; it does not prove absence outside that retention/export window. Other parse/identity/send errors are present and are not claim failures. |
 | Triggers | OWNER-REPORTED: one Scheduler trigger at 01:00 and one Retention trigger at 02:00 (Asia/Baghdad assumed from the owner context); not independently inspected in Apps Script UI. |
 | AttendanceAudit | OWNER-REPORTED: sheet is empty; absence of data rows in the export is expected. Do not classify as missing. |
 | Apps Script deployment | OWNER-REPORTED: latest main was synchronized and deployed as latest Apps Script version. Deployment version/ID was not independently inspected. |
-| Sheet row counts | PARTIAL: r2 staging export reported approximately Availability 1,670 rows, SYSTEM_LOG 380 rows, AttendanceAudit empty, and Availability horizon about 47 days. These are staging-export observations, not production measurements. Current Settings row count and fresh counts remain pending. |
+| Sheet row counts | PARTIAL / staging export: approximately Availability 1,670 rows, SYSTEM_LOG 380 rows, Settings one data row, AttendanceAudit empty; Availability horizon about 47 days. AttendanceAudit emptiness is also OWNER-REPORTED. These are export observations, not production measurements; no fresh live count was taken. |
 | B0 L1 operation counters | PENDING: no deterministic before-counts captured yet. |
 | B0 L2/L3 latency | PENDING: no fresh valid baseline windows captured; do not claim a timing improvement. |
 | P1-O decision | NOT APPROVED. It remains excluded unless the owner separately authorizes it in writing. |
