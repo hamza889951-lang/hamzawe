@@ -31,11 +31,13 @@ var PerfProbes = (function() {
     },
     SpreadsheetApp: {
       openById: 'Spreadsheet',
-      getActiveSpreadsheet: 'Spreadsheet'
+      getActiveSpreadsheet: 'Spreadsheet',
+      flush: null
     },
     Spreadsheet: {
       getSheetByName: 'Sheet',
-      insertSheet: 'Sheet'
+      insertSheet: 'Sheet',
+      getSheets: 'Sheets'
     },
     Sheet: {
       getDataRange: 'Range',
@@ -107,6 +109,7 @@ var PerfProbes = (function() {
     }
     if (visited.indexOf(target) !== -1) return;
     visited.push(target);
+    if (state.patchedGroups.indexOf(group) === -1) state.patchedGroups.push(group);
 
     var definitions = METHODS[group];
     if (!definitions) return;
@@ -131,7 +134,11 @@ var PerfProbes = (function() {
 
         var childGroup = definitions[method];
         if (childGroup && result && (typeof result === 'object' || typeof result === 'function')) {
-          patchObject(result, childGroup, state, undo, visited);
+          if (Array.isArray(result) && childGroup === 'Sheets') {
+            result.forEach(function(child) { patchObject(child, 'Sheet', state, undo, visited); });
+          } else {
+            patchObject(result, childGroup, state, undo, visited);
+          }
         }
         return result;
       };
@@ -182,6 +189,7 @@ var PerfProbes = (function() {
     var state = {
       runtime: runtime,
       totalCalls: 0,
+      patchedGroups: [],
       counts: {},
       methods: {},
       methodDurationMs: {},
@@ -226,7 +234,7 @@ var PerfProbes = (function() {
         methodDurationMs: state.methodDurationMs,
         coverage: {
           requiredGroups: REQUIRED_GROUPS.slice(),
-          patchedGroups: REQUIRED_GROUPS.slice(),
+          patchedGroups: state.patchedGroups.slice(),
           persisted: false
         }
       };
@@ -325,8 +333,8 @@ var PerfProbes = (function() {
       secondRuntime.PropertiesService.getScriptProperties().getProperty('synthetic-key');
     });
 
-    if (first.totalCalls !== 10) throw new Error('PERF_PROBE_SELF_TEST_FIRST_COUNT:' + first.totalCalls);
-    if (second.totalCalls !== 3) throw new Error('PERF_PROBE_SELF_TEST_SECOND_COUNT:' + second.totalCalls);
+    if (first.totalCalls !== 8) throw new Error('PERF_PROBE_SELF_TEST_FIRST_COUNT:' + first.totalCalls);
+    if (second.totalCalls !== 2) throw new Error('PERF_PROBE_SELF_TEST_SECOND_COUNT:' + second.totalCalls);
     if (second.counts.SpreadsheetApp) throw new Error('PERF_PROBE_SELF_TEST_STATE_LEAK');
     if (firstRuntime.SpreadsheetApp.openById.name === 'wrapped') throw new Error('PERF_PROBE_SELF_TEST_RESTORE_FAILED');
     return {
