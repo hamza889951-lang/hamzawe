@@ -120,13 +120,24 @@ Before claiming a task is complete:
 - verify timezone/date handling when relevant
 - verify no protected contract was accidentally changed
 
-Never claim that changes were pushed, deployed, or live-tested.
+Never claim that changes were pushed, deployed, or live-tested unless the corresponding operation was actually completed and independently verified.
 
-The owner handles:
-- git commit/push
-- Apps Script deployment
-- trigger configuration
-- live testing
+## Repository Execution Authority
+
+By the owner's explicit authorization dated 2026-12-15, the agent may create
+branches, commits, push changes, and open pull requests in this repository
+when those actions are within the approved task scope. No additional
+case-by-case authorization is required for these repository operations.
+
+This repository authority includes merging pull requests when the approved
+task scope, applicable review requirements, and verification gates have
+passed. Do not bypass failing checks, force-merge, or merge before required
+evidence is available.
+
+This repository authority does NOT authorize production operations. Apps Script
+or Worker deployment, clasp push, production Sheets/data changes, secrets or
+environment changes, trigger configuration, and live production tests remain
+outside scope unless separately and explicitly authorized.
 
 ## Communication
 

@@ -8,10 +8,15 @@ on:
       - 'fix/**'
       - 'ci/**'
       - 'feat/**'
+      - 'perf/**'
 
 jobs:
   hardening:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20', '22']
     env:
       TZ: Asia/Baghdad
     steps:
@@ -23,7 +28,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ matrix.node-version }}
+
+      - name: Report runtime
+        run: |
+          node --version
+          npm --version
 
       - name: Syntax checks
         shell: bash
