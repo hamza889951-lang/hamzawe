@@ -29,20 +29,20 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 | AttendanceAudit | OWNER-REPORTED: sheet is empty; absence of data rows in the export is expected. Do not classify as missing. |
 | Apps Script deployment | OWNER-REPORTED: latest main was synchronized and deployed as latest Apps Script version. Deployment version/ID was not independently inspected. |
 | Sheet row counts | PARTIAL / staging export: approximately Availability 1,670 rows, SYSTEM_LOG 380 rows, Settings one data row, AttendanceAudit empty; Availability horizon about 47 days. AttendanceAudit emptiness is also OWNER-REPORTED. These are export observations, not production measurements; no fresh live count was taken. |
-| B0 L1 operation counters | PENDING: diagnostic probe implemented on `perf/p1-a-sheets-io`; synthetic isolation test and Node 20/22 CI validation are pending for this PR. No staging samples captured yet. |
+| B0 L1 operation counters | VERIFIED: probe self-test and `HardeningPerfP1Probes.test.js` passed in CI run #1868 on Node 20 and Node 22. No staging samples captured yet. |
 | B0 L2/L3 latency | PENDING: no fresh valid baseline windows captured; probe guide keeps Apps Script Executions (L2) and user send-to-reply (L3) separate. |
 | P1-O decision | NOT APPROVED. It remains excluded unless the owner separately authorizes it in writing. |
 | Phase Status Ledger | CREATED and maintained in `docs/performance/PHASE_STATUS_LEDGER.md`. |
 
 ### G0 exit criteria still outstanding
 
-1. Run the complete relevant `tests/` suite on Node 20 with `TZ=Asia/Baghdad` and record SHA, runtime/tool versions, and complete results.
-2. Run the complete suite on Node 22 to interpret the historical failures; record the exact failing tests and causes without attributing them to new changes.
-3. Complete the claim-failure inspection against the available staging export and record its retention/time-coverage limitation.
-4. Capture fresh staging B0 sheet sizes, deterministic L1 counters, and valid L2/L3 timing windows, clearly separated from production.
-5. Refresh the open PR/CI inventory and verify workflow/branch protections before Phase 1.
+1. ~~Run the complete relevant `tests/` suite on Node 20 and Node 22 with `TZ=Asia/Baghdad`.~~ Passed in CI #1845/#1846 and again post-merge in #1855; current probe PR CI #1868 also passed both runtimes.
+2. ~~Complete the claim-failure inspection against the available staging export.~~ No matching claim-failure or `LOCK_TIMEOUT` strings found in the supplied export's 2026-11-08..2026-12-14 SYSTEM_LOG window; limitation is recorded above.
+3. Capture fresh staging B0 sheet sizes, deterministic L1 counters using `diagnostics/PerfProbes.js`, and valid L2/L3 timing windows for scenarios S1-S6 (per applicable channel, cold/warm, n≥30), clearly separated from production. Probe code and guide are in PR #118; no staging samples have been captured.
+4. Directly verify Apps Script Triggers and deployment Version/ID; the owner reports two triggers and the latest deployment, but direct Apps Script UI evidence remains absent.
+5. Refresh the open PR/CI inventory and verify branch protection/workflow configuration immediately before Phase 1.
 
-No performance implementation phase is authorized to start until G0 passes. The owner has authorized repository execution and gated PR merges; this does not waive the contract's evidence and phase gates.
+G0 remains IN_PROGRESS until items 3–5 are evidenced. No P1 implementation starts before G0 passes.
 
 ## Phase 1
 
