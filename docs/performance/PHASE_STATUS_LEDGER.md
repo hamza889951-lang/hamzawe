@@ -38,7 +38,7 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 
 1. ~~Run the complete relevant `tests/` suite on Node 20 and Node 22 with `TZ=Asia/Baghdad`.~~ Passed in CI #1845/#1846 and again post-merge in #1855; current probe PR CI #1868 also passed both runtimes.
 2. ~~Complete the claim-failure inspection against the available staging export.~~ No matching claim-failure or `LOCK_TIMEOUT` strings found in the supplied export's 2026-11-08..2026-12-14 SYSTEM_LOG window; limitation is recorded above.
-3. Capture fresh staging B0 sheet sizes, deterministic L1 counters using `diagnostics/PerfProbes.js`, and valid L2/L3 timing windows for scenarios S1-S6 (per applicable channel, cold/warm, n≥30), clearly separated from production. Probe code and guide are in PR #118; no staging samples have been captured.
+3. Capture fresh staging B0 sheet sizes, deterministic L1 counters using `diagnostics/PerfProbes.js`, and valid L2/L3 timing windows for scenarios S1-S6 (per applicable channel, cold/warm, n≥30), clearly separated from production. Probe code and guide merged in PR #118 (`0f6df53e437a729c2fcb1be3677e59248ac05c4b`); Hardening Regression #1870 passed on Node 20 and Node 22. The diagnostic file is repository code only and has not been synced/deployed to Apps Script; no staging samples have been captured.
 4. Directly verify Apps Script Triggers and deployment Version/ID; the owner reports two triggers and the latest deployment, but direct Apps Script UI evidence remains absent.
 5. Refresh the open PR/CI inventory and verify branch protection/workflow configuration immediately before Phase 1.
 
@@ -48,11 +48,11 @@ G0 remains IN_PROGRESS until items 3–5 are evidenced. No P1 implementation sta
 
 ### B0 probe preparation (precondition work; not a performance optimization)
 
-- Branch: `perf/p1-a-sheets-io`.
+- Branch: `perf/p1-a-sheets-io`; PR #118 MERGED at `0f6df53e437a729c2fcb1be3677e59248ac05c4b`.
 - Added `diagnostics/PerfProbes.js`: explicit callback-only, invocation-local counters; no automatic entrypoint wiring, persistence, Sheets writes, log writes, or patient-data capture.
 - Added `tests/HardeningPerfP1Probes.test.js` and a Node 20/22 CI step.
 - Added `docs/performance/B0_PROBE_GUIDE.md` documenting the six scenarios, safe/unsafe operational cautions, sample metadata, L1/L2/L3 separation, and interpretation limits.
-- This preparation does not start P1-A. G0 remains IN_PROGRESS until B0 evidence and direct Apps Script deployment/trigger verification are complete.
+- This preparation does not start P1-A. PR #118 CI #1870 passed Node 20 and Node 22. The probe has not been synced/deployed or executed on Apps Script staging. G0 remains IN_PROGRESS until B0 evidence and direct Apps Script deployment/trigger verification are complete.
 
 
 | Workstream | Status | Proposed branch | Gate |
