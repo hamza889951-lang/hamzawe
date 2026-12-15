@@ -505,8 +505,8 @@ test('IT-11: doGet بالمفتاح الصحيح يخدم ملف QueueUI الم�
 // ═════════════════════════════════════════════════════════════
 
 // P4 (AttendanceService)، P3 (BusNumberCalculator)، CI، P9 (PROJECT_CONTEXT.md)،
-// and the shared Router numeric-input normalization added for cross-channel text input.
-const ALLOWED_MODIFIED = ['.github/workflows/hardening-regression.yml', 'Application/ActiveAppointmentReconciliationService.js', 'Application/AttendanceService.js', 'Application/B6LifecycleService.js', 'Application/PatientBookingRecoveryService.js', 'Application/PatientRescheduleService.js', 'AppointmentRepository.js', 'BusNumberCalculator.js', 'Changeservice.js', 'Core/Router.js', 'PROJECT_CONTEXT.md', 'tests/HardeningB1.test.js', 'tests/HardeningB4.test.js', 'tests/HardeningB6.test.js', 'tests/HardeningB6TerminalProof.test.js', 'tests/HardeningPatientBookingRecovery.test.js', 'tests/HardeningPatientRescheduleService.test.js', 'tests/HardeningStaleBookedReconciliation.test.js', 'tests/HardeningTelegramT5Engine.test.js'];
+// shared Router numeric-input normalization, and the owner-approved repository execution policy.
+const ALLOWED_MODIFIED = ['.github/workflows/hardening-regression.yml', 'AGENTS.md', 'Application/ActiveAppointmentReconciliationService.js', 'Application/AttendanceService.js', 'Application/B6LifecycleService.js', 'Application/PatientBookingRecoveryService.js', 'Application/PatientRescheduleService.js', 'AppointmentRepository.js', 'BusNumberCalculator.js', 'Changeservice.js', 'Core/Router.js', 'PROJECT_CONTEXT.md', 'tests/HardeningB1.test.js', 'tests/HardeningB4.test.js', 'tests/HardeningB6.test.js', 'tests/HardeningB6TerminalProof.test.js', 'tests/HardeningPatientBookingRecovery.test.js', 'tests/HardeningPatientRescheduleService.test.js', 'tests/HardeningStaleBookedReconciliation.test.js', 'tests/HardeningTelegramT5Engine.test.js'];
 
 test('IT-12: كل ملفات المستودع الأصلية غير المأذون بتعديلها مطابقة بايتاً للأصل (QM-61) — يتحقق ما لم يتغيّر المانيفست', function() {
   const manifestPath = path.join(__dirname, 'qm1', '_baseline_manifest.json');
