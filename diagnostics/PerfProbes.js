@@ -17,6 +17,7 @@ var PerfProbes = (function() {
     'PropertiesService', 'SpreadsheetApp', 'Spreadsheet', 'Sheet',
     'Range', 'RangeList', 'LockService', 'Lock'
   ];
+  var ROOT_SERVICES = ['PropertiesService', 'SpreadsheetApp', 'LockService'];
 
   var METHODS = {
     PropertiesService: {
@@ -198,7 +199,7 @@ var PerfProbes = (function() {
     var undo = [];
     var visited = [];
     var missing = [];
-    REQUIRED_GROUPS.forEach(function(group) {
+    ROOT_SERVICES.forEach(function(group) {
       if (!runtime[group]) missing.push(group);
     });
     if (missing.length) throw new Error('PERF_PROBE_MISSING_SERVICES:' + missing.join(','));
