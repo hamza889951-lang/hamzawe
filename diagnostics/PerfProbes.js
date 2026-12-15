@@ -297,7 +297,11 @@ var PerfProbes = (function() {
 
   function runSelfTest() {
     function makeRuntime() {
-      var clock = { now: function() { return new Date(Date.now()); } };
+      var tick = 0;
+      var clock = { now: function() {
+        tick++;
+        return { getTime: function() { return tick; }, toISOString: function() { return '2000-01-01T00:00:00.000Z'; } };
+      } };
       var range = {
         getValues: function() { return [[1]]; },
         setValues: function() {},
