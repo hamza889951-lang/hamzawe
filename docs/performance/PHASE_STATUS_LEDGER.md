@@ -1,0 +1,69 @@
+# HAMZAWE Performance Optimization — Phase Status Ledger
+
+Last updated: 2026-12-15
+Master contract: HAMZAWE Performance Optimization Contract r3
+Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
+
+## Owner authorization
+
+- Repository execution authorization: RECORDED — see [OWNER_AUTHORIZATION_2026-12-15.md](./OWNER_AUTHORIZATION_2026-12-15.md).
+- Repository branch/commit/push/PR actions are authorized for the approved r3 task.
+- Production deployment, `clasp push`, production data mutation, secrets/environment changes, trigger changes, live production tests, and automatic merge remain unauthorized.
+
+## G0 — Baseline Freeze
+
+**Status: IN_PROGRESS — NOT PASSED**
+
+| Requirement | Evidence / status |
+|---|---|
+| Main HEAD | VERIFIED: `91bf7c1938501980a81cc76af12ae5e4c2aa9f09`, matches r3 historical baseline. |
+| Latest main commit | VERIFIED: merge PR #116, dated 2026-12-12. |
+| Repository permission | VERIFIED: linked GitHub identity has admin/maintain/push permissions. |
+| Open PR inventory | VERIFIED: 10 open PRs at inspection; #96, #88, #80, #77, #68, #63, #62, #60, #53, #52. Refresh before phase implementation. |
+| CI baseline | VERIFIED: Hardening Regression run #1840 passed on the baseline SHA using Node 20.20.2 and `TZ=Asia/Baghdad`. This does not replace the required full Node 20/22 baseline rerun. |
+| M4F/M4G baseline | VERIFIED from run #1840: HardeningM4F 103/103 and HardeningM4G 62/62 passed. Earlier failures must not be attributed to current code without reproduction. |
+| Node 20 full local rerun | UNKNOWN / NOT RUN in this execution environment. |
+| Node 22 full rerun | UNKNOWN / NOT RUN. |
+| SYSTEM_LOG claim-failure review | PENDING: inspect available staging export and record the observed time coverage and exact matching failure counts. No inference of absence outside retained coverage. |
+| Triggers | OWNER-REPORTED: one Scheduler trigger at 01:00 and one Retention trigger at 02:00 (Asia/Baghdad assumed from the owner context); not independently inspected in Apps Script UI. |
+| AttendanceAudit | OWNER-REPORTED: sheet is empty; absence of data rows in the export is expected. Do not classify as missing. |
+| Apps Script deployment | OWNER-REPORTED: latest main was synchronized and deployed as latest Apps Script version. Deployment version/ID was not independently inspected. |
+| Sheet row counts | PARTIAL: r2 staging export reported approximately Availability 1,670 rows, SYSTEM_LOG 380 rows, AttendanceAudit empty, and Availability horizon about 47 days. These are staging-export observations, not production measurements. Current Settings row count and fresh counts remain pending. |
+| B0 L1 operation counters | PENDING: no deterministic before-counts captured yet. |
+| B0 L2/L3 latency | PENDING: no fresh valid baseline windows captured; do not claim a timing improvement. |
+| P1-O decision | NOT APPROVED. It remains excluded unless the owner separately authorizes it in writing. |
+| Phase Status Ledger | CREATED by this PR because no ledger existed in the repository tree. |
+
+### G0 exit criteria still outstanding
+
+1. Run the complete relevant `tests/` suite on Node 20 with `TZ=Asia/Baghdad` and record SHA, runtime/tool versions, and complete results.
+2. Run the complete suite on Node 22 to interpret the historical failures; record the exact failing tests and causes without attributing them to new changes.
+3. Complete the claim-failure inspection against the available staging export and record its retention/time-coverage limitation.
+4. Capture fresh staging B0 sheet sizes, deterministic L1 counters, and valid L2/L3 timing windows, clearly separated from production.
+5. Refresh the open PR/CI inventory and verify workflow/branch protections before Phase 1.
+
+No performance implementation phase is authorized to start until G0 passes. The owner has authorized repository execution; this does not waive the contract's evidence and phase gates.
+
+## Phase 1
+
+| Workstream | Status | Proposed branch | Gate |
+|---|---|---|---|
+| P1-A — GoogleSheets I/O | NOT_STARTED | `perf/p1-a-sheets-io` | G0 passed; acceptance counters and string-persistence regressions |
+| P1-B — execution-local memoization | NOT_STARTED | `perf/p1-b-sheet-memo` | G0 passed; invalidation and call-count proof |
+| P1-C — claim cleanup snapshot | BLOCKED_ON_MEASUREMENT | `perf/p1-c-claim` | Only if measured `getProperties` P50 is at least 50 ms |
+| P1-D — execution-local Settings snapshot | NOT_STARTED | `perf/p1-d-settings-memo` | G0 passed; execution-local isolation and call-count proof |
+| P1-O — phase timing | NOT_APPROVED | — | Separate written approval required |
+
+## Phase 2
+
+| Workstream | Status | Proposed branch | Gate |
+|---|---|---|---|
+| P2-A — SYSTEM_LOG | BLOCKED_ON_G1; A3 DEFAULT | `perf/p2-a-log` | Keep START/END; A2 requires G1, separate timing evidence, and explicit approval |
+| P2-B — TBC Hub | NOT_STARTED | `perf/p2-b-hub` | G0 passed; TBC command export/import and staging E2E |
+| P2-C — lock/trigger inventory | NOT_STARTED | `perf/p2-c-inventory` | Inventory/documentation only; no operational changes |
+
+## Explicitly out of scope
+
+- P1-E, P1-F, R1, and any retention/PII policy change.
+- Any change to booking, confirmation, cancellation, rescheduling, ownership, idempotency, lock semantics, channel parity, or sheet schemas.
+- New database/storage, shared cache, production data edits, trigger changes, secrets/environment changes, `clasp push`, Apps Script/Worker deployment, or live production tests.
