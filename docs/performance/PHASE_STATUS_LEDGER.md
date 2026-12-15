@@ -29,10 +29,10 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 | AttendanceAudit | OWNER-REPORTED: sheet is empty; absence of data rows in the export is expected. Do not classify as missing. |
 | Apps Script deployment | OWNER-REPORTED: latest main was synchronized and deployed as latest Apps Script version. Deployment version/ID was not independently inspected. |
 | Sheet row counts | PARTIAL / staging export: approximately Availability 1,670 rows, SYSTEM_LOG 380 rows, Settings one data row, AttendanceAudit empty; Availability horizon about 47 days. AttendanceAudit emptiness is also OWNER-REPORTED. These are export observations, not production measurements; no fresh live count was taken. |
-| B0 L1 operation counters | PENDING: no deterministic before-counts captured yet. |
-| B0 L2/L3 latency | PENDING: no fresh valid baseline windows captured; do not claim a timing improvement. |
+| B0 L1 operation counters | PENDING: diagnostic probe implemented on `perf/p1-a-sheets-io`; synthetic isolation test and Node 20/22 CI validation are pending for this PR. No staging samples captured yet. |
+| B0 L2/L3 latency | PENDING: no fresh valid baseline windows captured; probe guide keeps Apps Script Executions (L2) and user send-to-reply (L3) separate. |
 | P1-O decision | NOT APPROVED. It remains excluded unless the owner separately authorizes it in writing. |
-| Phase Status Ledger | CREATED by this PR because no ledger existed in the repository tree. |
+| Phase Status Ledger | CREATED and maintained in `docs/performance/PHASE_STATUS_LEDGER.md`. |
 
 ### G0 exit criteria still outstanding
 
@@ -45,6 +45,15 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 No performance implementation phase is authorized to start until G0 passes. The owner has authorized repository execution and gated PR merges; this does not waive the contract's evidence and phase gates.
 
 ## Phase 1
+
+### B0 probe preparation (precondition work; not a performance optimization)
+
+- Branch: `perf/p1-a-sheets-io`.
+- Added `diagnostics/PerfProbes.js`: explicit callback-only, invocation-local counters; no automatic entrypoint wiring, persistence, Sheets writes, log writes, or patient-data capture.
+- Added `tests/HardeningPerfP1Probes.test.js` and a Node 20/22 CI step.
+- Added `docs/performance/B0_PROBE_GUIDE.md` documenting the six scenarios, safe/unsafe operational cautions, sample metadata, L1/L2/L3 separation, and interpretation limits.
+- This preparation does not start P1-A. G0 remains IN_PROGRESS until B0 evidence and direct Apps Script deployment/trigger verification are complete.
+
 
 | Workstream | Status | Proposed branch | Gate |
 |---|---|---|---|
