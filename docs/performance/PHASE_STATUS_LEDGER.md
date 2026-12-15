@@ -7,8 +7,8 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 ## Owner authorization
 
 - Repository execution authorization: RECORDED — see [OWNER_AUTHORIZATION_2026-12-15.md](./OWNER_AUTHORIZATION_2026-12-15.md).
-- Repository branch/commit/push/PR actions are authorized for the approved r3 task.
-- Production deployment, `clasp push`, production data mutation, secrets/environment changes, trigger changes, live production tests, and automatic merge remain unauthorized.
+- Repository branch/commit/push/PR actions and PR merges after applicable review and verification gates pass are authorized for the approved r3 task. Checks must not be bypassed and force-merges are not authorized.
+- Production deployment, `clasp push`, production data mutation, secrets/environment changes, trigger changes, and live production tests remain unauthorized.
 
 ## G0 — Baseline Freeze
 
@@ -42,7 +42,7 @@ Historical baseline: `main @ 91bf7c1938501980a81cc76af12ae5e4c2aa9f09`
 4. Capture fresh staging B0 sheet sizes, deterministic L1 counters, and valid L2/L3 timing windows, clearly separated from production.
 5. Refresh the open PR/CI inventory and verify workflow/branch protections before Phase 1.
 
-No performance implementation phase is authorized to start until G0 passes. The owner has authorized repository execution; this does not waive the contract's evidence and phase gates.
+No performance implementation phase is authorized to start until G0 passes. The owner has authorized repository execution and gated PR merges; this does not waive the contract's evidence and phase gates.
 
 ## Phase 1
 
