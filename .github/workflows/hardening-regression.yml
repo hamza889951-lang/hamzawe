@@ -108,6 +108,7 @@ jobs:
           node --check Utils/DateUtils.js
           node --check Utils/IdGenerator.js
           node --check tests/HardeningPatientRescheduleService.test.js
+          node --check diagnostics/PerfProbes.js
 
       - name: Targeted Booking confirmation operation-efficiency test
         shell: bash
@@ -234,6 +235,12 @@ jobs:
           node tests/HardeningQM1Entry.test.js
           node tests/HardeningQM1UI.test.js
           node tests/HardeningQM1Integration.test.js
+
+      - name: Targeted B0 Performance Probe contract test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningPerfP1Probes.test.js
 
       - name: Full hardening regression
         shell: bash
