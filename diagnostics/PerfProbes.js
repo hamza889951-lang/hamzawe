@@ -208,6 +208,7 @@ var PerfProbes = (function() {
     var operationStarted;
     var status = 'OK';
     var errorName = null;
+    var instrumentationFailure = false;
 
     try {
       patchObject(runtime.PropertiesService, 'PropertiesService', state, undo, visited);
@@ -218,7 +219,9 @@ var PerfProbes = (function() {
       try {
         callback();
       } catch (error) {
-        status = 'THREW';
+        instrumentationFailure = !!(error && typeof error.message === 'string' &&
+          error.message.indexOf('PERF_PROBE_PATCH_FAILED:') === 0);
+        status = instrumentationFailure ? 'INSTRUMENTATION_FAILED' : 'THREW';
         errorName = error && error.name ? String(error.name).slice(0, 80) : 'Error';
       }
       var durationMs = Math.max(0, nowMs(runtime) - operationStarted);
@@ -236,7 +239,8 @@ var PerfProbes = (function() {
         coverage: {
           requiredGroups: REQUIRED_GROUPS.slice(),
           patchedGroups: state.patchedGroups.slice(),
-          persisted: false
+          persisted: false,
+          complete: !instrumentationFailure
         }
       };
     } finally {
