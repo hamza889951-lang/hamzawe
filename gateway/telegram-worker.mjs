@@ -235,7 +235,7 @@ async function fetchAppsScript(url, envelope, perfTrace) {
       channel: 'TELEGRAM',
       workerTotalMs: Math.max(0, finishedAt - perfTrace.startedAt),
       appsScriptRoundTripMs: Math.max(0, finishedAt - perfStartedAt),
-      appsScriptTimingAvailableInExecutionLog: true
+      appsScriptTraceLogAttempted: true
     }));
   }
   return { acknowledgement: answer };
