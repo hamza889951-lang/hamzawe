@@ -106,6 +106,98 @@ function makeRuntime() {
   };
 }
 
+
+test('single pre-P1 entrypoint simulates Apps Script inventory without side effects', function() {
+  const mutations = { sheet: 0, properties: 0, triggers: 0, deployment: 0 };
+  const sheet = {
+    getLastRow: function() { return 12; },
+    getLastColumn: function() { return 8; },
+    getDataRange: function() { return { getValues: function() { return [['header']]; } }; },
+    getRange: function() { return { getValues: function() { return [['header']]; }, setValue: function() { mutations.sheet++; } }; },
+    appendRow: function() { mutations.sheet++; }
+  };
+  const names = {
+    Availability: sheet,
+    SYSTEM_LOG: sheet,
+    Settings: sheet,
+    ATTENDANCE_AUDIT: sheet
+  };
+  const spreadsheet = {
+    getSheetByName: function(name) { return names[name] || null; },
+    getSpreadsheetTimeZone: function() { return 'Asia/Baghdad'; }
+  };
+  const trigger = {
+    getHandlerFunction: function() { return 'runScheduledTask'; },
+    getEventType: function() { return 'CLOCK'; },
+    getTriggerSource: function() { return 'CLOCK'; }
+  };
+  context.Clock = { now: function() { return new Date('2026-12-16T10:00:00.000Z'); } };
+  context.Session = { getScriptTimeZone: function() { return 'Asia/Baghdad'; } };
+  context.ScriptApp = {
+    getScriptId: function() { return 'synthetic-script-id'; },
+    getProjectTriggers: function() { return [trigger]; },
+    deleteTrigger: function() { mutations.triggers++; },
+    newTrigger: function() { mutations.triggers++; }
+  };
+  context.SpreadsheetApp = {
+    getActiveSpreadsheet: function() { return spreadsheet; },
+    openById: function() { return spreadsheet; }
+  };
+  context.PropertiesService = {
+    getScriptProperties: function() {
+      return {
+        getProperties: function() { return {}; },
+        setProperty: function() { mutations.properties++; }
+      };
+    }
+  };
+  context.LockService = { getScriptLock: function() { return { waitLock: function() {}, releaseLock: function() {} }; } };
+  context.Logger = { log: function(line) { context.__lastDiagnosticLog = line; } };
+
+  const report = context.PERF_PRE_P1_DIAGNOSTIC();
+  assert.strictEqual(report.contract, 'HAMZAWE_PRE_P1_DIAGNOSTIC_R1');
+  assert.strictEqual(report.executionEnvironment, 'APPS_SCRIPT_RUNTIME');
+  assert.strictEqual(report.evidenceProvenance, 'LIVE_RUNTIME_INVENTORY_ONLY');
+  assert.strictEqual(report.timezone, 'Asia/Baghdad');
+  assert.strictEqual(report.spreadsheet.available, true);
+  assert.strictEqual(report.spreadsheet.sheets.Availability.lastRow, 12);
+  assert.strictEqual(report.spreadsheet.sheets.SYSTEM_LOG.lastColumn, 8);
+  assert.strictEqual(report.spreadsheet.sheets.AttendanceAudit.found, true);
+  assert.strictEqual(report.triggers.readable, true);
+  assert.strictEqual(report.triggers.count, 1);
+  assert.strictEqual(report.safety.readOnly, true);
+  assert.strictEqual(report.safety.persisted, false);
+  assert.strictEqual(report.safety.businessOperationsInvoked, false);
+  assert.strictEqual(report.g0.decision, 'G0_BLOCKED');
+  assert.ok(context.__lastDiagnosticLog.indexOf('HAMZAWE_PRE_P1_DIAGNOSTIC_RESULT=') === 0);
+  assert.deepStrictEqual(mutations, { sheet: 0, properties: 0, triggers: 0, deployment: 0 });
+});
+
+test('GitHub simulation evidence is explicitly barred from passing the staging G0 gate', function() {
+  const result = context.HAMZAWE_PRE_P1_DIAGNOSTIC.evaluate({ provenance: 'github_simulation' });
+  assert.strictEqual(result.decision, 'G0_BLOCKED');
+  assert.ok(result.blockers.includes('NON_STAGING_EVIDENCE_CANNOT_PASS_G0'));
+  assert.strictEqual(result.p1AuthorizedByThisReport, false);
+  assert.strictEqual(result.p1O, 'NOT_APPROVED');
+});
+
+test('diagnostic reports missing Apps Script inventory safely and does not throw', function() {
+  context.Clock = { now: function() { return new Date('2026-12-16T10:00:00.000Z'); } };
+  context.Session = { getScriptTimeZone: function() { throw new Error('unavailable'); } };
+  context.ScriptApp = {
+    getScriptId: function() { throw new Error('unavailable'); },
+    getProjectTriggers: function() { throw new Error('unavailable'); }
+  };
+  context.SpreadsheetApp = { getActiveSpreadsheet: function() { throw new Error('unavailable'); } };
+  context.Logger = { log: function() {} };
+  const report = context.PERF_PRE_P1_DIAGNOSTIC();
+  assert.strictEqual(report.timezone, 'UNKNOWN');
+  assert.strictEqual(report.scriptIdAvailable, false);
+  assert.strictEqual(report.spreadsheet.available, false);
+  assert.strictEqual(report.triggers.readable, false);
+  assert.strictEqual(report.g0.decision, 'G0_BLOCKED');
+});
+
 let passed = 0;
 tests.forEach(function(entry) {
   try {
