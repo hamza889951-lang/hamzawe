@@ -256,14 +256,18 @@ function collectNormalizedEvents(payload, expectedIdentity) {
   return result;
 }
 
-async function forwardEvent(event, env) {
+async function forwardEvent(event, env, perfTrace) {
+  const perfStartedAt = performance.now();
+  const traceId = perfTrace && perfTrace.traceId ? perfTrace.traceId : null;
   const envelope = await makeEnvelope(
     event,
     Date.now(),
     env.HAMZAWE_GATEWAY_SECRET
   );
 
-  const response = await fetch(env.HAMZAWE_WEBHOOK_URL, {
+  const target = new URL(env.HAMZAWE_WEBHOOK_URL);
+  if (traceId) target.searchParams.set('perf_trace', traceId);
+  const response = await fetch(target.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(envelope)
@@ -279,6 +283,18 @@ async function forwardEvent(event, env) {
     );
   }
 
+  if (traceId) {
+    await response.text();
+    const finishedAt = performance.now();
+    console.log(JSON.stringify({
+      event: 'HAMZAWE_PERF_TRACE_WORKER',
+      traceId: traceId,
+      channel: 'WHATSAPP',
+      workerTotalMs: Math.max(0, finishedAt - perfTrace.startedAt),
+      appsScriptRoundTripMs: Math.max(0, finishedAt - perfStartedAt),
+      appsScriptTimingAvailableInExecutionLog: true
+    }));
+  }
   return response;
 }
 
@@ -290,6 +306,7 @@ function jsonResponse(status, payload) {
 }
 
 async function handleWebhook(request, env) {
+  const perfRequestStartedAt = performance.now();
   if (request.method === 'GET') {
     const url = new URL(request.url);
     const mode = url.searchParams.get('hub.mode');
@@ -340,7 +357,9 @@ async function handleWebhook(request, env) {
 
   for (const event of events.messages) {
     if (!event.messageId || !event.phone) continue;
-    await forwardEvent(event, env);
+    const perfTrace = env.HAMZAWE_PERF_DIAGNOSTICS === 'true'
+      ? { traceId: crypto.randomUUID(), startedAt: perfRequestStartedAt } : null;
+    await forwardEvent(event, env, perfTrace);
   }
 
   if (events.statuses.length) {
