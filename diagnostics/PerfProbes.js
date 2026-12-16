@@ -498,11 +498,13 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
     var cells = Array.isArray(e.cells) ? e.cells : [];
     var expectedCells = [];
     SCENARIOS.forEach(function(scenario) {
-      ['WhatsApp', 'Telegram'].forEach(function(channel) {
-        STATES.forEach(function(state) {
-          expectedCells.push(scenario + '|' + channel + '|' + state);
+      if (scenario !== 'S5' && scenario !== 'S6') {
+        ['WhatsApp', 'Telegram'].forEach(function(channel) {
+          STATES.forEach(function(state) {
+            expectedCells.push(scenario + '|' + channel + '|' + state);
+          });
         });
-      });
+      }
       if (scenario === 'S5' || scenario === 'S6') {
         STATES.forEach(function(state) {
           expectedCells.push(scenario + '|Queue|' + state);
