@@ -1,7 +1,7 @@
 /**
  * Webhook.gs — Meta Cloud / B2 trusted ingress.
  */
-function doPost(e) {
+function HAMZAWE_DOPOST_INTERNAL_(e) {
   // Telegram ingress (Telegram gateway contract, batch T4 / A13).
   // The Telegram Worker posts to this same Web App with ?channel=telegram.
   // Those envelopes never reach the WhatsApp parser: they are signed with a
@@ -190,5 +190,29 @@ function doPost(e) {
       });
     } catch (logErr) {}
     return ContentService.createTextOutput('ERROR_LOGGED');
+  }
+}
+
+
+/**
+ * Optional request-scoped latency trace. Disabled for ordinary traffic.
+ * Worker adds perf_trace only when staging diagnostics are explicitly enabled.
+ */
+function doPost(e) {
+  var traceId = e && e.parameter ? String(e.parameter.perf_trace || '') : '';
+  if (!/^[a-f0-9-]{36}$/i.test(traceId)) {
+    return HAMZAWE_DOPOST_INTERNAL_(e);
+  }
+  var startedAt = Clock.now().getTime();
+  try {
+    return HAMZAWE_DOPOST_INTERNAL_(e);
+  } finally {
+    try {
+      Logger.log('HAMZAWE_PERF_TRACE_GAS=' + JSON.stringify({
+        traceId: traceId,
+        channel: e && e.parameter && e.parameter.channel === 'telegram' ? 'TELEGRAM' : 'WHATSAPP',
+        appScriptDurationMs: Math.max(0, Clock.now().getTime() - startedAt)
+      }));
+    } catch (diagnosticError) {}
   }
 }

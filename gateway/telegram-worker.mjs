@@ -193,7 +193,13 @@ function normalizeTelegramUpdate(update, nowMs, env) {
  * Apps Script ContentService responds via a one-time script.googleusercontent.com
  * URL. Follow the redirect explicitly as GET; never re-POST the webhook body.
  */
-async function fetchAppsScript(url, envelope) {
+async function fetchAppsScript(url, envelope, perfTrace) {
+  const perfStartedAt = performance.now();
+  if (perfTrace && perfTrace.traceId) {
+    const target = new URL(url);
+    target.searchParams.set('perf_trace', perfTrace.traceId);
+    url = target.toString();
+  }
   let response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -221,11 +227,22 @@ async function fetchAppsScript(url, envelope) {
   if (answer !== 'OK' && answer !== 'IGNORED' && answer !== 'ERROR_LOGGED') {
     throw Object.assign(new Error('Apps Script returned an unexpected acknowledgement'), { code: 'INVALID_GAS_ACK' });
   }
+  if (perfTrace && perfTrace.traceId) {
+    const finishedAt = performance.now();
+    console.log(JSON.stringify({
+      event: 'HAMZAWE_PERF_TRACE_WORKER',
+      traceId: perfTrace.traceId,
+      channel: 'TELEGRAM',
+      workerTotalMs: Math.max(0, finishedAt - perfTrace.startedAt),
+      appsScriptRoundTripMs: Math.max(0, finishedAt - perfStartedAt),
+      appsScriptTraceLogAttempted: true
+    }));
+  }
   return { acknowledgement: answer };
 }
 
-async function forwardEnvelope(envelope, env) {
-  return fetchAppsScript(forwardTarget(env), envelope);
+async function forwardEnvelope(envelope, env, perfTrace) {
+  return fetchAppsScript(forwardTarget(env), envelope, perfTrace);
 }
 
 async function answerCallbackQuery(callbackQueryId, env) {
@@ -241,6 +258,7 @@ async function answerCallbackQuery(callbackQueryId, env) {
 }
 
 async function handleTelegramWebhook(request, env, nowMs) {
+  const perfRequestStartedAt = performance.now();
   if (request.method !== 'POST') return jsonResponse(405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
   const suppliedSecret = request.headers.get('x-telegram-bot-api-secret-token') || '';
   if (!constantTimeEqual(suppliedSecret, env.TELEGRAM_WEBHOOK_SECRET)) {
@@ -258,7 +276,9 @@ async function handleTelegramWebhook(request, env, nowMs) {
   if (normalized.ignored) return jsonResponse(200, { ok: true, accepted: false, reason: normalized.ignored });
 
   const envelope = await makeEnvelope(normalized.event, nowMs, env.TELEGRAM_GATEWAY_SECRET);
-  const forwarded = await forwardEnvelope(envelope, env);
+  const perfTrace = env.HAMZAWE_PERF_DIAGNOSTICS === 'true'
+    ? { traceId: crypto.randomUUID(), startedAt: perfRequestStartedAt } : null;
+  const forwarded = await forwardEnvelope(envelope, env, perfTrace);
   if (normalized.callbackQueryId) {
     try { await answerCallbackQuery(normalized.callbackQueryId, env); }
     catch (error) {
@@ -423,6 +443,7 @@ function normalizeHubUpdate(update, hubTimestampMs, env) {
 }
 
 async function handleHubRequest(request, env, nowMs) {
+  const perfRequestStartedAt = performance.now();
   if (request.method !== 'POST') return jsonResponse(405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
   const raw = await request.arrayBuffer();
   if (raw.byteLength > MAX_BODY_BYTES) return jsonResponse(413, { ok: false, error: 'BODY_TOO_LARGE' });
@@ -446,7 +467,9 @@ async function handleHubRequest(request, env, nowMs) {
   if (!normalized.ok) return jsonResponse(400, { ok: false, error: normalized.code });
   if (normalized.ignored) return jsonResponse(200, { ok: true, forwarded: false, reason: normalized.ignored });
   const envelope = await makeEnvelope(normalized.event, nowMs, env.TELEGRAM_GATEWAY_SECRET);
-  const forwarded = await forwardEnvelope(envelope, env);
+  const perfTrace = env.HAMZAWE_PERF_DIAGNOSTICS === 'true'
+    ? { traceId: crypto.randomUUID(), startedAt: perfRequestStartedAt } : null;
+  const forwarded = await forwardEnvelope(envelope, env, perfTrace);
   return jsonResponse(200, { ok: true, forwarded: true, appsScriptAck: forwarded.acknowledgement });
 }
 
