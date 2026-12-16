@@ -375,3 +375,259 @@ var PerfProbes = (function() {
 function PERF_PROBE_SELF_TEST() {
   return PerfProbes.selfTest();
 }
+
+
+/**
+ * Single-entry pre-P1 diagnostic orchestrator.
+ *
+ * Run PERF_PRE_P1_DIAGNOSTIC() once for the automatic, read-only runtime
+ * inventory. GitHub tests execute this same entrypoint against Apps Script
+ * service mocks. Synthetic CI evidence is never accepted as staging evidence
+ * and cannot satisfy the G0 production-performance gate.
+ *
+ * This utility never invokes business flows, writes Sheets/Properties,
+ * changes triggers, deploys code, or persists diagnostic samples.
+ */
+var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
+  'use strict';
+
+  var REQUIRED_SHEETS = [
+    { key: 'Availability', names: ['Availability'] },
+    { key: 'SYSTEM_LOG', names: ['SYSTEM_LOG'] },
+    { key: 'Settings', names: ['Settings'] },
+    { key: 'AttendanceAudit', names: ['ATTENDANCE_AUDIT', 'AttendanceAudit'] }
+  ];
+  var CHANNELS = ['WhatsApp', 'Telegram', 'Queue'];
+  var STATES = ['cold', 'warm'];
+  var SCENARIOS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+
+  function safeCall(fn, fallback) {
+    try { return fn(); } catch (error) { return fallback; }
+  }
+
+  function readInventory(evidence) {
+    var report = {
+      contract: 'HAMZAWE_PRE_P1_DIAGNOSTIC_R1',
+      executionEnvironment: 'APPS_SCRIPT_RUNTIME',
+      evidenceProvenance: 'LIVE_RUNTIME_INVENTORY_ONLY',
+      capturedAt: (typeof Clock !== 'undefined' && Clock.now)
+        ? Clock.now().toISOString() : 'UNKNOWN',
+      timezone: safeCall(function() {
+        return Session.getScriptTimeZone();
+      }, 'UNKNOWN'),
+      scriptIdAvailable: safeCall(function() {
+        return !!ScriptApp.getScriptId();
+      }, false),
+      spreadsheet: { available: false, sheets: {} },
+      triggers: { readable: false, count: null, items: [] },
+      deployment: {
+        version: 'NOT_READABLE_FROM_RUNTIME',
+        sha: 'NOT_READABLE_FROM_RUNTIME',
+        note: 'Enter and verify deployment Version/ID in the external evidence object.'
+      },
+      safety: {
+        readOnly: true,
+        persisted: false,
+        businessOperationsInvoked: false,
+        triggerMutation: false,
+        deploymentMutation: false
+      }
+    };
+
+    var ss = safeCall(function() {
+      if (typeof GoogleSheets !== 'undefined' &&
+          GoogleSheets && typeof GoogleSheets._openSpreadsheet === 'function') {
+        return GoogleSheets._openSpreadsheet();
+      }
+      return SpreadsheetApp.getActiveSpreadsheet();
+    }, null);
+
+    if (ss) {
+      report.spreadsheet.available = true;
+      REQUIRED_SHEETS.forEach(function(definition) {
+        var foundName = null;
+        var sheet = null;
+        for (var i = 0; i < definition.names.length; i++) {
+          sheet = safeCall(function() {
+            return ss.getSheetByName(definition.names[i]);
+          }, null);
+          if (sheet) {
+            foundName = definition.names[i];
+            break;
+          }
+        }
+        report.spreadsheet.sheets[definition.key] = sheet ? {
+          found: true,
+          physicalName: foundName,
+          lastRow: safeCall(function() { return sheet.getLastRow(); }, null),
+          lastColumn: safeCall(function() { return sheet.getLastColumn(); }, null)
+        } : { found: false, physicalName: null, lastRow: null, lastColumn: null };
+      });
+      report.spreadsheet.timeZone = safeCall(function() {
+        return ss.getSpreadsheetTimeZone();
+      }, 'UNKNOWN');
+    }
+
+    var triggers = safeCall(function() {
+      return ScriptApp.getProjectTriggers();
+    }, null);
+    if (triggers) {
+      report.triggers.readable = true;
+      report.triggers.count = triggers.length;
+      report.triggers.items = triggers.map(function(trigger) {
+        return {
+          handler: safeCall(function() { return trigger.getHandlerFunction(); }, 'UNKNOWN'),
+          eventType: safeCall(function() { return String(trigger.getEventType()); }, 'UNKNOWN'),
+          source: safeCall(function() { return String(trigger.getTriggerSource()); }, 'UNKNOWN')
+        };
+      });
+    }
+    report.g0 = evaluate(evidence || {});
+    return report;
+  }
+
+  function validateSample(sample) {
+    if (!sample || sample.contract !== 'HAMZAWE_PERF_B0_R3') return false;
+    if (sample.status !== 'OK' || sample.coverage?.complete !== true) return false;
+    if (!sample.coverage.patchedGroups ||
+        sample.coverage.patchedGroups.indexOf('SpreadsheetApp') === -1) return false;
+    if (!(sample.totalCalls > 0) || !(sample.durationMs >= 0)) return false;
+    return true;
+  }
+
+  function evaluate(evidence) {
+    var e = evidence || {};
+    var blockers = [];
+    if (e.provenance !== 'staging_runtime') blockers.push('NON_STAGING_EVIDENCE_CANNOT_PASS_G0');
+    var cells = Array.isArray(e.cells) ? e.cells : [];
+    var expectedCells = [];
+    SCENARIOS.forEach(function(scenario) {
+      if (scenario !== 'S5' && scenario !== 'S6') {
+        ['WhatsApp', 'Telegram'].forEach(function(channel) {
+          STATES.forEach(function(state) {
+            expectedCells.push(scenario + '|' + channel + '|' + state);
+          });
+        });
+      }
+      if (scenario === 'S5' || scenario === 'S6') {
+        STATES.forEach(function(state) {
+          expectedCells.push(scenario + '|Queue|' + state);
+        });
+      }
+    });
+
+    var seen = {};
+    cells.forEach(function(cell) {
+      var key = [cell.scenario, cell.channel, cell.coldWarm].join('|');
+      if (SCENARIOS.indexOf(cell.scenario) < 0 ||
+          CHANNELS.indexOf(cell.channel) < 0 ||
+          STATES.indexOf(cell.coldWarm) < 0) {
+        blockers.push('INVALID_L1_CELL:' + key);
+        return;
+      }
+      if (seen[key]) {
+        blockers.push('DUPLICATE_L1_CELL:' + key);
+        return;
+      }
+      seen[key] = true;
+      var samples = Array.isArray(cell.samples) ? cell.samples : [];
+      if (samples.length < 30) blockers.push('L1_N_LT_30:' + key);
+      if (!samples.every(validateSample)) blockers.push('L1_INVALID_SAMPLE:' + key);
+      if (!samples.every(function(sample) {
+        return sample.metadata.scenario === cell.scenario &&
+          sample.metadata.channel === cell.channel &&
+          sample.metadata.coldWarm === cell.coldWarm;
+      })) blockers.push('L1_SAMPLE_METADATA_MISMATCH:' + key);
+      if (samples.length && samples.every(validateSample)) {
+        var summary = PerfProbes.summarize(samples);
+        if (!summary.allSamplesSameScenario) blockers.push('L1_MIXED_CELL:' + key);
+      }
+    });
+    expectedCells.forEach(function(key) {
+      if (!seen[key]) blockers.push('L1_CELL_MISSING:' + key);
+    });
+
+    if (e.sheetSizesVerified !== true) blockers.push('FRESH_SHEET_SIZES_NOT_RECORDED');
+    if (e.claimFailuresReviewed !== true) blockers.push('CLAIM_FAILURE_LOG_REVIEW_NOT_CONFIRMED');
+    if (!e.deployment || e.deployment.verified !== true ||
+        !e.deployment.version || !e.deployment.sha) {
+      blockers.push('DEPLOYMENT_VERSION_SHA_NOT_VERIFIED');
+    }
+    if (!e.triggers || e.triggers.verified !== true ||
+        e.triggers.expectedCount !== e.triggers.actualCount) {
+      blockers.push('TRIGGER_INVENTORY_NOT_VERIFIED');
+    }
+    if (!e.github || e.github.headVerified !== true ||
+        e.github.openPrInventoryRefreshed !== true ||
+        e.github.ciNode20 !== 'success' || e.github.ciNode22 !== 'success' ||
+        e.github.branchProtectionChecked !== true) {
+      blockers.push('GITHUB_HEAD_PR_CI_OR_PROTECTION_EVIDENCE_INCOMPLETE');
+    }
+
+    ['L2', 'L3'].forEach(function(level) {
+      var records = e[level] && Array.isArray(e[level].cells) ? e[level].cells : [];
+      var map = {};
+      records.forEach(function(record) {
+        var key = [record.scenario, record.channel, record.coldWarm].join('|');
+        map[key] = record;
+        if (!Array.isArray(record.ms) || record.ms.length < 30 ||
+            !record.ms.every(function(value) {
+              return typeof value === 'number' && isFinite(value) && value >= 0;
+            })) {
+          blockers.push(level + '_N_LT_30_OR_INVALID:' + key);
+        }
+      });
+      expectedCells.forEach(function(key) {
+        if (!map[key]) blockers.push(level + '_CELL_MISSING:' + key);
+      });
+    });
+
+    return {
+      contract: 'HAMZAWE_PRE_P1_DIAGNOSTIC_R1',
+      decision: blockers.length ? 'G0_BLOCKED' : 'G0_PASS',
+      blockerCount: blockers.length,
+      blockers: blockers,
+      p1AuthorizedByThisReport: false,
+      p1O: 'NOT_APPROVED',
+      note: blockers.length
+        ? 'Do not start P1. Resolve every blocker and rerun evaluation.'
+        : 'Evidence meets the supplied G0 checklist. Obtain explicit phase approval before P1.',
+      evaluatedAt: (typeof Clock !== 'undefined' && Clock.now)
+        ? Clock.now().toISOString() : 'UNKNOWN'
+    };
+  }
+
+  return {
+    run: readInventory,
+    evaluate: evaluate,
+    validateSample: validateSample
+  };
+})();
+
+/** One-click, read-only pre-P1 inventory. Copy the logged JSON report. */
+function PERF_PRE_P1_DIAGNOSTIC() {
+  var report = HAMZAWE_PRE_P1_DIAGNOSTIC.run();
+  Logger.log('HAMZAWE_PRE_P1_DIAGNOSTIC_RESULT=' + JSON.stringify(report));
+  return report;
+}
+
+/**
+ * Capture one L1 sample in the same Apps Script execution as its callback.
+ * The callback is supplied explicitly; this function never selects a
+ * scenario or invokes a business operation itself.
+ */
+function HAMZAWE_PRE_P1_CAPTURE_SAMPLE(metadata, callback) {
+  if (typeof callback !== 'function') {
+    throw new Error('PRE_P1_EXPLICIT_CALLBACK_REQUIRED');
+  }
+  var sample = PerfProbes.measure(metadata, callback);
+  Logger.log('HAMZAWE_PRE_P1_L1_SAMPLE=' + JSON.stringify(sample));
+  return sample;
+}
+
+/** Evaluate a separately captured evidence package; CI fixtures cannot pass G0. */
+function HAMZAWE_PRE_P1_EVALUATE(evidence) {
+  var result = HAMZAWE_PRE_P1_DIAGNOSTIC.evaluate(evidence);
+  Logger.log('HAMZAWE_PRE_P1_G0_DECISION=' + JSON.stringify(result));
+  return result;
+}
