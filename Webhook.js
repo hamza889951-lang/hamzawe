@@ -1,7 +1,7 @@
 /**
  * Webhook.gs — Meta Cloud / B2 trusted ingress.
  */
-function doPost(e) {
+function HAMZAWE_DOPOST_INTERNAL_(e) {
   // Telegram ingress (Telegram gateway contract, batch T4 / A13).
   // The Telegram Worker posts to this same Web App with ?channel=telegram.
   // Those envelopes never reach the WhatsApp parser: they are signed with a
