@@ -529,6 +529,11 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
       var samples = Array.isArray(cell.samples) ? cell.samples : [];
       if (samples.length < 30) blockers.push('L1_N_LT_30:' + key);
       if (!samples.every(validateSample)) blockers.push('L1_INVALID_SAMPLE:' + key);
+      if (!samples.every(function(sample) {
+        return sample.metadata.scenario === cell.scenario &&
+          sample.metadata.channel === cell.channel &&
+          sample.metadata.coldWarm === cell.coldWarm;
+      })) blockers.push('L1_SAMPLE_METADATA_MISMATCH:' + key);
       if (samples.length && samples.every(validateSample)) {
         var summary = PerfProbes.summarize(samples);
         if (!summary.allSamplesSameScenario) blockers.push('L1_MIXED_CELL:' + key);
