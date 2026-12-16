@@ -405,7 +405,7 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
     try { return fn(); } catch (error) { return fallback; }
   }
 
-  function readInventory() {
+  function readInventory(evidence) {
     var report = {
       contract: 'HAMZAWE_PRE_P1_DIAGNOSTIC_R1',
       capturedAt: (typeof Clock !== 'undefined' && Clock.now)
@@ -480,6 +480,7 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
         };
       });
     }
+    report.g0 = evaluate(evidence || {});
     return report;
   }
 
@@ -601,8 +602,8 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
 })();
 
 /** One-click, read-only pre-P1 inventory. Copy the logged JSON report. */
-function PERF_PRE_P1_DIAGNOSTIC() {
-  var report = HAMZAWE_PRE_P1_DIAGNOSTIC.run();
+function PERF_PRE_P1_DIAGNOSTIC(evidence) {
+  var report = HAMZAWE_PRE_P1_DIAGNOSTIC.run(evidence);
   Logger.log('HAMZAWE_PRE_P1_DIAGNOSTIC_RESULT=' + JSON.stringify(report));
   return report;
 }
