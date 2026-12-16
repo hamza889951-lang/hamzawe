@@ -538,6 +538,8 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
       if (!seen[key]) blockers.push('L1_CELL_MISSING:' + key);
     });
 
+    if (e.sheetSizesVerified !== true) blockers.push('FRESH_SHEET_SIZES_NOT_RECORDED');
+    if (e.claimFailuresReviewed !== true) blockers.push('CLAIM_FAILURE_LOG_REVIEW_NOT_CONFIRMED');
     if (!e.deployment || e.deployment.verified !== true ||
         !e.deployment.version || !e.deployment.sha) {
       blockers.push('DEPLOYMENT_VERSION_SHA_NOT_VERIFIED');
@@ -577,6 +579,7 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
       blockerCount: blockers.length,
       blockers: blockers,
       p1AuthorizedByThisReport: false,
+      p1O: 'NOT_APPROVED',
       note: blockers.length
         ? 'Do not start P1. Resolve every blocker and rerun evaluation.'
         : 'Evidence meets the supplied G0 checklist. Obtain explicit phase approval before P1.',
