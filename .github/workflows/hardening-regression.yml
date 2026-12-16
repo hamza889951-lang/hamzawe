@@ -111,6 +111,7 @@ jobs:
           node --check tests/HardeningPatientRescheduleService.test.js
           node --check diagnostics/PerfProbes.js
           node --check tests/HardeningPerfP1Probes.test.js
+          node --check tests/HardeningMessageLatencyTrace.test.js
 
       - name: Targeted Booking confirmation operation-efficiency test
         shell: bash
@@ -243,6 +244,7 @@ jobs:
         run: |
           set -euo pipefail
           node tests/HardeningPerfP1Probes.test.js
+          node tests/HardeningMessageLatencyTrace.test.js
 
       - name: Full hardening regression
         shell: bash
