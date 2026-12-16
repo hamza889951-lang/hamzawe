@@ -9,6 +9,7 @@ on:
       - 'ci/**'
       - 'feat/**'
       - 'perf/**'
+      - 'diagnostics/**'
 
 jobs:
   hardening:
@@ -109,6 +110,7 @@ jobs:
           node --check Utils/IdGenerator.js
           node --check tests/HardeningPatientRescheduleService.test.js
           node --check diagnostics/PerfProbes.js
+          node --check tests/HardeningPerfP1Probes.test.js
 
       - name: Targeted Booking confirmation operation-efficiency test
         shell: bash
@@ -236,7 +238,7 @@ jobs:
           node tests/HardeningQM1UI.test.js
           node tests/HardeningQM1Integration.test.js
 
-      - name: Targeted B0 Performance Probe contract test
+      - name: Targeted B0 and pre-P1 Apps Script simulation tests
         shell: bash
         run: |
           set -euo pipefail
