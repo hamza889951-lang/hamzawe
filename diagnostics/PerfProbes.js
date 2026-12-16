@@ -380,10 +380,10 @@ function PERF_PROBE_SELF_TEST() {
 /**
  * Single-entry pre-P1 diagnostic orchestrator.
  *
- * Run PERF_PRE_P1_DIAGNOSTIC() once for the automatic, read-only staging
- * inventory. Use HAMZAWE_PRE_P1_CAPTURE_SAMPLE(metadata, callback) for each
- * explicitly approved real scenario sample. Supply external evidence to
- * HAMZAWE_PRE_P1_EVALUATE(evidence) for the final G0 gate.
+ * Run PERF_PRE_P1_DIAGNOSTIC() once for the automatic, read-only runtime
+ * inventory. GitHub tests execute this same entrypoint against Apps Script
+ * service mocks. Synthetic CI evidence is never accepted as staging evidence
+ * and cannot satisfy the G0 production-performance gate.
  *
  * This utility never invokes business flows, writes Sheets/Properties,
  * changes triggers, deploys code, or persists diagnostic samples.
@@ -408,6 +408,8 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
   function readInventory(evidence) {
     var report = {
       contract: 'HAMZAWE_PRE_P1_DIAGNOSTIC_R1',
+      executionEnvironment: 'APPS_SCRIPT_RUNTIME',
+      evidenceProvenance: 'LIVE_RUNTIME_INVENTORY_ONLY',
       capturedAt: (typeof Clock !== 'undefined' && Clock.now)
         ? Clock.now().toISOString() : 'UNKNOWN',
       timezone: safeCall(function() {
@@ -496,6 +498,7 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
   function evaluate(evidence) {
     var e = evidence || {};
     var blockers = [];
+    if (e.provenance !== 'staging_runtime') blockers.push('NON_STAGING_EVIDENCE_CANNOT_PASS_G0');
     var cells = Array.isArray(e.cells) ? e.cells : [];
     var expectedCells = [];
     SCENARIOS.forEach(function(scenario) {
@@ -602,8 +605,8 @@ var HAMZAWE_PRE_P1_DIAGNOSTIC = (function() {
 })();
 
 /** One-click, read-only pre-P1 inventory. Copy the logged JSON report. */
-function PERF_PRE_P1_DIAGNOSTIC(evidence) {
-  var report = HAMZAWE_PRE_P1_DIAGNOSTIC.run(evidence);
+function PERF_PRE_P1_DIAGNOSTIC() {
+  var report = HAMZAWE_PRE_P1_DIAGNOSTIC.run();
   Logger.log('HAMZAWE_PRE_P1_DIAGNOSTIC_RESULT=' + JSON.stringify(report));
   return report;
 }
@@ -622,7 +625,7 @@ function HAMZAWE_PRE_P1_CAPTURE_SAMPLE(metadata, callback) {
   return sample;
 }
 
-/** Evaluate the complete external evidence package and emit one G0 decision. */
+/** Evaluate a separately captured evidence package; CI fixtures cannot pass G0. */
 function HAMZAWE_PRE_P1_EVALUATE(evidence) {
   var result = HAMZAWE_PRE_P1_DIAGNOSTIC.evaluate(evidence);
   Logger.log('HAMZAWE_PRE_P1_G0_DECISION=' + JSON.stringify(result));
