@@ -432,9 +432,77 @@ const GoogleSheets = {
     return { updated: keys.length };
   },
 
+  /**
+   * Read only the header row (row 1). The result matches
+   * sheet.getDataRange().getValues()[0] without transferring any data row.
+   * An empty sheet keeps the historical result [''] because getDataRange() of
+   * an empty sheet is the single cell A1 (a zero-width getRange would throw).
+   * An adapter without getLastColumn keeps the original full-range path.
+   */
+  _readHeaderRow: function(sheet) {
+    if (typeof sheet.getLastColumn !== 'function') {
+      return sheet.getDataRange().getValues()[0];
+    }
+    var lastColumn = sheet.getLastColumn();
+    if (!(lastColumn >= 1)) return [''];
+    return sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+  },
+
+  /** 1 -> A, 26 -> Z, 27 -> AA, 702 -> ZZ, 703 -> AAA. */
+  _columnLetter: function(columnNumber) {
+    var n = columnNumber;
+    var letters = '';
+    while (n > 0) {
+      var remainder = (n - 1) % 26;
+      letters = String.fromCharCode(65 + remainder) + letters;
+      n = Math.floor((n - 1) / 26);
+    }
+    return letters;
+  },
+
+  /**
+   * Mark every string cell of one row as plain text so ISO-like strings stay
+   * strings. Contiguous string cells are grouped and sent to Sheets as ONE
+   * RangeList call instead of two service calls per cell. Must run before
+   * setValues. An adapter without getRangeList (lightweight mocks), or a
+   * RangeList failure, falls back to the original per-cell path, which ends in
+   * the same sheet state; a failure of that path is not swallowed.
+   */
+  _setTextFormatForStringCells: function(sheet, rowNumber, rowValues) {
+    var columns = [];
+    for (var i = 0; i < rowValues.length; i++) {
+      if (typeof rowValues[i] === 'string') columns.push(i + 1);
+    }
+    if (columns.length === 0) return;
+
+    if (typeof sheet.getRangeList === 'function') {
+      var a1Notations = [];
+      var start = 0;
+      while (start < columns.length) {
+        var end = start;
+        while (end + 1 < columns.length && columns[end + 1] === columns[end] + 1) end++;
+        var first = this._columnLetter(columns[start]) + rowNumber;
+        a1Notations.push(
+          end === start ? first : first + ':' + this._columnLetter(columns[end]) + rowNumber
+        );
+        start = end + 1;
+      }
+      try {
+        sheet.getRangeList(a1Notations).setNumberFormat('@');
+        return;
+      } catch (error) {
+        // Fall through: re-applying the text format cell by cell is idempotent.
+      }
+    }
+
+    for (var c = 0; c < columns.length; c++) {
+      sheet.getRange(rowNumber, columns[c]).setNumberFormat('@');
+    }
+  },
+
   appendRow: function(sheetName, rowObject) {
     var sheet = this._getSheet(sheetName);
-    var headers = sheet.getDataRange().getValues()[0];
+    var headers = this._readHeaderRow(sheet);
 
     var row = headers.map(function(header) {
       return rowObject.hasOwnProperty(header)
@@ -445,11 +513,7 @@ const GoogleSheets = {
     var nextRow = sheet.getLastRow() + 1;
 
     // Set text format before writing so ISO-like string values remain strings.
-    row.forEach(function(value, index) {
-      if (typeof value === 'string') {
-        sheet.getRange(nextRow, index + 1).setNumberFormat('@');
-      }
-    });
+    this._setTextFormatForStringCells(sheet, nextRow, row);
 
     sheet
       .getRange(nextRow, 1, 1, row.length)
@@ -498,7 +562,7 @@ GoogleSheets.updateBatch = function(sheetName, updates) {
 
 GoogleSheets.getHeaders = function(sheetName) {
   var sheet = GoogleSheets._getSheet(sheetName);
-  return sheet.getDataRange().getValues()[0];
+  return GoogleSheets._readHeaderRow(sheet);
 };
 
 GoogleSheets.appendRows = function(sheetName, rows) {
