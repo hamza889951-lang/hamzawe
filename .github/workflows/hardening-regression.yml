@@ -111,6 +111,13 @@ jobs:
           node --check tests/HardeningPatientRescheduleService.test.js
           node --check diagnostics/PerfProbes.js
           node --check tests/HardeningPerfP1Probes.test.js
+          node --check tests/HardeningPerfP1A.test.js
+
+      - name: Targeted Perf P1 test (Sheets I/O deterministic counters)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/HardeningPerfP1A.test.js
 
       - name: Targeted Booking confirmation operation-efficiency test
         shell: bash
