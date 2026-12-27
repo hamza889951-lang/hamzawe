@@ -23,12 +23,12 @@ Out of scope and untouched: `ensureHeaders`, `updateBatch` and every other funct
 ## Evidence (L1, deterministic)
 
 Counter definition (pinned here for all later P1 items): every function call on `PropertiesService`, `Properties`, `SpreadsheetApp`, `Spreadsheet`, `Sheet`, `Range` and `RangeList` counts once.
-The "before" numbers come from a frozen copy of the pre-P1-A implementation (identical at `91bf7c1` and `ce95df5`) kept inside `tests/HardeningPerfP1A.test.js`.
+The "before" numbers come from a frozen copy of the pre-P1-A implementation (identical at `91bf7c1` and `ce95df5`) kept in `tests/fixtures/GoogleSheets.baseline.txt` (byte-exact, SHA-256 checked by the test).
 
 | Scenario (SYSTEM_LOG, 8 columns, 5 string cells) | Before | After |
 | --- | ---: | ---: |
 | One `appendRow` (one log write) | 19 calls | 12 calls (-36.8%) |
-| START + END (two log writes) | 38 calls | 24 calls (-36.8%) |
+| START + END as two separate executions (two log writes) | 38 calls | 24 calls (-36.8%) |
 | `getHeaders` alone | 6 calls | 7 calls (+1) |
 | Cells transferred by the header read (200 data rows) | 1,608 | 8 |
 

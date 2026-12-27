@@ -1,26 +1,71 @@
 const GoogleSheets = {
+  /**
+   * Execution-local memo (P1-B): the Spreadsheet, the Sheet objects and the
+   * header row of one Apps Script execution. Every execution starts with fresh
+   * global state (see docs/performance/P1_B_EXECUTION_MEMO.md), so this lives
+   * for one execution only. Nothing is persisted (no CacheService, no Script
+   * Properties). Failures and empty sheets are never memoized.
+   * _resetExecutionCache() starts a new "execution" for tests and probes.
+   */
+  _executionCache: {
+    spreadsheet: null,
+    sheets: Object.create(null),
+    headers: Object.create(null)
+  },
+
+  _resetExecutionCache: function() {
+    this._executionCache.spreadsheet = null;
+    this._executionCache.sheets = Object.create(null);
+    this._executionCache.headers = Object.create(null);
+  },
+
+  /**
+   * Drop the memoized header row of one sheet. Call it from every function that
+   * can change or shift row 1. Today that is ensureHeaders (writes row 1) and
+   * deleteRowsByNumbers (may delete row 1). Every other writer is bounded to
+   * data rows: the update functions reject or never reach row 1, and an append
+   * to an empty sheet is safe because an empty sheet is never memoized.
+   */
+  _invalidateHeaders: function(sheetName) {
+    delete this._executionCache.headers[sheetName];
+  },
+
   _openSpreadsheet: function() {
+    var cache = this._executionCache;
+    if (cache.spreadsheet) return cache.spreadsheet;
     var sheetId = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-    return sheetId
+    var spreadsheet = sheetId
       ? SpreadsheetApp.openById(sheetId)
       : SpreadsheetApp.getActiveSpreadsheet();
+    if (spreadsheet) cache.spreadsheet = spreadsheet;
+    return spreadsheet;
   },
 
   _getSheet: function(sheetName) {
+    var cached = this._executionCache.sheets[sheetName];
+    if (cached) return cached;
     var sheet = this._openSpreadsheet().getSheetByName(sheetName);
     if (!sheet) throw new Error('SHEET_NOT_FOUND: ' + sheetName);
+    this._executionCache.sheets[sheetName] = sheet;
     return sheet;
   },
 
   getOrCreateSheet: function(sheetName, headers) {
+    var cached = this._executionCache.sheets[sheetName];
+    if (cached) return cached;
+
     var spreadsheet = this._openSpreadsheet();
     var sheet = spreadsheet.getSheetByName(sheetName);
-    if (sheet) return sheet;
+    if (sheet) {
+      this._executionCache.sheets[sheetName] = sheet;
+      return sheet;
+    }
 
     sheet = spreadsheet.insertSheet(sheetName);
     if (headers && headers.length > 0) {
       sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     }
+    this._executionCache.sheets[sheetName] = sheet;
     return sheet;
   },
 
@@ -34,6 +79,7 @@ const GoogleSheets = {
       return this.getHeaders(sheetName);
     }
 
+    this._invalidateHeaders(sheetName);
     var spreadsheet = this._openSpreadsheet();
     var sheet = spreadsheet.getSheetByName(sheetName);
     if (!sheet) {
@@ -66,6 +112,7 @@ const GoogleSheets = {
 
     if (changed) {
       sheet.getRange(1, 1, 1, merged.length).setValues([merged]);
+      this._invalidateHeaders(sheetName);
     }
 
     return merged;
@@ -439,13 +486,30 @@ const GoogleSheets = {
    * an empty sheet is the single cell A1 (a zero-width getRange would throw).
    * An adapter without getLastColumn keeps the original full-range path.
    */
-  _readHeaderRow: function(sheet) {
+  _readHeaderInfo: function(sheet) {
     if (typeof sheet.getLastColumn !== 'function') {
-      return sheet.getDataRange().getValues()[0];
+      return { headers: sheet.getDataRange().getValues()[0], memoizable: false };
     }
     var lastColumn = sheet.getLastColumn();
-    if (!(lastColumn >= 1)) return [''];
-    return sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+    if (!(lastColumn >= 1)) return { headers: [''], memoizable: false };
+    return { headers: sheet.getRange(1, 1, 1, lastColumn).getValues()[0], memoizable: true };
+  },
+
+  _readHeaderRow: function(sheet) {
+    return this._readHeaderInfo(sheet).headers;
+  },
+
+  /**
+   * Header row of a sheet, memoized for the current execution. Callers must
+   * not mutate the returned array (getHeaders returns a copy). An empty sheet
+   * or an adapter without getLastColumn is never memoized.
+   */
+  _getHeaders: function(sheetName, sheet) {
+    var memo = this._executionCache.headers;
+    if (memo[sheetName]) return memo[sheetName];
+    var info = this._readHeaderInfo(sheet);
+    if (info.memoizable) memo[sheetName] = info.headers;
+    return info.headers;
   },
 
   /** 1 -> A, 26 -> Z, 27 -> AA, 702 -> ZZ, 703 -> AAA. */
@@ -502,7 +566,7 @@ const GoogleSheets = {
 
   appendRow: function(sheetName, rowObject) {
     var sheet = this._getSheet(sheetName);
-    var headers = this._readHeaderRow(sheet);
+    var headers = this._getHeaders(sheetName, sheet);
 
     var row = headers.map(function(header) {
       return rowObject.hasOwnProperty(header)
@@ -562,7 +626,7 @@ GoogleSheets.updateBatch = function(sheetName, updates) {
 
 GoogleSheets.getHeaders = function(sheetName) {
   var sheet = GoogleSheets._getSheet(sheetName);
-  return GoogleSheets._readHeaderRow(sheet);
+  return GoogleSheets._getHeaders(sheetName, sheet).slice();
 };
 
 GoogleSheets.appendRows = function(sheetName, rows) {
@@ -576,6 +640,7 @@ GoogleSheets.appendRows = function(sheetName, rows) {
 };
 
 GoogleSheets.deleteRowsByNumbers = function(sheetName, rowNumbers) {
+  GoogleSheets._invalidateHeaders(sheetName);
   var sheet = GoogleSheets._getSheet(sheetName);
   if (!rowNumbers || rowNumbers.length === 0) return Result.ok({ deleted: 0 });
 
