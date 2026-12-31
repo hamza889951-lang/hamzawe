@@ -1,11 +1,12 @@
 'use strict';
 
 /**
- * P1-A — Google Sheets I/O for GoogleSheets.appendRow / GoogleSheets.getHeaders.
+ * Google Sheets I/O for GoogleSheets.appendRow / getHeaders (P1-A) and the
+ * execution-local memo of Spreadsheet / Sheet / header row (P1-B).
  *
  * Deterministic L1 proof (no timing, no live service):
  *   1. appendRow/getHeaders read ONLY the header row (never getDataRange()).
- *   2. The final sheet state is identical to the pre-P1-A implementation for a
+ *   2. The final sheet state is identical to the pre-P1 implementation for a
  *      wide set of rows (strings, ISO-like strings, digit strings, numbers,
  *      booleans, Dates, null, missing keys, empty sheet, wide sheets).
  *   3. Text format is applied BEFORE setValues, only to string cells, in one
@@ -13,14 +14,21 @@
  *      the original per-cell path and end in the same state.
  *   4. The public GoogleSheets surface is frozen.
  *   5. Service-call counter, before vs after, for the SYSTEM_LOG write.
+ *   6. (P1-B) The Spreadsheet, the Sheet objects and the header row are
+ *      memoized for ONE execution only; every function that can change a
+ *      header or a sheet invalidates the memo; failures and empty sheets are
+ *      never memoized; the final state equals the baseline for mixed
+ *      sequences executed inside a single execution.
  *
  * Counter definition (pinned here, reused by later P1 items): every function
  * call on PropertiesService, Properties, SpreadsheetApp, Spreadsheet, Sheet,
  * Range and RangeList counts once. Property reads are not free of cost, so the
  * Properties object is counted as well.
  *
- * LEGACY_SOURCE below is a frozen copy of the baseline (main @ 91bf7c1)
- * implementation, kept only to measure "before" deterministically.
+ * tests/fixtures/GoogleSheets.baseline.txt is a byte-exact frozen copy of
+ * Infrastructure/GoogleSheets.js at the baseline (main @ 91bf7c1, identical at
+ * ce95df5). It is the oracle for every "before" number and every equivalence
+ * check; its SHA-256 is pinned below.
  */
 
 const assert = require('assert');
@@ -33,36 +41,9 @@ const SOURCE = fs.readFileSync(
   'utf8'
 );
 
-const LEGACY_SOURCE = `
-globalThis.__Legacy = Object.assign({}, GoogleSheets, {
-  appendRow: function(sheetName, rowObject) {
-    var sheet = this._getSheet(sheetName);
-    var headers = sheet.getDataRange().getValues()[0];
-
-    var row = headers.map(function(header) {
-      return rowObject.hasOwnProperty(header)
-        ? rowObject[header]
-        : '';
-    });
-
-    var nextRow = sheet.getLastRow() + 1;
-
-    row.forEach(function(value, index) {
-      if (typeof value === 'string') {
-        sheet.getRange(nextRow, index + 1).setNumberFormat('@');
-      }
-    });
-
-    sheet
-      .getRange(nextRow, 1, 1, row.length)
-      .setValues([row]);
-  },
-  getHeaders: function(sheetName) {
-    var sheet = this._getSheet(sheetName);
-    return sheet.getDataRange().getValues()[0];
-  }
-});
-`;
+const BASELINE_FIXTURE = path.join(__dirname, 'fixtures', 'GoogleSheets.baseline.txt');
+const BASELINE_SOURCE = fs.readFileSync(BASELINE_FIXTURE, 'utf8');
+const BASELINE_SHA256 = 'c586ec9f44708b91abab5dcc50ce9ba78afd4a71602b6bcea58d81ab8f238968';
 
 // Public (non-underscore) function surface of GoogleSheets at the baseline.
 const BASELINE_PUBLIC_API = [
@@ -117,12 +98,13 @@ function serialize(value) {
   return 'S:' + value;
 }
 
-function createEnv(options) {
-  options = options || {};
-  const sheetName = options.sheetName || 'SYSTEM_LOG';
+function newCounter() {
+  return { total: 0, byGroup: {}, calls: [], cellsRead: 0, reads: [] };
+}
+
+function createSheetModel(options, counter) {
   const grid = (options.rows || []).map(function(r) { return r.slice(); });
   const formats = {};
-  const counter = { total: 0, byGroup: {}, calls: [], cellsRead: 0, reads: [] };
 
   function getCell(r, c) {
     const line = grid[r - 1];
@@ -207,7 +189,10 @@ function createEnv(options) {
       const e = extents();
       if (e.lastRow === 0 || e.lastCol === 0) return makeRange(1, 1, 1, 1);
       return makeRange(1, 1, e.lastRow, e.lastCol);
-    }
+    },
+    getMaxColumns: function() { return Math.max(26, extents().lastCol); },
+    insertColumnsAfter: function() {},
+    deleteRows: function(startRow, count) { grid.splice(startRow - 1, count); }
   };
   if (options.hasLastColumn !== false) {
     sheetObject.getLastColumn = function() { return extents().lastCol; };
@@ -226,41 +211,9 @@ function createEnv(options) {
     };
   }
 
-  const sheet = instrument('Sheet', sheetObject, counter);
-  const spreadsheet = instrument('Spreadsheet', {
-    getSheetByName: function(name) { return name === sheetName ? sheet : null; }
-  }, counter);
-  const spreadsheetId = options.spreadsheetId === undefined ? 'SHEET-ID-1' : options.spreadsheetId;
-  const properties = instrument('Properties', {
-    getProperty: function(key) { return key === 'SPREADSHEET_ID' ? spreadsheetId : null; }
-  }, counter);
-  const PropertiesService = instrument('PropertiesService', {
-    getScriptProperties: function() { return properties; }
-  }, counter);
-  const SpreadsheetApp = instrument('SpreadsheetApp', {
-    openById: function(id) {
-      assert.strictEqual(id, 'SHEET-ID-1');
-      return spreadsheet;
-    },
-    getActiveSpreadsheet: function() { return spreadsheet; }
-  }, counter);
-
-  const context = vm.createContext({
-    PropertiesService: PropertiesService,
-    SpreadsheetApp: SpreadsheetApp,
-    Result: {
-      ok: function(value) { return { ok: true, value: value }; },
-      fail: function(error) { return { ok: false, error: error }; }
-    }
-  });
-  vm.runInContext(SOURCE + '\n;globalThis.__GS = GoogleSheets;', context);
-  vm.runInContext(LEGACY_SOURCE, context);
-
   return {
-    sheetName: sheetName,
-    context: context,
-    counter: counter,
     grid: grid,
+    sheet: instrument('Sheet', sheetObject, counter),
     snapshot: function() {
       let maxRow = grid.length;
       let maxCol = 0;
@@ -279,6 +232,85 @@ function createEnv(options) {
       const textCells = Object.keys(formats).filter(function(k) { return formats[k] === '@'; }).sort();
       return { values: values, textCells: textCells };
     }
+  };
+}
+
+/**
+ * A mock workbook with several sheets. The same services back TWO vm contexts:
+ * context.__GS is the implementation under test, context.__Legacy is the frozen
+ * baseline. Use one of them per workbook so the counter stays unambiguous.
+ */
+function createWorkbook(options) {
+  options = options || {};
+  const counter = newCounter();
+  const models = {};
+  Object.keys(options.sheets || {}).forEach(function(name) {
+    models[name] = createSheetModel(Object.assign({}, options, { rows: options.sheets[name] }), counter);
+  });
+
+  let openFailuresLeft = options.openByIdFailures || 0;
+  const spreadsheet = instrument('Spreadsheet', {
+    getSheetByName: function(name) { return models[name] ? models[name].sheet : null; },
+    insertSheet: function(name) {
+      models[name] = createSheetModel(Object.assign({}, options, { rows: [] }), counter);
+      return models[name].sheet;
+    }
+  }, counter);
+  const spreadsheetId = options.spreadsheetId === undefined ? 'SHEET-ID-1' : options.spreadsheetId;
+  const properties = instrument('Properties', {
+    getProperty: function(key) { return key === 'SPREADSHEET_ID' ? spreadsheetId : null; }
+  }, counter);
+  const PropertiesService = instrument('PropertiesService', {
+    getScriptProperties: function() { return properties; }
+  }, counter);
+  const SpreadsheetApp = instrument('SpreadsheetApp', {
+    openById: function(id) {
+      assert.strictEqual(id, 'SHEET-ID-1');
+      if (openFailuresLeft > 0) {
+        openFailuresLeft--;
+        throw new Error('OPEN_FAILED');
+      }
+      return spreadsheet;
+    },
+    getActiveSpreadsheet: function() { return spreadsheet; }
+  }, counter);
+  const Result = {
+    ok: function(value) { return { ok: true, value: value }; },
+    fail: function(error) { return { ok: false, error: error }; }
+  };
+
+  const context = vm.createContext({
+    PropertiesService: PropertiesService, SpreadsheetApp: SpreadsheetApp, Result: Result
+  });
+  vm.runInContext(SOURCE + '\n;globalThis.__GS = GoogleSheets;', context);
+  const legacyContext = vm.createContext({
+    PropertiesService: PropertiesService, SpreadsheetApp: SpreadsheetApp, Result: Result
+  });
+  vm.runInContext(BASELINE_SOURCE + '\n;globalThis.__GS = GoogleSheets;', legacyContext);
+  context.__Legacy = legacyContext.__GS;
+
+  return {
+    context: context,
+    counter: counter,
+    models: models,
+    snapshot: function(name) { return models[name].snapshot(); }
+  };
+}
+
+function createEnv(options) {
+  options = options || {};
+  const sheetName = options.sheetName || 'SYSTEM_LOG';
+  const sheets = {};
+  sheets[sheetName] = options.rows || [];
+  const workbook = createWorkbook(Object.assign({}, options, { sheets: sheets }));
+  const primary = workbook.models[sheetName];
+  return {
+    sheetName: sheetName,
+    context: workbook.context,
+    counter: workbook.counter,
+    grid: primary.grid,
+    snapshot: primary.snapshot,
+    workbook: workbook
   };
 }
 
@@ -544,7 +576,8 @@ test('public GoogleSheets surface and signatures are frozen', function() {
   assert.deepStrictEqual(publicNames, BASELINE_PUBLIC_API);
   assert.strictEqual(gs.appendRow.length, 2);
   assert.strictEqual(gs.getHeaders.length, 1);
-  ['_readHeaderRow', '_columnLetter', '_setTextFormatForStringCells'].forEach(function(name) {
+  ['_readHeaderRow', '_readHeaderInfo', '_getHeaders', '_columnLetter', '_setTextFormatForStringCells',
+    '_resetExecutionCache', '_invalidateHeaders'].forEach(function(name) {
     assert.strictEqual(typeof gs[name], 'function');
   });
 });
@@ -557,11 +590,14 @@ test('appendRows (batch) does not read headers or the sheet body', function() {
 
 // ── 5. L1 service-call counter (before vs after) ──
 
-function countSystemLogWrites(mode, writes, options) {
+function countSystemLogWrites(mode, writes, options, separateExecutions) {
   const env = createEnv(Object.assign({ rows: [SYSTEM_LOG_HEADERS].concat(dataRows(200)) }, options || {}));
   const api = mode === 'legacy' ? env.context.__Legacy : env.context.__GS;
   resetCounter(env.counter);
-  for (let i = 0; i < writes; i++) api.appendRow(env.sheetName, systemLogEntry());
+  for (let i = 0; i < writes; i++) {
+    if (separateExecutions && mode === 'new') api._resetExecutionCache();
+    api.appendRow(env.sheetName, systemLogEntry());
+  }
   return env.counter;
 }
 
@@ -579,12 +615,22 @@ test('L1: one SYSTEM_LOG write — before 19 calls, after 12 calls (>= 35% fewer
   assert.strictEqual(before.cellsRead, 201 * 8);
 });
 
-test('L1: START + END (two SYSTEM_LOG writes) — before 38 calls, after 24 calls', function() {
+test('L1: START + END as two separate executions (P1-A alone) — before 38 calls, after 24 calls', function() {
+  const before = countSystemLogWrites('legacy', 2);
+  const after = countSystemLogWrites('new', 2, null, true);
+  L1.pairSeparate = { before: before.total, after: after.total };
+  assert.strictEqual(before.total, 38);
+  assert.strictEqual(after.total, 24);
+});
+
+test('L1: START + END inside ONE execution (P1-A + P1-B) — before 38 calls, after 17 calls (>= 50% fewer)', function() {
   const before = countSystemLogWrites('legacy', 2);
   const after = countSystemLogWrites('new', 2);
   L1.pair = { before: before.total, after: after.total };
   assert.strictEqual(before.total, 38);
-  assert.strictEqual(after.total, 24);
+  assert.strictEqual(after.total, 17);
+  assert.ok((before.total - after.total) * 100 >= 50 * before.total,
+    'P1-A + P1-B must remove at least 50% of the service calls of the START + END log writes');
 });
 
 test('L1: without SPREADSHEET_ID the active spreadsheet path costs the same', function() {
@@ -609,6 +655,244 @@ test('L1: getHeaders costs one extra call but reads one row instead of the whole
   assert.strictEqual(newEnv.counter.cellsRead, 8);
 });
 
+// ── 6. P1-B: execution-local memo ──
+
+function sysLogWorkbook(extra) {
+  return createWorkbook(Object.assign({
+    sheets: { SYSTEM_LOG: [SYSTEM_LOG_HEADERS].concat(dataRows(200)) }
+  }, extra || {}));
+}
+
+function countOf(counter, name) {
+  return counter.calls.filter(function(c) { return c === name; }).length;
+}
+
+function headerReads(counter) {
+  return counter.reads.filter(function(r) { return r.row === 1 && r.col === 1 && r.numRows === 1; }).length;
+}
+
+function describeValue(value) {
+  if (value && typeof value.getRange === 'function') return 'SHEET';
+  return JSON.stringify(value === undefined ? null : value);
+}
+
+function runSequence(mode, steps, workbookOptions) {
+  const wb = createWorkbook(workbookOptions);
+  const api = mode === 'legacy' ? wb.context.__Legacy : wb.context.__GS;
+  const outcomes = [];
+  steps.forEach(function(step) {
+    const name = step[0];
+    try {
+      outcomes.push(name + ' => ' + describeValue(api[name].apply(api, step.slice(1))));
+    } catch (error) {
+      outcomes.push(name + ' !! ' + String(error && error.message));
+    }
+  });
+  const snapshots = {};
+  Object.keys(wb.models).sort().forEach(function(n) { snapshots[n] = wb.snapshot(n); });
+  return { outcomes: outcomes, snapshots: snapshots };
+}
+
+function sequenceWorkbook() {
+  return {
+    sheets: {
+      SYSTEM_LOG: [SYSTEM_LOG_HEADERS].concat(dataRows(3)),
+      EMPTY: [],
+      Appointments: [['id', 'name', 'status'], ['1', 'Ali', 'BOOKED']]
+    }
+  };
+}
+
+const SEQUENCES = {
+  'ensureHeaders adds a column mid-execution, then appendRow': [
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['ensureHeaders', 'SYSTEM_LOG', SYSTEM_LOG_HEADERS.concat(['traceId'])],
+    ['appendRow', 'SYSTEM_LOG', Object.assign(systemLogEntry(), { traceId: 'T-1' })],
+    ['getHeaders', 'SYSTEM_LOG']
+  ],
+  'appendRows writes the header row of an empty sheet, then appendRow': [
+    ['getHeaders', 'EMPTY'],
+    ['appendRow', 'EMPTY', {}],
+    ['appendRows', 'EMPTY', [['h1', 'h2'], ['v1', 'v2']]],
+    ['appendRow', 'EMPTY', { h1: 'a', h2: 'b' }],
+    ['getHeaders', 'EMPTY']
+  ],
+  'deleteRowsByNumbers removes the header row, then appendRow': [
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['deleteRowsByNumbers', 'SYSTEM_LOG', [1]],
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['getHeaders', 'SYSTEM_LOG']
+  ],
+  'a row-number update aimed at row 1 is rejected like the baseline, then appendRow': [
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['updateRowsFieldsByRowNumbers', 'SYSTEM_LOG', [1], { command: 'cmd2' }],
+    ['appendRow', 'SYSTEM_LOG', Object.assign(systemLogEntry(), { cmd2: 'renamed', command: 'old' })],
+    ['getHeaders', 'SYSTEM_LOG']
+  ],
+  'a column-value update aimed at row 1 is rejected like the baseline, then appendRow': [
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['updateColumnValuesByRowNumbers', 'SYSTEM_LOG', 'stage', [1], 'STAGE2'],
+    ['appendRow', 'SYSTEM_LOG', Object.assign(systemLogEntry(), { STAGE2: 'x' })],
+    ['getHeaders', 'SYSTEM_LOG']
+  ],
+  'key-based updates never match the header row, then appendRow': [
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['updateRowByColumn', 'SYSTEM_LOG', 'command', 'command', { stage: 'HACK' }],
+    ['updateBatch', 'SYSTEM_LOG', [{ columnName: 'command', value: 'command', fields: { stage: 'HACK' } }]],
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['getHeaders', 'SYSTEM_LOG']
+  ],
+  'SHEET_NOT_FOUND is not cached, then getOrCreateSheet creates the sheet': [
+    ['getHeaders', 'NEW_SHEET'],
+    ['getOrCreateSheet', 'NEW_SHEET', ['k', 'v']],
+    ['appendRow', 'NEW_SHEET', { k: 'a', v: 'b' }],
+    ['getHeaders', 'NEW_SHEET'],
+    ['appendRow', 'NEW_SHEET', { k: 'c' }]
+  ],
+  'two sheets interleaved, with a header change on one of them': [
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['appendRow', 'Appointments', { id: '2', name: 'Sara', status: 'NEW' }],
+    ['ensureHeaders', 'Appointments', ['id', 'name', 'status', 'note']],
+    ['appendRow', 'Appointments', { id: '3', name: 'Omar', status: 'NEW', note: 'n' }],
+    ['appendRow', 'SYSTEM_LOG', systemLogEntry()],
+    ['getAllRows', 'Appointments'],
+    ['getAllRows', 'SYSTEM_LOG']
+  ],
+  'reads see fresh data between appends': [
+    ['getAllRows', 'Appointments'],
+    ['appendRow', 'Appointments', { id: '2', name: 'Sara', status: 'NEW' }],
+    ['getAllRows', 'Appointments'],
+    ['hasDataRows', 'Appointments'],
+    ['appendRow', 'Appointments', { id: '3', name: 'Omar', status: 'NEW' }],
+    ['getAllRows', 'Appointments']
+  ]
+};
+
+Object.keys(SEQUENCES).forEach(function(name) {
+  test('P1-B: one-execution sequence equals the baseline — ' + name, function() {
+    const legacy = runSequence('legacy', SEQUENCES[name], sequenceWorkbook());
+    const current = runSequence('new', SEQUENCES[name], sequenceWorkbook());
+    assert.deepStrictEqual(current.outcomes, legacy.outcomes);
+    assert.deepStrictEqual(current.snapshots, legacy.snapshots);
+  });
+});
+
+test('P1-B: one execution opens the spreadsheet once and each sheet once', function() {
+  const wb = createWorkbook({
+    sheets: {
+      SYSTEM_LOG: [SYSTEM_LOG_HEADERS].concat(dataRows(5)),
+      Appointments: [['id', 'name', 'status'], ['1', 'Ali', 'BOOKED']]
+    }
+  });
+  const gs = wb.context.__GS;
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  gs.getHeaders('Appointments');
+  gs.hasDataRows('Appointments');
+  gs.appendRow('Appointments', { id: '2', name: 'Sara', status: 'NEW' });
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  assert.strictEqual(countOf(wb.counter, 'SpreadsheetApp.openById'), 1);
+  assert.strictEqual(countOf(wb.counter, 'PropertiesService.getScriptProperties'), 1);
+  assert.strictEqual(countOf(wb.counter, 'Properties.getProperty'), 1);
+  assert.strictEqual(countOf(wb.counter, 'Spreadsheet.getSheetByName'), 2);
+});
+
+test('P1-B: the header row is read once per sheet per execution', function() {
+  const wb = sysLogWorkbook();
+  for (let i = 0; i < 5; i++) wb.context.__GS.appendRow('SYSTEM_LOG', systemLogEntry());
+  assert.strictEqual(headerReads(wb.counter), 1);
+  assert.strictEqual(countOf(wb.counter, 'Sheet.getLastColumn'), 1);
+});
+
+test('P1-B: a new execution (memo reset) repeats the full first-write cost', function() {
+  const wb = sysLogWorkbook();
+  const gs = wb.context.__GS;
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  const firstExecution = wb.counter.total;
+  resetCounter(wb.counter);
+  gs._resetExecutionCache();
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  assert.strictEqual(firstExecution, 12);
+  assert.strictEqual(wb.counter.total, firstExecution);
+});
+
+test('P1-B: getHeaders returns a copy; mutating it never changes later appends', function() {
+  const wb = sysLogWorkbook();
+  const gs = wb.context.__GS;
+  const first = gs.getHeaders('SYSTEM_LOG');
+  first.push('INJECTED');
+  first[0] = 'hacked';
+  assert.deepStrictEqual(Array.from(gs.getHeaders('SYSTEM_LOG')), SYSTEM_LOG_HEADERS);
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  const values = wb.snapshot('SYSTEM_LOG').values;
+  assert.strictEqual(values[values.length - 1].length, SYSTEM_LOG_HEADERS.length);
+  assert.strictEqual(values[values.length - 1][1], 'S:CONFIRM_BOOKING');
+});
+
+test('P1-B: a failed spreadsheet open is not memoized (no stale failure, no hidden retry)', function() {
+  const wb = sysLogWorkbook({ openByIdFailures: 1 });
+  const gs = wb.context.__GS;
+  assert.throws(function() { gs.appendRow('SYSTEM_LOG', systemLogEntry()); }, /OPEN_FAILED/);
+  assert.strictEqual(countOf(wb.counter, 'SpreadsheetApp.openById'), 1);
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  assert.strictEqual(countOf(wb.counter, 'SpreadsheetApp.openById'), 2);
+  gs.appendRow('SYSTEM_LOG', systemLogEntry());
+  assert.strictEqual(countOf(wb.counter, 'SpreadsheetApp.openById'), 2);
+});
+
+test('P1-B: an empty sheet is never memoized', function() {
+  const wb = createWorkbook({ sheets: { EMPTY: [] } });
+  const gs = wb.context.__GS;
+  gs.appendRow('EMPTY', {});
+  gs.appendRow('EMPTY', {});
+  assert.strictEqual(countOf(wb.counter, 'Sheet.getLastColumn'), 2);
+});
+
+test('P1-B: the active-spreadsheet path is memoized too', function() {
+  const wb = sysLogWorkbook({ spreadsheetId: null });
+  for (let i = 0; i < 3; i++) wb.context.__GS.appendRow('SYSTEM_LOG', systemLogEntry());
+  assert.strictEqual(countOf(wb.counter, 'SpreadsheetApp.getActiveSpreadsheet'), 1);
+  assert.strictEqual(countOf(wb.counter, 'SpreadsheetApp.openById'), 0);
+});
+
+test('P1-B: no cross-execution persistence mechanism is used (code only, comments ignored)', function() {
+  const codeOnly = SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/CacheService|setProperty|setProperties|getDocumentProperties|getUserProperties/.test(codeOnly),
+    'the memo must stay inside one execution');
+  assert.ok(/_executionCache/.test(codeOnly), 'sanity: the memo is present in the code under test');
+});
+
+test('P1-B: the frozen baseline fixture is byte-exact', function() {
+  const digest = require('crypto').createHash('sha256').update(fs.readFileSync(BASELINE_FIXTURE)).digest('hex');
+  assert.strictEqual(digest, BASELINE_SHA256);
+});
+
+// ── 7. P1-B: manual execution-isolation probe ──
+
+const PROBES_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'diagnostics', 'PerfProbes.js'), 'utf8');
+
+function loadIsolationProbe(logs) {
+  const context = vm.createContext({ console: { log: function(line) { logs.push(String(line)); } } });
+  vm.runInContext(PROBES_SOURCE + '\n;globalThis.__run = PERF_PROBE_EXECUTION_ISOLATION;', context);
+  return context.__run;
+}
+
+test('PERF_PROBE_EXECUTION_ISOLATION reports fresh globals, detects persisted state, and touches no service', function() {
+  const logs = [];
+  const run = loadIsolationProbe(logs);
+  const first = run();
+  const second = run();
+  assert.strictEqual(first.ok, true);
+  assert.strictEqual(first.counterAtStart, 0);
+  assert.strictEqual(first.verdict, 'ISOLATED_FRESH_GLOBALS');
+  assert.strictEqual(second.ok, false);
+  assert.strictEqual(second.counterAtStart, 1);
+  assert.strictEqual(second.verdict, 'GLOBAL_STATE_PERSISTED_ACROSS_EXECUTIONS');
+  assert.strictEqual(logs.length, 2);
+  // A fresh runtime (a new execution) starts again at zero.
+  assert.strictEqual(loadIsolationProbe([])().ok, true);
+});
+
 // ───────────────────────────────── runner ──────────────────────────────────
 
 let failed = 0;
@@ -626,7 +910,12 @@ if (L1.single) {
   console.log('\nL1 service-call counter (calls on PropertiesService/Properties/SpreadsheetApp/Spreadsheet/Sheet/Range/RangeList)');
   console.log('  SYSTEM_LOG write x1 : ' + L1.single.before + ' -> ' + L1.single.after +
     '  (cells read ' + L1.single.beforeCells + ' -> ' + L1.single.afterCells + ')');
-  if (L1.pair) console.log('  START + END  x2     : ' + L1.pair.before + ' -> ' + L1.pair.after);
+  if (L1.pairSeparate) {
+    console.log('  START + END  x2, two executions (P1-A alone)     : ' + L1.pairSeparate.before + ' -> ' + L1.pairSeparate.after);
+  }
+  if (L1.pair) {
+    console.log('  START + END  x2, one execution (P1-A + P1-B memo): ' + L1.pair.before + ' -> ' + L1.pair.after);
+  }
   if (L1.getHeaders) {
     console.log('  getHeaders          : ' + L1.getHeaders.before + ' -> ' + L1.getHeaders.after +
       '  (cells read ' + L1.getHeaders.beforeCells + ' -> ' + L1.getHeaders.afterCells + ')');

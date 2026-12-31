@@ -376,6 +376,30 @@ function PERF_PROBE_SELF_TEST() {
   return PerfProbes.selfTest();
 }
 
+/**
+ * Manual execution-isolation experiment: the precondition for the P1-B / P1-D
+ * execution-local memo. Run PERF_PROBE_EXECUTION_ISOLATION() from the Apps
+ * Script editor, then run it AGAIN as a separate execution (for stronger
+ * evidence also from a time-driven trigger). counterAtStart must be 0 every
+ * time: a value above 0 at the start of a new execution means the runtime
+ * reused global state, so an execution-local memo could leak between
+ * executions. It reads no service, writes nothing and persists nothing.
+ */
+var PERF_PROBE_ISOLATION_STATE = { startedExecutions: 0 };
+
+function PERF_PROBE_EXECUTION_ISOLATION() {
+  var before = PERF_PROBE_ISOLATION_STATE.startedExecutions;
+  PERF_PROBE_ISOLATION_STATE.startedExecutions = before + 1;
+  var result = {
+    ok: before === 0,
+    counterAtStart: before,
+    counterAtEnd: PERF_PROBE_ISOLATION_STATE.startedExecutions,
+    verdict: before === 0 ? 'ISOLATED_FRESH_GLOBALS' : 'GLOBAL_STATE_PERSISTED_ACROSS_EXECUTIONS'
+  };
+  console.log(JSON.stringify(result));
+  return result;
+}
+
 
 /**
  * Single-entry pre-P1 diagnostic orchestrator.
